@@ -386,6 +386,12 @@ export function createAria(platform) {
             return client.call("morph", { words });
         },
 
+        // Mise au point : remarques de Grammalecte seul, avant tout traitement d'Aria.
+        async grammalecteFr({ text }) {
+            const client = await getChecker("fr");
+            return client.call("grammalecte", { text });
+        },
+
         // Arrête les workers (indispensable sous Node pour que le programme se termine).
         async close() {
             const clients = await Promise.allSettled(Object.values(checkers));

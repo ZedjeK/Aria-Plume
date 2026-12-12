@@ -1253,6 +1253,74 @@ function natureOfWord(original) {
 
 const TIME_NOUNS = /(?:lundis?|mardis?|mercredis?|jeudis?|vendredis?|samedis?|dimanches?|jours?|soirs?|matins?|nuits?|week-ends?|fois|étés?|hivers?|vacances|temps|soirées?|matinées?|après-midi|semaines?|mois|années?|ans?)\s+$/i;
 
+// Échanges que la phrase contredit, quoi qu'en disent le modèle de langue et Grammalecte.
+const FINITE_VERB = /:V[^/]*:(Ip|Iq|Is|If|K|Sp)/;
+const finiteWord = (w) => {
+    const morphs = spellChecker.getMorph(w.toLowerCase().replace("’", "'"));
+    return morphs.some((m) => FINITE_VERB.test(m)) && !morphs.some((m) => /:[NAQ]/.test(m));
+};
+const wordsOf = (text) => [...text.matchAll(/[\p{L}]+(?:['’][\p{L}]+)?/gu)].map((m) => m[0]);
+// « à + infinitif … et à » : la préposition est reprise, ce n'est pas le verbe avoir.
+const PARALLEL_A = /(?:^|[\s'’])à\s+(?:(?:le|la|les|l['’]|lui|leur|y|en|se|s['’])\s*)?[\p{L}]+(?:er|ir|re|oir)\b[^.!?;]*\bet\s+$/iu;
+const SINGULAR_DETS = new Set(["leur", "quelque", "tout"]);
+const PLURAL_DETS = new Set(["leurs", "quelques", "tous"]);
+
+function swapAllowed(line, from, word, fix) {
+    const before = line.slice(from, word.start);
+    // « Ma sœur et partit » : « et » relierait deux verbes ; sans verbe avant, c'est bien « est ».
+    if (fix.toLowerCase() === "et" && !wordsOf(before).some(finiteWord)) {
+        return false;
+    }
+    // « Pense à acheter du pain et à récupéré les enfants » : c'est « récupérer » qui est faux.
+    if (fix.toLowerCase() === "a" && word.text.toLowerCase() === "à" && PARALLEL_A.test(before)) {
+        return false;
+    }
+    // « Leurs enfant sont » : le verbe au pluriel après le nom tranche pour le pluriel (et inversement).
+    const after = wordsOf(line.slice(word.end)).slice(0, 2);
+    const plural = PLURAL_DETS.has(fix.toLowerCase());
+    if ((plural || SINGULAR_DETS.has(fix.toLowerCase())) && after.length === 2 && finiteWord(after[1])) {
+        const morphs = spellChecker.getMorph(after[1].toLowerCase());
+        const third = (n) => morphs.some((m) => new RegExp(`:3${n}`).test(m));
+        if ((plural && third("s") && !third("p")) || (!plural && third("p") && !third("s"))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// « Leurs enfant sont » : Grammalecte propose « Leur » ou « enfants ». Le verbe qui suit le groupe
+// tranche : on garde la correction qui donne au groupe le nombre du verbe.
+function resolveNumberByVerb(line, grammar) {
+    const drop = new Set();
+    const base = (rule) => rule.replace(/_a\d+_\d+$/, "");
+    const numberOf = (word) => {
+        const morphs = spellChecker.getMorph(word.toLowerCase().replace("’", "'")).filter((m) => /:[NDA]/.test(m) || /:(B|G)/.test(m));
+        const p = morphs.some((m) => /:p/.test(m));
+        const s1 = morphs.some((m) => /:s/.test(m));
+        return p && !s1 ? "p" : s1 && !p ? "s" : null;
+    };
+    for (const a of grammar) {
+        for (const b of grammar) {
+            if (a === b || !/gn_/.test(a.rule) || base(a.rule) !== base(b.rule) || a.end > b.start || b.start - a.end > 2 || !a.suggestions[0] || !b.suggestions[0]) {
+                continue;
+            }
+            const next = wordsOf(line.slice(b.end))[0];
+            if (!next || !finiteWord(next)) {
+                continue;
+            }
+            const morphs = spellChecker.getMorph(next.toLowerCase());
+            const wanted = morphs.some((m) => /:3p/.test(m)) && !morphs.some((m) => /:3s/.test(m)) ? "p" : morphs.some((m) => /:3s/.test(m)) && !morphs.some((m) => /:3p/.test(m)) ? "s" : null;
+            const na = numberOf(a.suggestions[0]);
+            const nb = numberOf(b.suggestions[0]);
+            if (!wanted || !na || !nb || na === nb) {
+                continue;
+            }
+            drop.add(na === wanted ? b : a);
+        }
+    }
+    return grammar.filter((e) => !drop.has(e));
+}
+
 function swapHomophones(line, grammar) {
     const candidates = grammar.filter((e) => SWAP_RULES.test(e.rule) && !/pleo|typo|esp|apos|maj|nbsp|redon/.test(e.rule));
     if (candidates.length === 0 || grammar.length > MAX_SWAP_ERRORS || !loadNgrams()) {
@@ -1291,6 +1359,9 @@ function swapHomophones(line, grammar) {
             const fixes = [];
             for (const form of forms) {
                 const fix = matchCase(word.text, form);
+                if (!swapAllowed(line, from, word, fix)) {
+                    continue;
+                }
                 const fits = self.AriaNgrammes.fit("fr", line.slice(0, word.start), fix, line.slice(word.end));
                 const byWords = own && fits && !fits.edge && fits.attested && !own.attested && fits.value > own.value;
                 const byNature = hints.some((h) => h.start === word.start && h.end === word.end && h.suggestion.toLowerCase() === fix.toLowerCase());
@@ -1382,7 +1453,10 @@ function resolveAOrInfinitive(line, grammar) {
             continue;
         }
         const clause = line.slice(0, onA.start).split(/[.!?;:,\n]|\b(?:et|mais|puis|qui|que)\b/).pop();
-        drop.add(SUBJECT_PRONOUN.test(clause) ? onA : onVerb);
+        const [from] = sentenceBounds(line, onA.start, onA.end);
+        // « Pense à acheter du pain et à récupéré les enfants » : « à » repris, c'est le verbe qui est faux.
+        const parallel = PARALLEL_A.test(line.slice(from, onA.start));
+        drop.add(SUBJECT_PRONOUN.test(clause) || parallel ? onA : onVerb);
     }
     return grammar.filter((m) => !drop.has(m));
 }
@@ -1391,11 +1465,15 @@ function resolveAOrInfinitive(line, grammar) {
 // en tête la forme qui s'accorde avec le sujet (désactivée).
 function orderParticiples(line, grammar) {
     return grammar.map((match) => {
-        if (match.suggestions.length < 2 || !(/ppas/.test(match.rule) || /conf_a_à_verbe|infi/.test(match.rule))) {
+        if (match.suggestions.length < 1 || !(/ppas/.test(match.rule) || /conf_a_à_verbe|infi/.test(match.rule))) {
             return match;
         }
         const lastWord = line.slice(match.start, match.end).trim().split(/\s+/).at(-1);
-        if (!spellChecker.getMorph(lastWord.toLowerCase()).some((m) => /:[QY]/.test(m))) {
+        // « est partit » : forme conjuguée écrite pour le participe ; Grammalecte propose parti | partie.
+        const lemmas = spellChecker.getMorph(lastWord.toLowerCase()).filter((m) => /:V/.test(m)).map((m) => m.slice(1, m.indexOf("/")));
+        const soundAlike = match.suggestions.some((sugg) => spellChecker.getMorph(sugg.trim().split(/\s+/).at(-1).toLowerCase()).some((m) => /:Q/.test(m) && lemmas.includes(m.slice(1, m.indexOf("/")))));
+        const verbOnly = !spellChecker.getMorph(lastWord.toLowerCase()).some((m) => /:[NAQY]/.test(m));
+        if (!spellChecker.getMorph(lastWord.toLowerCase()).some((m) => /:[QY]/.test(m)) && !(soundAlike && verbOnly)) {
             return match;  // « vides » n'est pas un participe : on ne propose pas « vidé »
         }
         const agreement = homophones.agreementBefore(line, match.start);
@@ -1409,6 +1487,22 @@ function orderParticiples(line, grammar) {
             return spellChecker.getMorph(word).some((m) => /:Q/.test(m) && new RegExp(`:[${genders}]:[${number}i]`).test(m));
         };
         const best = match.suggestions.findIndex(fits);
+        if (best === -1 && gender !== "?") {
+            // « Les chambres étaient propre et bien chauffé » → Grammalecte : « propres et bien chauffés ».
+            // On remet chaque adjectif ou participe au genre du sujet (chauffées).
+            const regendered = match.suggestions[0].split(/(\s+)/).map((part) => {
+                const lower = part.toLowerCase();
+                const morphs = /^\p{L}+$/u.test(part) ? spellChecker.getMorph(lower) : [];
+                if (!morphs.some((m) => /:[AQ]/.test(m)) || morphs.some((m) => /:[AQ]/.test(m) && new RegExp(`:[${genders}]:[${number}i]`).test(m))) {
+                    return part;
+                }
+                return homophones.inflectWord(lower, gender, number) ?? part;
+            }).join("");
+            if (regendered !== match.suggestions[0] && fits(regendered)) {
+                return { ...match, suggestions: [regendered, ...match.suggestions] };
+            }
+            return match;
+        }
         if (best <= 0) {
             return match;
         }
@@ -1574,12 +1668,32 @@ function fitInSentence(line, start, end, suggestions) {
 // facturés complets). Quand le genre du nom est sûr, on garde le nom et on accorde l'adjectif.
 function preferNounGender(line, grammar) {
     return grammar.map((match) => {
+        if (/conj_on/.test(match.rule)) {
+            return preferThirdPerson(line, match);
+        }
+        if (/conj_les_nom/.test(match.rule)) {
+            return preferNounAfterAdjective(line, match);
+        }
         if (!/gn_/.test(match.rule)) {
             return match;
         }
         const original = line.slice(match.start, match.end);
         const words = original.split(/(\s+)/);
         const letters = words.filter((w, k) => k % 2 === 0);
+        if (letters.length === 1) {
+            return adjectiveNextToNoun(line, match, original);
+        }
+        // « Quel surprise » : « quel » prend le genre et le nombre du nom.
+        if (letters.length === 2 && /^quel(le)?s?$/i.test(letters[0]) && homophones.nounGender(letters[1])) {
+            const morphs = spellChecker.getMorph(letters[1].toLowerCase()).filter((m) => /:N/.test(m));
+            const plural = morphs.some((m) => /:p/.test(m)) && !morphs.some((m) => /:s/.test(m));
+            const quel = `quel${homophones.nounGender(letters[1]) === "f" ? "le" : ""}${plural ? "s" : ""}`;
+            const fix = `${matchCase(letters[0], quel)}${words[1]}${letters[1]}`;
+            if (fix !== original && match.suggestions.includes(fix)) {
+                return { ...match, suggestions: [fix, ...match.suggestions.filter((s) => s !== fix)] };
+            }
+            return match;
+        }
         if (letters.length < 2 || letters.length > 3 || !letters.every((w) => /^\p{L}+$/u.test(w))) {
             return match;
         }
@@ -1598,6 +1712,86 @@ function preferNounGender(line, grammar) {
         words[words.length - 1] = form;
         const fix = words.join("");
         return { ...match, suggestions: [fix, ...match.suggestions.filter((s) => s !== fix)] };
+    }).filter(Boolean);
+}
+
+// Adjectif seul signalé par Grammalecte, collé à un nom : « Les feuilles mort » → mortes (pas morts),
+// « de nombreux lettres » → nombreuses. S'il s'accorde déjà avec le nom qui le précède (« à neuf
+// heures précises »), la remarque est retirée : c'est une lecture juste de la phrase.
+function adjectiveNextToNoun(line, match, word) {
+    const lower = word.toLowerCase();
+    if (!spellChecker.getMorph(lower).some((m) => /:[AQ]/.test(m))) {
+        return match;
+    }
+    const before = /([\p{L}]+)\s+$/u.exec(line.slice(0, match.start))?.[1];
+    const after = /^\s+([\p{L}]+)/u.exec(line.slice(match.end))?.[1];
+    const numberOf = (noun) => {
+        const nouns = spellChecker.getMorph(noun.toLowerCase()).filter((m) => /:N/.test(m));
+        return nouns.some((m) => /:p/.test(m)) && !nouns.some((m) => /:[si]/.test(m)) ? "p" : nouns.some((m) => /:s/.test(m)) && !nouns.some((m) => /:[pi]/.test(m)) ? "s" : null;
+    };
+    // Un nom sûr : rien d'autre dans le dictionnaire, ou précédé d'un déterminant (« les feuilles »).
+    const determined = /(?:^|\s)(?:les|des|ces|mes|tes|ses|nos|vos|leurs|la|le|une|un|cette|ce|ma|ta|sa|mon|ton|son)\s+[\p{L}]+\s+$/iu.test(line.slice(0, match.start));
+    const pureNoun = (w, det) => w && homophones.nounGender(w) && !spellChecker.getMorph(w.toLowerCase()).some((m) => /:[DGR]/.test(m)) && (det || !spellChecker.getMorph(w.toLowerCase()).some((m) => /:[VAQ]/.test(m)));
+    const noun = pureNoun(before, determined) ? before : pureNoun(after, false) ? after : null;
+    const number = noun && numberOf(noun);
+    if (!noun || !number) {
+        return match;
+    }
+    const gender = homophones.nounGender(noun);
+    if (noun === before && !/couleur|invar/.test(match.rule) && spellChecker.getMorph(lower).some((m) => /:[AQ]/.test(m) && new RegExp(`:[${gender}e]:[${number}i]`).test(m))) {
+        return null;
+    }
+    if (/couleur|invar/.test(match.rule)) {
+        return match;
+    }
+    const form = homophones.inflectWord(lower, gender, number);
+    if (!form || form === lower) {
+        return match;
+    }
+    const fix = matchCase(word, form);
+    return { ...match, suggestions: [fix, ...match.suggestions.filter((s) => s !== fix)] };
+}
+
+// « Nous, on sommes partis » : avec « on », la 3e personne du même verbe (est), avant « somme ».
+const FREQUENT_VERBS = new Set(["être", "avoir", "aller", "faire", "pouvoir", "vouloir", "devoir", "venir", "dire", "prendre", "savoir"]);
+function preferThirdPerson(line, match) {
+    const word = line.slice(match.start, match.end);
+    const entries = spellChecker.getMorph(word.toLowerCase()).filter((m) => FINITE_VERB.test(m));
+    const entry = entries.find((m) => FREQUENT_VERBS.has(m.slice(1, m.indexOf("/")))) ?? entries[0];
+    if (!entry) {
+        return match;
+    }
+    const tense = FINITE_VERB.exec(entry)[1];
+    const form = conj.getConj(entry.slice(1, entry.indexOf("/")), `:${tense}`, ":3s");
+    if (!form || form === word.toLowerCase()) {
+        return match;
+    }
+    return { ...match, suggestions: [form, ...match.suggestions.filter((s) => s !== form)] };
+}
+
+// « Les nouvelles règle du jeu » : après déterminant et adjectif, c'est un nom (règles), pas un verbe.
+function preferNounAfterAdjective(line, match) {
+    const previous = wordsOf(line.slice(0, match.start)).slice(-2);
+    if (previous.length < 2 || !spellChecker.getMorph(previous[1].toLowerCase()).some((m) => /:A/.test(m)) || !spellChecker.getMorph(previous[0].toLowerCase()).some((m) => /:D/.test(m))) {
+        return match;
+    }
+    const noun = match.suggestions.find((s) => spellChecker.getMorph(s.toLowerCase()).some((m) => /:N/.test(m)));
+    if (!noun || noun === match.suggestions[0]) {
+        return match;
+    }
+    return { ...match, suggestions: [noun, ...match.suggestions.filter((s) => s !== noun)] };
+}
+
+// « Je les ai laissé partir », « je les ai fait venir » : devant un infinitif, ces participes restent
+// invariables (rectifications de 1990 pour « laissé ») ; la remarque d'accord de Grammalecte est retirée.
+function vetoCausative(line, grammar) {
+    return grammar.filter((e) => {
+        if (!/ppas/.test(e.rule)) {
+            return true;
+        }
+        const word = line.slice(e.start, e.end).toLowerCase();
+        const next = wordsOf(line.slice(e.end))[0];
+        return !(["laissé", "fait"].includes(word) && next && spellChecker.getMorph(next.toLowerCase()).some((m) => /:Y/.test(m)));
     });
 }
 
@@ -1805,9 +1999,9 @@ function check(text, formal = false, repetitionDistance = 0) {
                 suggestions: (err.aSuggestions || []).map((sugg) => followCase(line.slice(err.nStart, err.nEnd), sugg)),
                 rule: err.sRuleId,
             }));
-            const { grammar: independent, extra: aria } = addHomophones(line, participleAfterNoun(line, orderParticiples(line, resolveAOrInfinitive(line, vetoPretPres(line, grammar)))));
+            const { grammar: independent, extra: aria } = addHomophones(line, participleAfterNoun(line, orderParticiples(line, resolveAOrInfinitive(line, vetoCausative(line, vetoPretPres(line, grammar))))));
             const extra = orderFutureConditional(line, orderConjugation(line, aria));
-            const grouped = preferNounGender(line, orderSubjunctive(line, orderFutureConditional(line, orderConjugation(line, orderParticiples(line, groupLinkedErrors(line, dropDependents(line, swapHomophones(line, independent))).filter((m) => !extra.some((h) => m.start < h.end && m.end > h.start)))))));
+            const grouped = preferNounGender(line, orderSubjunctive(line, orderFutureConditional(line, orderConjugation(line, orderParticiples(line, groupLinkedErrors(line, dropDependents(line, swapHomophones(line, resolveNumberByVerb(line, independent)))).filter((m) => !extra.some((h) => m.start < h.end && m.end > h.start)))))));
             // Les suggestions suivent l'apostrophe du texte : droite ('), sauf si le texte n'emploie que la courbe (’).
             const apostrophe = line.includes("’") && !line.includes("'") ? "’" : "'";
             const withApostrophe = (list) => list.map((sugg) => sugg.replace(/['’]/g, apostrophe));
@@ -1919,6 +2113,9 @@ self.onmessage = (event) => {
         } else if (cmd === "morph") {
             // Banc et mise au point : étiquettes du dictionnaire et type de verbe.
             result = (payload.words ?? []).map((word) => ({ word, morph: spellChecker.getMorph(word), vtyp: conj.isVerb(word) ? conj.getVtyp(word) : null }));
+        } else if (cmd === "grammalecte") {
+            // Mise au point : Grammalecte seul, sans les règles ni les filtres d'Aria.
+            result = gc_engine.parse(String(payload.text ?? ""), "FR", false, null, false).map((e) => ({ start: e.nStart, end: e.nEnd, rule: e.sRuleId, suggestions: e.aSuggestions || [] }));
         } else if (cmd === "rules") {
             // Banc de mesure : les règles d'Aria seules, sans Grammalecte.
             result = [...homophones.find(payload.text, { formal: !!payload.formal })];
