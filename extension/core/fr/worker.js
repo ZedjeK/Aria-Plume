@@ -805,6 +805,25 @@ function buildMerged(line, parts, start, end) {
         const scored = solutions.map((solution, index) => ({ solution, index, errors: errorsWith(solution), nouns: nounsChanged(solution) }));
         solutions = scored.sort((a, b) => a.errors - b.errors || a.nouns - b.nouns || a.index - b.index).map((x) => x.solution);
     }
+    // Campagne 10 : le genre qu'une règle d'Aria a trouvé pour un participe passe dans la correction
+    // d'ensemble, où Grammalecte ne propose que le masculin (« Les demandes reçues… ne pourrons pas être
+    // traité » → pourront pas être traitées, pas « traités »).
+    const region = line.slice(start, end).split(/\s+/);
+    for (const part of parts.filter((p) => p.ariaGender && p.ariaGender.start >= start && p.ariaGender.end <= end)) {
+        const k = line.slice(start, part.ariaGender.start).split(/\s+/).length - 1;
+        const variants = solutions.map((solution) => {
+            const words = solution.split(/\s+/);
+            const word = words[k];
+            const stem = (w) => w.replace(/e?s?$/, "");
+            if (words.length !== region.length || !word || word === part.ariaGender.text || stem(word) !== stem(part.ariaGender.text)) {
+                return null;
+            }
+            return solution.split(/(\s+)/).map((piece, n) => (n === 2 * k ? part.ariaGender.text : piece)).join("");
+        }).filter(Boolean);
+        if (variants.length) {
+            solutions = [...new Set([variants[0], ...solutions])];
+        }
+    }
     // « Elles montre » : on corrige d'abord le verbe (Elles montrent) plutôt que le pronom (Elle montre).
     const firstWord = line.slice(start, end).trim().split(/\s+/)[0];
     if (/^(il|elle|ils|elles)$/i.test(firstWord)) {
@@ -1234,6 +1253,8 @@ function addHomophones(line, grammar) {
                 e.suggestions = [fix, ...e.suggestions.filter((sugg) => sugg !== fix)];
             } else if (e.start === h.start && e.end === h.end && /_(ppas_cod_avant|accord_attribut|ppas_relative)$/.test(h.rule) && genderOnly(e.suggestions[0], h.suggestions[0])) {
                 e.suggestions = [h.suggestions[0], ...e.suggestions.filter((sugg) => sugg !== h.suggestions[0])];
+                // Campagne 10 : retenu pour une correction d'ensemble éventuelle (voir buildMerged).
+                e.ariaGender = { start: h.start, end: h.end, text: h.suggestions[0] };
             }
         }
     }
@@ -1252,26 +1273,73 @@ function addHomophones(line, grammar) {
     // on remonte seulement la nôtre en tête si elle figure dans ses propositions.
     // Règles complémentaires (campagne du 06/11/2026) : elles aussi cèdent la place à Grammalecte.
     const WEAK = /_(pluriel_nom|accord_attribut|accord_sujet_verbe|ppas_relative|a_ete|a_verbe_avoir|prep_infinitif|et_est_attribut|a_prep|imperatif_consigne|couleur_pluriel|futur_conditionnel|imperatif_2s|ppas_cod_avant|ppas_avoir_invariable|accord_nom_adjectif|pluriel_nombre|elision)$/;
-    const found = all.filter((h) => !WEAK.test(h.rule) || !grammar.some((e) => e.start < h.end && e.end > h.start));
+    // Campagne 10 : participe mis au pluriel sans connaître le genre (« Les VLAN 10, 20 et 30 seront
+    // basculé ») : cède aussi la place à Grammalecte, sans changer l'ordre de ses propositions.
+    const weak = (h) => WEAK.test(h.rule) || /_ppas_pluriel$/.test(h.rule);
+    const found = all.filter((h) => !weak(h) || !grammar.some((e) => e.start < h.end && e.end > h.start));
     // Accords de la campagne 10 qui ont cédé la place à Grammalecte : ils serviront à classer ses
     // corrections regroupées (voir preferAriaAgreement).
     const hints = [...(all.hints ?? []), ...all.filter((h) => h.prefer && !found.includes(h))];
     if (found.length === 0) {
         return { grammar, extra: [], vetoes, hints };
     }
+    // Campagne 10 : le texte corrigé se construit dans l'ordre du texte, une seule correction par
+    // endroit (deux règles sur le même mot, « nous somme », donnaient un texte faux et la nouvelle
+    // analyse perdait les fautes suivantes : « qu'elle n'a pas été retenu »).
     let fixed = "";
     let cursor = 0;
     const shifts = [];
-    for (const h of found) {
-        fixed += line.slice(cursor, h.start) + h.suggestions[0];
-        shifts.push({ at: h.end, delta: h.suggestions[0].length - (h.end - h.start) });
+    for (const h of [...found].sort((a, b) => a.start - b.start)) {
+        if (h.start < cursor) {
+            continue;
+        }
+        fixed += line.slice(cursor, h.start);
+        shifts.push({ at: h.end, delta: h.suggestions[0].length - (h.end - h.start), from: fixed.length, to: fixed.length + h.suggestions[0].length, h });
+        fixed += h.suggestions[0];
         cursor = h.end;
     }
     fixed += line.slice(cursor);
     const shift = (pos) => pos + shifts.filter((s) => s.at <= pos).reduce((sum, s) => sum + s.delta, 0);
-    const after = new Set(gc_engine.parse(fixed, "FR", false, null, false).map((e) => `${e.sRuleId}|${e.nStart}|${e.nEnd}`));
+    const reparsed = gc_engine.parse(fixed, "FR", false, null, false);
+    const after = new Set(reparsed.map((e) => `${e.sRuleId}|${e.nStart}|${e.nEnd}`));
     const overlaps = (e) => found.some((h) => e.start < h.end && e.end > h.start);
-    const kept = grammar.filter((e) => !overlaps(e) && after.has(`${e.rule}|${shift(e.start)}|${shift(e.end)}`));
+    const kept = [];
+    for (const e of grammar) {
+        if (overlaps(e)) {
+            continue;
+        }
+        if (after.has(`${e.rule}|${shift(e.start)}|${shift(e.end)}`)) {
+            kept.push(e);
+            continue;
+        }
+        // Campagne 10 : accord de participe toujours faux au même endroit, mais revu par une autre règle
+        // de Grammalecte une fois nos corrections faites (« Les anomalies bloquante devront être corrigé » :
+        // avec « bloquantes », il voit le sujet) : on le garde, avec la correction de la nouvelle analyse.
+        const moved = /ppas/.test(e.rule) && reparsed.find((a) => /ppas/.test(a.sRuleId) && a.nStart === shift(e.start) && a.nEnd === shift(e.end) && (a.aSuggestions || []).length);
+        if (moved) {
+            kept.push({ ...e, rule: moved.sRuleId, message: moved.sMessage, suggestions: moved.aSuggestions.map((sugg) => followCase(line.slice(e.start, e.end), sugg)) });
+        }
+    }
+    // Campagne 10 : accord de participe que Grammalecte ne voit qu'une fois l'homophone d'avant corrigé
+    // (« plusieurs cyclistes son déjà tombé » → sont… tombés) : on l'ajoute s'il suit, à trois mots au
+    // plus et sans ponctuation entre eux, l'une de nos corrections d'homophone qui donne un auxiliaire
+    // (son → sont, on → ont, à → a), et ne touche à rien de ce qui est déjà signalé. Pas après « et » →
+    // « est », trop incertain (« Prenez un numéro et faites la queue »).
+    const AUXILIARY = /^(?:sont|ont|est|a|s'est|ai|as)$/i;
+    for (const a of reparsed) {
+        if (!/ppas/.test(a.sRuleId) || !(a.aSuggestions || []).length || shifts.some((s) => a.nStart < s.to && a.nEnd > s.from)) {
+            continue;
+        }
+        const unshift = (pos) => pos - shifts.filter((s) => s.to <= pos).reduce((sum, s) => sum + s.delta, 0);
+        const start = unshift(a.nStart);
+        const end = unshift(a.nEnd);
+        const cause = shifts.find((s) => s.h.end <= start && s.h.detail === "homophone" && AUXILIARY.test(s.h.suggestions[0]) && !/^et$/i.test(line.slice(s.h.start, s.h.end))
+            && line.slice(s.h.end, start).trim().split(/\s+/).filter(Boolean).length <= 3 && !/[,;:.!?]/.test(line.slice(s.h.end, start)));
+        if (!cause || grammar.some((e) => e.start < end && start < e.end) || found.some((h) => h.start < end && start < h.end)) {
+            continue;
+        }
+        kept.push({ start, end, kind: "grammaire", detail: a.sType, message: a.sMessage, suggestions: a.aSuggestions.map((sugg) => followCase(line.slice(start, end), sugg)), rule: a.sRuleId });
+    }
     return { grammar: kept, extra: found, vetoes, hints };
 }
 
