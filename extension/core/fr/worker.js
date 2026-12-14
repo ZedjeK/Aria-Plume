@@ -1178,7 +1178,7 @@ function addHomophones(line, grammar) {
     const WEAK = /_(pluriel_nom|accord_attribut|accord_sujet_verbe|ppas_relative|a_ete|a_verbe_avoir|prep_infinitif|et_est_attribut|a_prep|imperatif_consigne|couleur_pluriel|futur_conditionnel|imperatif_2s|ppas_cod_avant|ppas_avoir_invariable|accord_nom_adjectif|pluriel_nombre|elision)$/;
     const found = all.filter((h) => !WEAK.test(h.rule) || !grammar.some((e) => e.start < h.end && e.end > h.start));
     if (found.length === 0) {
-        return { grammar, extra: [] };
+        return { grammar, extra: [], vetoes };
     }
     let fixed = "";
     let cursor = 0;
@@ -1193,7 +1193,7 @@ function addHomophones(line, grammar) {
     const after = new Set(gc_engine.parse(fixed, "FR", false, null, false).map((e) => `${e.sRuleId}|${e.nStart}|${e.nEnd}`));
     const overlaps = (e) => found.some((h) => e.start < h.end && e.end > h.start);
     const kept = grammar.filter((e) => !overlaps(e) && after.has(`${e.rule}|${shift(e.start)}|${shift(e.end)}`));
-    return { grammar: kept, extra: found };
+    return { grammar: kept, extra: found, vetoes };
 }
 
 // Remarque de Grammalecte sans correction à proposer, qui disparaît quand on corrige sa voisine
@@ -1252,6 +1252,16 @@ function natureOfWord(original) {
 }
 
 const TIME_NOUNS = /(?:lundis?|mardis?|mercredis?|jeudis?|vendredis?|samedis?|dimanches?|jours?|soirs?|matins?|nuits?|week-ends?|fois|étés?|hivers?|vacances|temps|soirées?|matinées?|après-midi|semaines?|mois|années?|ans?)\s+$/i;
+
+// Phrase ouverte par un impératif qui n'appelle pas une question indirecte (« Sortez du parking ou
+// j'appelle la police ») : « ou » y annonce la menace ou l'autre choix (= sinon), pas un lieu. « Dis-moi
+// où tu vas », « montre-moi où » gardent « où ».
+const WHERE_VERBS = new Set(["savoir", "dire", "montrer", "indiquer", "expliquer", "demander", "regarder", "voir", "deviner", "rappeler", "préciser", "écrire", "chercher", "trouver", "imaginer", "raconter", "apprendre", "noter", "vérifier"]);
+function imperativeOpening(before) {
+    const first = /^[\s«"“]*(\p{L}+)/u.exec(before.split(/[.!?\n]/).at(-1))?.[1];
+    const morphs = first ? spellChecker.getMorph(first.toLowerCase()) : [];
+    return morphs.some((m) => /:E:/.test(m)) && !morphs.some((m) => /:N/.test(m)) && !morphs.some((m) => WHERE_VERBS.has(m.slice(1, m.indexOf("/"))));
+}
 
 function swapHomophones(line, grammar) {
     const candidates = grammar.filter((e) => SWAP_RULES.test(e.rule) && !/pleo|typo|esp|apos|maj|nbsp|redon/.test(e.rule));
@@ -1805,6 +1815,8 @@ function check(text, formal = false, repetitionDistance = 0) {
     fitBudget = FIT_BUDGET;
     const start = performance.now();
     const matches = [];
+    // Passages qu'une règle d'Aria juge justes (« Seul toi peux ») : le modèle de langue n'y propose rien.
+    const vetoed = [];
     let offset = 0;
     editCandidatesBudget = MAX_EDIT_CANDIDATES_WORDS;
     let previous = null;
@@ -1819,8 +1831,9 @@ function check(text, formal = false, repetitionDistance = 0) {
                 suggestions: (err.aSuggestions || []).map((sugg) => followCase(line.slice(err.nStart, err.nEnd), sugg)),
                 rule: err.sRuleId,
             }));
-            const { grammar: independent, extra: aria } = addHomophones(line, participleAfterNoun(line, orderParticiples(line, resolveAOrInfinitive(line, vetoPretPres(line, grammar)))));
+            const { grammar: independent, extra: aria, vetoes } = addHomophones(line, participleAfterNoun(line, orderParticiples(line, resolveAOrInfinitive(line, vetoPretPres(line, grammar)))));
             const extra = orderFutureConditional(line, orderConjugation(line, aria));
+            vetoed.push(...vetoes.map((v) => ({ start: offset + v.start, end: offset + v.end })));
             const grouped = preferNounGender(line, orderSubjunctive(line, orderFutureConditional(line, orderConjugation(line, orderParticiples(line, groupLinkedErrors(line, dropDependents(line, swapHomophones(line, independent))).filter((m) => !extra.some((h) => m.start < h.end && m.end > h.start)))))));
             // Les suggestions suivent l'apostrophe du texte : droite ('), sauf si le texte n'emploie que la courbe (’).
             const apostrophe = line.includes("’") && !line.includes("'") ? "’" : "'";
@@ -1879,7 +1892,9 @@ function check(text, formal = false, repetitionDistance = 0) {
             // (« il reste plein de choses à organisé » : c'est « organisé » qui est faux, pas « à »).
             // « Les dimanches on fait du vélo » : après un nom de moment, « on » est bien le sujet.
             const afterTime = /^on$/i.test(c.word) && TIME_NOUNS.test(text.slice(0, c.start));
-            if (!afterTime && !matches.some((m) => m.start < c.to && c.from < m.end)) {
+            const orElse = /^ou$/i.test(c.word) && imperativeOpening(text.slice(0, c.start));
+            const judged = vetoed.some((v) => v.start < c.end && c.start < v.end);
+            if (!afterTime && !orElse && !judged && !matches.some((m) => m.start < c.to && c.from < m.end)) {
                 matches.push({
                     start: c.start,
                     end: c.end,
@@ -1894,7 +1909,7 @@ function check(text, formal = false, repetitionDistance = 0) {
         // Homophones de sens que les mots de toute la phrase contredisent (« La mère était trop agitée
         // pour sortir le bateau » → mer) : là encore, seulement où rien d'autre n'a parlé.
         for (const c of self.AriaNgrammes.senseConfusions("fr", text, { natureOfWord })) {
-            if (!matches.some((m) => m.start < c.end && c.start < m.end)) {
+            if (!vetoed.some((v) => v.start < c.end && c.start < v.end) && !matches.some((m) => m.start < c.end && c.start < m.end)) {
                 matches.push({
                     start: c.start,
                     end: c.end,
