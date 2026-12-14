@@ -1239,8 +1239,11 @@ function addHomophones(line, grammar) {
     }
     // Accords de participe que nos règles jugent justes (« elles se sont parlé ») : on retire
     // la faute signalée par Grammalecte.
+    // Un veto « inside » ne retire que les fautes comprises dans le passage (« en vert sauge » : la faute
+    // sur « vert » ; une faute qui déborde sur le nom d'avant, « les chaise bleu marine », reste).
     const vetoes = all.vetoes ?? [];
-    grammar = grammar.filter((e) => !vetoes.some((v) => e.start < v.end && e.end > v.start && (v.rule ?? /ppas/).test(e.rule)));
+    const vetoed = (e, v) => (v.inside ? e.start >= v.start && e.end <= v.end : e.start < v.end && e.end > v.start) && (v.rule ?? /ppas/).test(e.rule);
+    grammar = grammar.filter((e) => !vetoes.some((v) => vetoed(e, v)));
     // Nos corrections passent toujours devant : la phrase est réanalysée avec elles, et les fautes de
     // Grammalecte qu'elles règlent disparaissent (même quand Grammalecte proposait la même chose,
     // pour que ses fautes liées ne soient pas regroupées autrement, « ce perd » → « ce pers »).
@@ -1250,8 +1253,11 @@ function addHomophones(line, grammar) {
     // Règles complémentaires (campagne du 06/11/2026) : elles aussi cèdent la place à Grammalecte.
     const WEAK = /_(pluriel_nom|accord_attribut|accord_sujet_verbe|ppas_relative|a_ete|a_verbe_avoir|prep_infinitif|et_est_attribut|a_prep|imperatif_consigne|couleur_pluriel|futur_conditionnel|imperatif_2s|ppas_cod_avant|ppas_avoir_invariable|accord_nom_adjectif|pluriel_nombre|elision)$/;
     const found = all.filter((h) => !WEAK.test(h.rule) || !grammar.some((e) => e.start < h.end && e.end > h.start));
+    // Accords de la campagne 10 qui ont cédé la place à Grammalecte : ils serviront à classer ses
+    // corrections regroupées (voir preferAriaAgreement).
+    const hints = [...(all.hints ?? []), ...all.filter((h) => h.prefer && !found.includes(h))];
     if (found.length === 0) {
-        return { grammar, extra: [], vetoes };
+        return { grammar, extra: [], vetoes, hints };
     }
     let fixed = "";
     let cursor = 0;
@@ -1266,7 +1272,33 @@ function addHomophones(line, grammar) {
     const after = new Set(gc_engine.parse(fixed, "FR", false, null, false).map((e) => `${e.sRuleId}|${e.nStart}|${e.nEnd}`));
     const overlaps = (e) => found.some((h) => e.start < h.end && e.end > h.start);
     const kept = grammar.filter((e) => !overlaps(e) && after.has(`${e.rule}|${shift(e.start)}|${shift(e.end)}`));
-    return { grammar: kept, extra: found, vetoes };
+    return { grammar: kept, extra: found, vetoes, hints };
+}
+
+// « Les horaires reste inchangés » : Grammalecte regroupe les deux fautes et propose d'abord « restes
+// inchangés » (« reste » lu comme un nom) ; la règle d'accord d'Aria, qui a trouvé le sujet, attend
+// « restent ». Parmi ses versions du passage, celles qui contiennent notre correction, au même mot,
+// passent devant (seulement quand le passage garde le même nombre de mots).
+function preferAriaAgreement(line, grammar, hints) {
+    if (!hints.length) {
+        return grammar;
+    }
+    return grammar.map((e) => {
+        const inside = hints.filter((h) => e.start <= h.start && h.end <= e.end);
+        if (!inside.length || e.suggestions.length < 2) {
+            return e;
+        }
+        const words = line.slice(e.start, e.end).trim().split(/\s+/);
+        const fits = (sugg) => inside.every((h) => {
+            const index = line.slice(e.start, h.start).trim().split(/\s+/).filter(Boolean).length;
+            const parts = sugg.trim().split(/\s+/);
+            return parts.length === words.length && parts[index]?.toLowerCase() === h.suggestions[0].toLowerCase();
+        });
+        if (fits(e.suggestions[0]) || !e.suggestions.some(fits)) {
+            return e;
+        }
+        return { ...e, suggestions: [...e.suggestions.filter(fits), ...e.suggestions.filter((sugg) => !fits(sugg))] };
+    });
 }
 
 // Remarque de Grammalecte sans correction à proposer, qui disparaît quand on corrige sa voisine
@@ -2149,10 +2181,10 @@ function check(text, formal = false, repetitionDistance = 0) {
                 suggestions: (err.aSuggestions || []).map((sugg) => followCase(line.slice(err.nStart, err.nEnd), sugg)),
                 rule: err.sRuleId,
             }));
-            const { grammar: independent, extra: aria, vetoes } = addHomophones(line, participleAfterNoun(line, orderParticiples(line, resolveAOrInfinitive(line, vetoPretPres(line, grammar)))));
+            const { grammar: independent, extra: aria, vetoes, hints } = addHomophones(line, participleAfterNoun(line, orderParticiples(line, resolveAOrInfinitive(line, vetoPretPres(line, grammar)))));
             const extra = orderFutureConditional(line, orderConjugation(line, aria));
             vetoed.push(...vetoes.map((v) => ({ start: offset + v.start, end: offset + v.end })));
-            const grouped = preferNounGender(line, orderSubjunctive(line, orderFutureConditional(line, orderConjugation(line, orderParticiples(line, groupLinkedErrors(line, dropDependents(line, swapHomophones(line, independent))).filter((m) => !extra.some((h) => m.start < h.end && m.end > h.start)))))));
+            const grouped = preferAriaAgreement(line, preferNounGender(line, orderSubjunctive(line, orderFutureConditional(line, orderConjugation(line, orderParticiples(line, groupLinkedErrors(line, dropDependents(line, swapHomophones(line, independent))).filter((m) => !extra.some((h) => m.start < h.end && m.end > h.start))))))), hints);
             // Les suggestions suivent l'apostrophe du texte : droite ('), sauf si le texte n'emploie que la courbe (’).
             const apostrophe = line.includes("’") && !line.includes("'") ? "’" : "'";
             const withApostrophe = (list) => list.map((sugg) => sugg.replace(/['’]/g, apostrophe));
