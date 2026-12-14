@@ -203,6 +203,8 @@
     // Une paire vue dans le corpus (pas un repli) : c'est elle qui fait la preuve.
     const seen = (m, a, b) => m.bigrams.has(`${a} ${b}`);
     const BREAK = /[.!?;:\n«»"“”()]/;
+    const SOFT = /[;:«»"“”()]/;
+    const HARD = /[.!?\n]/;
 
     // Chaque forme d'une famille présente dans le texte, avec ses voisins (null au bord de la phrase).
     // Les formes les plus longues d'abord (« plus tôt » avant « plus ») ; onFound renvoie true pour
@@ -230,6 +232,10 @@
                     // Une virgule entre la forme et son voisin : le lien est plus lâche.
                     commaBefore: !!before && text.slice(before.end, token.start).includes(","),
                     commaAfter: !!after && text.slice(last.end, after.start).includes(","),
+                    // Coupure qui n'est pas une fin de phrase (guillemet, parenthèse, deux-points, point-virgule) :
+                    // le voisin manque, mais ce n'est pas un bord de phrase (« les attributs « name » sont… »).
+                    softBefore: !!before && SOFT.test(text.slice(before.end, token.start)) && !HARD.test(text.slice(before.end, token.start)),
+                    softAfter: !!after && SOFT.test(text.slice(last.end, after.start)) && !HARD.test(text.slice(last.end, after.start)),
                     first: i === 0,
                 };
                 if (onFound(occurrence)) {
@@ -410,6 +416,17 @@
     // les textes justes ; des seuils plus bas en trouvaient davantage, avec 2 à 5 fausses alertes.
     const SIDE = { fr: { minCount: 5, minExpected: 1, gain: 7, minLift: 3, gainGrammatical: 10 }, en: { minCount: 3, minExpected: 1, gain: 5, minLift: 2, gainGrammatical: 7 } };
     const CONTEXT = { min: 30, ratio: 100, maxOwn: 0 };
+    // Garde-fous du français (14/12/2026, fausses alertes relevées sur Tatoeba), sauf pour les indices
+    // demandés par le voisinage (acrossCommas) :
+    //   - preuve par les mots exacts seulement entre deux vrais voisins : pas à travers une virgule
+    //     (« Non, plutôt demain », « …de voile, qu'en penses-tu ? ») ni une coupure qui n'est pas une
+    //     fin de phrase (« « name » sont assignés », « s'élance : ou lorsqu'à… ») ;
+    //   - homophones de sens : la paire jamais vue doit être attendue au moins une fois (« continue de
+    //     résonner. » : « résonner » est trop rare pour que son absence prouve quoi que ce soit), et le mot
+    //     repris ailleurs dans la phrase est voulu (« aux feuilles très vertes, un vert d'espoir ») ;
+    //   - tournures figées où la forme écrite est juste (« près ou loin ») ;
+    //   - pas de verbe proposé devant une négation sans « ne » (« le futur et pas toi »).
+    const STRICT = { fr: { minExpectedSense: 1, locutions: [/^près\s+(?:ou|et)\s+(?:de\s+)?loin\b/iu] } };
     function confusions(lang, text, options = {}) {
         const m = model(lang);
         if (!m || !confusable[lang]) {
@@ -421,9 +438,15 @@
         const contexts = natureOfWord ? contextModel(lang) : null;
         const tuning = { ...CONTEXT, ...(options.context ?? {}) };
         const found = [];
-        eachForm(lang, text, ({ entry, start, end, before, after, commaBefore, commaAfter }) => {
+        const strict = options.acrossCommas ? null : STRICT[lang];
+        eachForm(lang, text, ({ entry, start, end, before, after, commaBefore, commaAfter, softBefore, softAfter }) => {
             // Il faut au moins un vrai voisin (pas deux bords de phrase).
             if (!before && !after) {
+                return false;
+            }
+            const looseBefore = commaBefore || (!!strict && softBefore);
+            const looseAfter = commaAfter || (!!strict && softAfter);
+            if (strict && (strict.locutions.some((re) => re.test(text.slice(start))) || (!entry.grammatical && echoed(lang, text, start, end, entry.text)))) {
                 return false;
             }
             const prev = before ? before.word : "<s>";
@@ -434,10 +457,13 @@
             let best = null;
             // Preuve par les mots exacts.
             const expected = ([a, b]) => (m.unigrams.get(a) ?? 0) * (m.unigrams.get(b) ?? 0) / m.total;
-            if (pairs(entry).some((pair) => !seen(m, pair[0], pair[1]) && expected(pair) >= MIN_EXPECTED)) {
+            const minExpected = strict && !entry.grammatical ? strict.minExpectedSense : MIN_EXPECTED;
+            // Un verbe devant « pas », « jamais » sans « ne » ne corrige rien (« le futur et pas toi » ↛ « est pas »).
+            const bareNegation = (alternative) => !!strict && /^(?:est|sont|a|ont)$/.test(alternative.text) && /^(?:pas|jamais|rien|guère|point)$/.test(next);
+            if (!(strict && (looseBefore || looseAfter)) && pairs(entry).some((pair) => !seen(m, pair[0], pair[1]) && expected(pair) >= minExpected)) {
                 const own = value(entry);
                 for (const alternative of entry.alternatives) {
-                    if (!attested(alternative)) {
+                    if (!attested(alternative) || bareNegation(alternative)) {
                         continue;
                     }
                     const gain = value(alternative) - own;
@@ -456,17 +482,18 @@
                 const lift = (pair) => Math.log((count(pair) + 0.1) / Math.max(expected(pair), 0.1));
                 const edges = (form) => [pairs(form)[0], pairs(form).at(-1)];
                 const own = edges(entry);
-                for (const alternative of entry.alternatives.filter((alt) => !side.senseOnly || !alt.grammatical)) {
+                for (const alternative of entry.alternatives.filter((alt) => (!side.senseOnly || !alt.grammatical) && !bareNegation(alt))) {
                     const other = edges(alternative);
                     const inner = pairs(alternative).slice(1, -1).every(([a, b]) => seen(m, a, b));
                     // Un côté qui prouve : forme écrite jamais vue là où on l'attendait, autre forme bien vue.
-                    const proof = own.some((pair, k) => !(k === 0 ? commaBefore : commaAfter) && count(pair) === 0 && count(other[k]) >= side.minCount && (expected(pair) >= side.minExpected || lift(other[k]) >= (side.minLift ?? Infinity)));
+                    const proof = own.some((pair, k) => !(k === 0 ? looseBefore : looseAfter) && count(pair) === 0 && count(other[k]) >= side.minCount && (expected(pair) >= side.minExpected || lift(other[k]) >= (side.minLift ?? Infinity)));
                     // Aucun côté qui contredit : la forme écrite vue là où l'autre ne l'est pas.
                     const against = own.some((pair, k) => count(pair) > 0 && count(other[k]) === 0);
                     if (!inner || !proof || against) {
                         continue;
                     }
-                    const gain = other.reduce((sum, pair, k) => sum + lift(pair) - lift(own[k]), 0);
+                    // En français, un côté coupé (virgule, guillemet…) ne compte pas dans le gain (« Non, plutôt demain »).
+                    const gain = other.reduce((sum, pair, k) => sum + (strict && (k === 0 ? looseBefore : looseAfter) ? 0 : lift(pair) - lift(own[k])), 0);
                     if (gain >= (alternative.grammatical ? side.gainGrammatical ?? side.gain : side.gain) && (!best || gain > best.gain)) {
                         best = { alternative, gain };
                     }
@@ -506,6 +533,12 @@
         return found;
     }
 
+    // Le mot écrit revient ailleurs dans la phrase, au besoin fléchi (« vertes » pour « vert ») : il est voulu.
+    function echoed(lang, text, start, end, form) {
+        const around = [...tokens(text.slice(0, start).split(/[.!?\n]/).at(-1), lang), ...tokens(text.slice(end).split(/[.!?\n]/)[0], lang)];
+        return around.some((word) => word === form || (word.startsWith(form) && /^(?:e|s|es|x)$/.test(word.slice(form.length))));
+    }
+
     // --- Homophones de sens par les mots de toute la phrase ---
     // Deux noms qui se prononcent pareil (« mer » et « mère », « pain » et « pin ») se lisent aussi bien
     // l'un que l'autre entre leurs deux voisins : « La mère était trop agitée pour sortir le bateau ».
@@ -528,10 +561,10 @@
         return word.length > 2 && !stopWords(lang).has(word) && !/'$/.test(word) && !/^\d/.test(word) ? contextStem(word) : null;
     }
     // Les mots de contexte de la phrase autour d'une forme (sans la forme elle-même).
-    function sentenceContext(lang, text, start, end, own = []) {
+    function sentenceContext(lang, text, start, end, own = [], split = SENTENCE) {
         const words = new Set();
         const raw = new Set();
-        for (const word of [...tokens(text.slice(0, start).split(SENTENCE).at(-1), lang), ...tokens(text.slice(end).split(SENTENCE)[0], lang)]) {
+        for (const word of [...tokens(text.slice(0, start).split(split).at(-1), lang), ...tokens(text.slice(end).split(split)[0], lang)]) {
             raw.add(word);
             const stem = own.includes(word) ? null : contextWord(lang, word);
             if (stem) {
@@ -579,6 +612,8 @@
     // Réglés le 14/11/2026 sur la série de travail 7 et les textes justes des séries de travail
     // françaises : 34 homophones de sens de plus sur 300, aucune fausse alerte sur les textes justes.
     const SENSE = { context: 2, both: 1, local: 2, specific: 2, ownLift: 3, clip: 4, smooth: 5 };
+    const PRONOUN_SUBJECT = /^(?:je|j'|tu|il|elle|on|nous|vous|ils|elles|qui)$/;
+    const PRONOUN_OBJECT = /^(?:le|la|les|l'|me|m'|te|t'|se|s'|lui|leur|y|en|ne|n')$/;
     function senseConfusions(lang, text, options = {}) {
         const m = model(lang);
         const sense = senseModel(lang);
@@ -599,7 +634,20 @@
             if (!senseForm(entry) || !own) {
                 return true;
             }
+            // Forme employée comme verbe, juste après un pronom sujet, ou un pronom complément qui suit un
+            // sujet (« c'est moi qui cours », « on le pousse ») : ce modèle départage des noms, l'accord du
+            // verbe revient à la grammaire.
+            if (lang === "fr") {
+                const previous = tokens(text.slice(0, start).split(BREAK).at(-1), lang).slice(-2);
+                if (PRONOUN_SUBJECT.test(previous.at(-1) ?? "") || (PRONOUN_OBJECT.test(previous.at(-1) ?? "") && PRONOUN_SUBJECT.test(previous.at(-2) ?? ""))) {
+                    return true;
+                }
+            }
             const { words, raw } = sentenceContext(lang, text, start, end, entry.words);
+            // Au-delà d'un point-virgule ou de deux-points, un mot de la phrase qui va avec la forme écrite
+            // suffit encore à se taire (« Celui dont la faim a marqué l'esprit… ; celui dont elle éprouvé le
+            // ventre, oublie »).
+            const beyond = [...sentenceContext(lang, text, start, end, entry.words, /[.!?\n]/).words].filter((word) => !words.has(word));
             // Une autre forme de la famille dans la même phrase : on ne tranche pas.
             if (words.size === 0 || entry.alternatives.some((alt) => alt.words.length === 1 && raw.has(alt.words[0]))) {
                 return true;
@@ -643,6 +691,15 @@
                     if (value >= 1 && a >= 3 && Math.log((a / other.total) / ((sense.spread.get(word) ?? 1) / sense.sentences)) >= tuning.specific) {
                         support++;
                     }
+                    if (value <= -1 && f >= 2) {
+                        against++;
+                    }
+                }
+                for (const word of beyond) {
+                    const a = other.words.get(word) ?? 0;
+                    const f = own.words.get(word) ?? 0;
+                    const pooled = (a + f) / (other.total + own.total);
+                    const value = a + f < 2 ? 0 : Math.log(((a + tuning.smooth * pooled) / (other.total + tuning.smooth)) / ((f + tuning.smooth * pooled) / (own.total + tuning.smooth)));
                     if (value <= -1 && f >= 2) {
                         against++;
                     }
