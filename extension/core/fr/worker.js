@@ -1785,6 +1785,21 @@ function capitalAtStart(line, previous) {
     };
 }
 
+// Remarques de typographie de Grammalecte (points de suspension tapés « ... », guillemets droits,
+// tiret d'incise, espaces, virgule avant « mais », « 10000 » → 10 000, « A » → À en tête de phrase) :
+// des usages de mise en forme, pas des fautes. Rangées en « typographie », comme la ponctuation en
+// anglais : soulignées dans la couleur du style, laissées hors de « Tout corriger » et désactivables
+// à part (campagne du 14/12/2026 : elles faisaient l'essentiel des fausses alertes hors orthographe
+// sur les phrases justes de Tatoeba).
+const TYPOGRAPHY_TYPES = new Set(["typo", "apos", "esp", "tab", "nbsp", "virg", "poncfin", "unit", "num", "liga", "mapos"]);
+
+function grammalecteKind(err) {
+    if (/^g\d__pleo_/.test(err.sRuleId)) {
+        return "style";  // pléonasmes (« reporter à une date ultérieure ») : une remarque de style
+    }
+    return TYPOGRAPHY_TYPES.has(err.sType) ? "typographie" : "grammaire";
+}
+
 function check(text, formal = false, repetitionDistance = 0) {
     setFormal(formal);
     fitBudget = FIT_BUDGET;
@@ -1798,8 +1813,7 @@ function check(text, formal = false, repetitionDistance = 0) {
             const grammar = dropFamiliarAvoirEte(gc_engine.parse(line, "FR", false, null, false)).map((err) => ({
                 start: err.nStart,
                 end: err.nEnd,
-                // Pléonasmes (« reporter à une date ultérieure ») : une remarque de style, pas une faute.
-                kind: /^g\d__pleo_/.test(err.sRuleId) ? "style" : "grammaire",
+                kind: grammalecteKind(err),
                 detail: /^g\d__neg_/.test(err.sRuleId) ? "français soigné" : err.sType,
                 message: err.sMessage,
                 suggestions: (err.aSuggestions || []).map((sugg) => followCase(line.slice(err.nStart, err.nEnd), sugg)),
