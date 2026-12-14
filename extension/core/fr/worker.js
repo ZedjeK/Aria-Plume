@@ -1453,10 +1453,14 @@ const WISH_VERBS = new Set(["vouloir", "aimer", "souhaiter", "préférer", "dés
 // autres verbes de la phrase (« Pendant que je préparé…, les enfants faisaient » → préparais) ; un
 // participe seul ne passe pas devant quand il n'y a pas d'auxiliaire.
 const tensesOf = (morphs) => new Set(morphs.filter((m) => /:V/.test(m)).map((m) => /:(Ip|Iq|Is|If|K|Sp|Sq)(?=[:/]|$)/.exec(m)?.[1]).filter(Boolean));
+// Règles d'Aria qui choisissent elles-mêmes le temps (campagne 10 : « quel jour vous conviendrait ? »,
+// « je vous ferai parvenir dès réception ») : ni ce classement ni celui du futur et du conditionnel
+// ne changent leur ordre.
+const ARIA_TENSE_CHOSEN = /_(personne_complement|futur_repere)$/;
 function orderConjugation(line, grammar) {
     return grammar.map((match) => {
         const original = line.slice(match.start, match.end);
-        if (!/^\p{L}+$/u.test(original) || match.suggestions.length < 2 || !match.suggestions.every((s) => /^\p{L}+$/u.test(s))) {
+        if (!/^\p{L}+$/u.test(original) || match.suggestions.length < 2 || !match.suggestions.every((s) => /^\p{L}+$/u.test(s)) || ARIA_TENSE_CHOSEN.test(match.rule)) {
             return match;
         }
         const own = spellChecker.getMorph(original.toLowerCase());
@@ -1605,7 +1609,7 @@ function orderFutureConditional(line, grammar) {
     return grammar.map((match) => {
         const original = line.slice(match.start, match.end);
         const first = match.suggestions[0];
-        if (!first || !/^\p{L}+$/u.test(original) || !/r(ai|ais|ait|as|a|ions|iez|aient|ons|ez|ont)$/i.test(original)) {
+        if (!first || !/^\p{L}+$/u.test(original) || !/r(ai|ais|ait|as|a|ions|iez|aient|ons|ez|ont)$/i.test(original) || ARIA_TENSE_CHOSEN.test(match.rule)) {
             return match;
         }
         // Verbe : celui du mot fautif ; personne : celle de la suggestion, sinon celle du sujet.
@@ -1623,7 +1627,15 @@ function orderFutureConditional(line, grammar) {
         if (!future || !conditional || [future, conditional].includes(original.toLowerCase())) {
             return match;
         }
-        const [from, to] = sentenceBounds(line, match.start, match.end);
+        // Phrase du mot : un point collé à la suite (« backup.log », « srv.example.fr ») ne la termine
+        // pas (« Tu pourrai regarder le fichier backup.log quand tu auras deux minutes ? » est une question).
+        let [from, to] = sentenceBounds(line, match.start, match.end);
+        while (from > 1 && line[from - 1] === "." && /[\p{L}\p{N}]/u.test(line[from - 2]) && /[\p{L}\p{N}]/u.test(line[from] ?? "")) {
+            [from] = sentenceBounds(line, from - 1, from - 1);
+        }
+        while (to < line.length && line[to - 1] === "." && /[\p{L}\p{N}]/u.test(line[to - 2] ?? "") && /[\p{L}\p{N}]/u.test(line[to])) {
+            [, to] = sentenceBounds(line, to, to);
+        }
         const sentence = line.slice(from, to);
         const after = line.slice(match.end, match.end + 8);
         let preferConditional = null;
