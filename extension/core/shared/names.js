@@ -49,6 +49,12 @@ const CAPITAL = /^\p{Lu}[\p{L}\p{N}'’.-]*$/u;
 // Ce qui ouvre une phrase : début du texte, ponctuation forte, saut de ligne, puce, guillemet.
 const SENTENCE_START = /(?:^|[.!?…:;\n•*-]\s*|["«“(]\s*)$/u;
 
+// Formules qu'un prénom suit souvent (« Bonjour Marc », « Merci Julie », « Joyeux Noël ») : en tête
+// de phrase, devant un seul mot à majuscule ou une civilité, un mot inconnu qu'on corrige ainsi est
+// une faute de frappe, pas le début d'un nom (« Bonjoru Marc », mais « Salt Lake City »).
+const BEFORE_NAME = new Set(["bonjour", "bonsoir", "salut", "coucou", "merci", "bravo", "félicitations", "bienvenue", "joyeux", "bonne"]);
+const CIVILITY = /^(?:M\.|Mme|Mlle|Monsieur|Madame|Mademoiselle|Docteur|Maître|Dr\.?|Pr\.?)$/u;
+
 function wordsAround(text, start, end) {
     const before = text.slice(0, start);
     const after = text.slice(end);
@@ -81,6 +87,9 @@ export function isProperName(text, match, lang) {
         return true;
     }
     const startOfSentence = SENTENCE_START.test(before.trimEnd()) || before.trim() === "";
+    if (lang === "fr" && startOfSentence && BEFORE_NAME.has(String(match.suggestions?.[0] ?? "").toLowerCase()) && (!CAPITAL.test(next2) || CIVILITY.test(next))) {
+        return false;
+    }
     // Suite de mots à majuscule (prénom + nom, nom composé) : « Elon Musk », « Antoine Griezmann ».
     const capitalBefore = CAPITAL.test(prev) && !(SENTENCE_START.test(text.slice(0, match.start - prev.length - 1).trimEnd()) && !CAPITAL.test(word));
     const capitalAfter = CAPITAL.test(next) || (PARTICLES.has(next.toLowerCase()) && CAPITAL.test(next2));
