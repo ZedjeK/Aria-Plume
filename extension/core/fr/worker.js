@@ -1810,6 +1810,37 @@ function grammalecteKind(err) {
     return TYPOGRAPHY_TYPES.has(err.sType) ? "typographie" : "grammaire";
 }
 
+// Nom en tête de phrase, sans déterminant (avis, titre, note : « Salle propre et bien équipée ») : le
+// modèle de langue, tiré de phrases complètes, ne l'a presque jamais vu juste après le bord de phrase,
+// et ce bord seul ne prouve rien. On ne garde l'homophone que si le mot d'après l'appuie nettement,
+// fréquence des deux formes comprise (« Sang dire un mot, il partit » → Sans). Campagne 10.
+const BARE_NOUN_MARGIN = 2;
+function bareNounAtStart(text, c) {
+    if (c.from !== c.start) {
+        return false;
+    }
+    const morphs = spellChecker.getMorph(c.word.toLowerCase());
+    if (!morphs.some((m) => /:N/.test(m)) || morphs.some((m) => /:G/.test(m))) {
+        return false;
+    }
+    // Un mot de gauche inconnu du modèle : seuls comptent la fréquence des formes et le mot d'après.
+    const after = text.slice(c.end).split(/[.!?;:\n]/)[0];
+    const own = self.AriaNgrammes.score("fr", "zzqx", c.word, after);
+    const other = self.AriaNgrammes.score("fr", "zzqx", c.suggestion, after);
+    return own !== null && other !== null && other - own < BARE_NOUN_MARGIN;
+}
+
+// Mot employé comme verbe, juste après un pronom sujet ou un pronom complément (« je les pose
+// maintenant ») : un homophone de sens, qui est un nom (« pause »), n'y a pas sa place. Campagne 10.
+const SUBJECT_WORDS = new Set(["je", "j'", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles"]);
+const OBJECT_WORDS = new Set(["me", "m'", "te", "t'", "se", "s'", "le", "la", "les", "l'", "lui", "leur", "y", "en", "nous", "vous", "ne", "n'"]);
+function verbAfterPronoun(text, c) {
+    const before = (text.slice(0, c.start).toLowerCase().replace(/[’]/g, "'").match(/[\p{L}]+'?/gu) ?? []).slice(-2);
+    const [second, last] = before.length === 2 ? before : [null, before[0]];
+    const afterPronoun = SUBJECT_WORDS.has(last) || (OBJECT_WORDS.has(last) && (SUBJECT_WORDS.has(second) || OBJECT_WORDS.has(second)));
+    return afterPronoun && spellChecker.getMorph(c.word.toLowerCase()).some((m) => /:V[^/]*:(Ip|Iq|Is|If|K|Sp)/.test(m));
+}
+
 function check(text, formal = false, repetitionDistance = 0) {
     setFormal(formal);
     fitBudget = FIT_BUDGET;
@@ -1894,7 +1925,7 @@ function check(text, formal = false, repetitionDistance = 0) {
             const afterTime = /^on$/i.test(c.word) && TIME_NOUNS.test(text.slice(0, c.start));
             const orElse = /^ou$/i.test(c.word) && imperativeOpening(text.slice(0, c.start));
             const judged = vetoed.some((v) => v.start < c.end && c.start < v.end);
-            if (!afterTime && !orElse && !judged && !matches.some((m) => m.start < c.to && c.from < m.end)) {
+            if (!afterTime && !orElse && !judged && !bareNounAtStart(text, c) && !matches.some((m) => m.start < c.to && c.from < m.end)) {
                 matches.push({
                     start: c.start,
                     end: c.end,
@@ -1909,7 +1940,7 @@ function check(text, formal = false, repetitionDistance = 0) {
         // Homophones de sens que les mots de toute la phrase contredisent (« La mère était trop agitée
         // pour sortir le bateau » → mer) : là encore, seulement où rien d'autre n'a parlé.
         for (const c of self.AriaNgrammes.senseConfusions("fr", text, { natureOfWord })) {
-            if (!vetoed.some((v) => v.start < c.end && c.start < v.end) && !matches.some((m) => m.start < c.end && c.start < m.end)) {
+            if (!vetoed.some((v) => v.start < c.end && c.start < v.end) && !matches.some((m) => m.start < c.end && c.start < m.end) && !verbAfterPronoun(text, c)) {
                 matches.push({
                     start: c.start,
                     end: c.end,
