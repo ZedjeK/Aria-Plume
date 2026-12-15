@@ -2501,7 +2501,12 @@ Homophones.famille("participes", (outils) => {
                 const entry = pp && isParticiple(pp) && /^\p{Ll}/u.test(pp.text) && line[pp.end] !== "-" ? participleEntry(pp) : null;
                 const lemma = entry ? lemmaOf(entry) : "";
                 const measure = ["vivre", "coûter", "valoir", "peser", "mesurer", "durer", "courir", "régner", "dormir", "marcher", "attendre", "travailler", "rouler", "nager", "falloir"].includes(lemma);
-                const timeLike = head > i && c11ppTimeLike(tokens[head]) && lemma !== "passer";
+                // Durée ou mesure : complément circonstanciel, pas d'accord (« Combien de temps ai-je passé chez
+                // elle ? », « Combien d'heures as-tu dormi ? »). Seule exception : « passer » avec un nom de
+                // durée bien au pluriel, qu'on compte (« Combien d'heures as-tu passées ici ? ») ; « temps »,
+                // invariable, désigne une quantité continue et reste sans accord.
+                const counted = head > i && has(tokens[head], /:N[^/]*:p/) && !has(tokens[head], /:N[^/]*:[si]/);
+                const timeLike = head > i && c11ppTimeLike(tokens[head]) && !(lemma === "passer" && counted);
                 const weather = lemma === "faire" && head > i && (C10_WEATHER.has(text(head)) || text(head) === "temps");
                 // V2. « Quelle chaleur il a fait ! » : « faire » impersonnel, invariable ; l'accord proposé par la
                 //     règle « quel » de homophones.js est retiré.
