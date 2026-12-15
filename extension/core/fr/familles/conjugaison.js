@@ -2161,6 +2161,19 @@ Homophones.famille("conjugaison", (outils) => {
             if (!sp.length || morph(v).some((m) => /:V[^/]*:(Ip|Iq|Is|If|K)(?=[:/]|$)/.test(m)) || !sp.some((m) => personsIn(m).includes(after.person)) || new Set(sp.map(lemma)).size !== 1) {
                 return;
             }
+            // (Correctif d'intégration : en tête de phrase, une subordonnée a besoin d'une principale après elle ; sans
+            // elle, « que » + subjonctif est un souhait, « Alors qu'il en soit ainsi ! », où « alors » est une interjection.)
+            const head = ["que", "qu'"].includes(lower) ? i - 1 : i;
+            if (head === s0 || (head - 1 === s0 && tokens[s0].punct)) {
+                const end = sentenceEnd(i);
+                // (Un verbe de la principale : conjugué ou à l'impératif, même s'il est aussi un nom, hors d'un déterminant :
+                // « Alors que je traie, le chat baratte », « Pendant que tu sois là, aide-moi ».)
+                const verbal = (u, k) => !u.punct && morph({ text: u.text.split("-")[0], punct: false }).some((m) => /:V[^/]*:(Ip|Iq|Is|If|K|Sp|E)(?=[:/]|$)/.test(m)) && !ALL_DETS.has(text(k - 1));
+                const main = tokens.slice(after.verb + 1, end).some((t, n) => t.text === "," && tokens.slice(after.verb + 2 + n, end).some((u, m) => verbal(u, after.verb + 2 + n + m)));
+                if (!main) {
+                    return;
+                }
+            }
             const verbLemma = lemma(sp[0]);
             const present = conj.getConj(verbLemma, ":Ip", `:${after.person}`);
             const past = tokens.slice(s0, sentenceEnd(i)).some((t, n) => s0 + n !== after.verb && finiteOnly(t) && has(t, /:V[^/]*:(Iq|Is)/) && !has(t, /:V[^/]*:Ip/));
@@ -2407,6 +2420,12 @@ Homophones.famille("conjugaison", (outils) => {
             const comparison = (prev?.lower === "comme" && !!twoBefore && !twoBefore.punct && !has(twoBefore, /:V/) && !C12CJ_HEADS.has(twoBefore.lower) && !C12CJ_COORD.has(twoBefore.lower))
                 || (prev?.lower === "que" && tokens.slice(Math.max(s0, i - 5), i - 1).some((t) => C12CJ_COMPARATIVES.has(t.lower)));
             if (comparison) {
+                return;
+            }
+            // (Correctif d'intégration : « Toi qui, suscitant en nous le pouvoir créateur, nous met… » : un « qui » sujet
+            // dont le verbe n'est pas encore venu, même par-delà une incise, fait de « nous » ou « vous » son complément.)
+            const qui = tokens.slice(s0, i).map((t) => t.lower).lastIndexOf("qui");
+            if (qui >= 0 && !tokens.slice(s0 + qui + 1, i).some((t) => finiteHere(t))) {
                 return;
             }
             // « que » relatif (après un nom, « ce », un pronom), « où », « dont », « comme » : le sujet peut
