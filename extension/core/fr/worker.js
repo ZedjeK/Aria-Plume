@@ -2596,6 +2596,40 @@ function dropFamiliarAvoirEte(errors) {
     return errors.filter((e) => !(/ppas_avoir_été__b2_a3/.test(e.sRuleId) && errors.some((o) => o !== e && /ppas_avoir_été/.test(o.sRuleId) && (o.aSuggestions || []).length)));
 }
 
+// Campagne 11 : pronom sujet de la proposition qui précède `end` (« Elle s'est », « elles sont »),
+// ou null. Seulement le premier mot sujet après la dernière ponctuation, pour rester sûr.
+const SUBJECT_GENDER = { elle: ["f", "s"], elles: ["f", "p"], il: ["m", "s"], ils: ["m", "p"] };
+function clauseSubjectPronoun(line, end) {
+    const tail = line.slice(0, end).split(/[.;:!?,«»()\n]/).at(-1);
+    const word = /^\s*(?:(?:et|mais|puis|alors|donc|quand|lorsqu['’]|si|que|qu['’]|comme)\s+)?(elles?|ils?)\b/iu.exec(tail)?.[1]?.toLowerCase();
+    return word ? SUBJECT_GENDER[word] : null;
+}
+
+// Campagne 11 : participe accordé avec « être » et proposé aux deux genres (« Elle s'est installer » →
+// installé | installée) : le genre et le nombre du pronom sujet de la proposition passent devant. Pas
+// avec « avoir » (l'accord suit alors le complément placé avant : « Elle les a vu »).
+const ETRE_FORM = /(?:^|[\s'’])(?:suis|es|est|sommes|êtes|sont|étais|était|étions|étiez|étaient|serai|seras|sera|serons|serez|seront|serais|serait|seraient|fus|fut|furent|sois|soit|soient|été)\s+(?:\p{L}+\s+){0,2}$/iu;
+function orderBySubjectGender(line, matches) {
+    return matches.map((m) => {
+        if (!/ppas|accord/.test(`${m.rule} ${m.detail}`) || m.suggestions.length < 2 || !ETRE_FORM.test(line.slice(0, m.start))
+            || /(?:^|\s)(?:ai|as|a|avons|avez|ont|avais|avait|avions|aviez|avaient|aura|aurait|auraient)\s+été\s+(?:\p{L}+\s+){0,2}$/iu.test(line.slice(0, m.start))) {
+            return m;
+        }
+        const subject = clauseSubjectPronoun(line, m.start);
+        if (!subject) {
+            return m;
+        }
+        const stem = (s) => s.toLowerCase().replace(/e?s?$/, "");
+        const fits = (s) => (/es?$/i.test(s) === (subject[0] === "f")) && (/s$/i.test(s) === (subject[1] === "p"));
+        const candidates = m.suggestions.slice(0, 3).filter((s) => !/\s/.test(s) && stem(s) === stem(m.suggestions[0]));
+        const best = candidates.find(fits);
+        if (!best || best === m.suggestions[0]) {
+            return m;
+        }
+        return { ...m, suggestions: [best, ...m.suggestions.filter((s) => s !== best)] };
+    });
+}
+
 // « Il faut que tu ais confiance » : Grammalecte propose « as » avant « aies ». Dans une proposition
 // au subjonctif (il faut que, bien que, avant que, pour que…), le subjonctif passe devant.
 // (Campagne 11 : aussi « il est donc impossible qu'il ai été » → ait, « je m'étonne que », « en attendant que »…)
@@ -3012,7 +3046,7 @@ function analyzeLine(line, previous, technical, spelling = true) {
     // Les suggestions suivent l'apostrophe du texte : droite ('), sauf si le texte n'emploie que la courbe (’).
     const apostrophe = line.includes("’") && !line.includes("'") ? "’" : "'";
     const withApostrophe = (list) => list.map((sugg) => sugg.replace(/['’]/g, apostrophe));
-    for (const match of [...grouped, ...extra]) {
+    for (const match of orderBySubjectGender(line, [...grouped, ...extra])) {
         matches.push({ ...match, suggestions: withApostrophe(match.suggestions) });
     }
     for (const verbless of c11spVerbless(line)) {
