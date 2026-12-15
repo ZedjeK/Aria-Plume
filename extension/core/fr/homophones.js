@@ -9190,7 +9190,10 @@ const Homophones = (() => {
                 //    « les patients aussi sans apercevront » → s'en (« sans » suivi d'un verbe conjugué).
                 if (lower === "s'" && text(i + 1) === "en" && tight(i + 1, i + 2) && tokens[i + 2] && !tokens[i + 2].punct) {
                     const after = tokens[i + 2];
-                    if (has(after, /:[NA]/) && !has(after, /:V/) && !C11HO_CLITICS.has(after.lower) && !has(after, /:W/)) {
+                    // « s'en va-t-en guerre » : un mot à trait d'union qui commence par un verbe conjugué
+                    // (va-t-en, retourne-t-il) n'est pas un nom.
+                    const verbHead = after.lower.includes("-") && getMorph(after.lower.split("-")[0]).some((m) => /:V/.test(m));
+                    if (has(after, /:[NA]/) && !has(after, /:V/) && !verbHead && !C11HO_CLITICS.has(after.lower) && !has(after, /:W/)) {
                         add(token, tokens[i + 1].end, "sans", "Devant un nom ou un adjectif, c'est la préposition « sans » (sans local) ; « s'en » (se + en) va avec un verbe (s'en aller).", "sen_sans");
                     }
                 }
