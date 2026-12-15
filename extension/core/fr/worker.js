@@ -23,6 +23,8 @@ importScripts(...[
     "fr/gc_engine.js",
 ].map((file) => BASE + file));
 importScripts(new URL("homophones.js", self.location).href);
+// Familles de règles d'Aria, une par fichier : chacune s'inscrit auprès de Homophones avant create().
+importScripts(...["accords", "conjugaison", "homophones", "participes", "precision"].map((famille) => new URL(`familles/${famille}.js`, self.location).href));
 importScripts(new URL("register.js", self.location).href);
 importScripts(new URL("../shared/frequences-data.js", self.location).href, new URL("../shared/frequences.js", self.location).href);
 // Poids de la fréquence d'usage dans le classement des suggestions : à coût de frappe proche, le

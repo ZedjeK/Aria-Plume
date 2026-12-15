@@ -203,7 +203,9 @@ extension/
 │   │   └── node-worker.js      # amorce : donne aux workers l'environnement d'un navigateur
 │   ├── fr/
 │   │   ├── worker.js           # Grammalecte : suggestions améliorées, accords complets, synonymes, conjugaison, répétitions
-│   │   └── homophones.js       # règles d'Aria : homophones, participes, concordance, registre…
+│   │   ├── homophones.js       # règles d'Aria : homophones, participes, concordance, registre… et outils communs
+│   │   └── familles/           # règles d'Aria rangées par famille, un fichier chacune : accords, conjugaison,
+│   │                           # homophones, participes, précision
 │   ├── en/
 │   │   ├── worker.js           # Harper
 │   │   ├── rules.js            # règles anglaises d'Aria (then/than, your/you're, its/it's…)
