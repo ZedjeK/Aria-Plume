@@ -254,5 +254,13 @@
         "total": 553,
         "falseAlerts": 25,
         "oneClick": 169
+    },
+    "controle12": {
+        "found": 472,
+        "fixed": 465,
+        "firstRank": 456,
+        "total": 569,
+        "falseAlerts": 28,
+        "oneClick": 208
     }
 }

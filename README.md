@@ -173,6 +173,8 @@ node tests/bench/serie.mjs tests/bench/textes-11a-fr.mjs -v   # une série de te
 node tests/bench/tatoeba.mjs fra_sentences.tsv 10 avant.jsonl  # fausses alertes sur un dixième de Tatoeba
 node tests/bench/tatoeba-diff.mjs avant.jsonl apres.jsonl     # alertes nouvelles et disparues entre deux passages
 node tests/bench/lenteur.mjs --div 10   # temps du correcteur sur des textes piégés
+node tests/bench/injection-fr.mjs fra_sentences.tsv injection.mjs --decalages 1,2,3,4   # fautes injectées dans Tatoeba
+node tests/bench/serie.mjs injection.mjs --par-type   # résultat par type de faute
 ```
 
 `fra_sentences.tsv` vient de l'export de [Tatoeba](https://tatoeba.org/fr/downloads) (phrases en français, licence CC BY 2.0 FR) et n'est pas dans le dépôt.
