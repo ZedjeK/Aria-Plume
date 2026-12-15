@@ -1403,7 +1403,7 @@ Homophones.famille("homophones", (outils) => {
             return k < to && sureVerb(tokens[k]) && !/^\p{Lu}/u.test(tokens[k].text) && (agrees(tokens[k], "3s") || agrees(tokens[k], "3p")) ? k : -1;
         };
         // Mot qui, juste avant « est », en serait le sujet (« il est », « qui est », « ce qui est »).
-        const SUBJECTISH = new Set(["je", "j'", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "ce", "c'", "ça", "cela", "ceci", "qui", "que", "qu'", "tout", "rien", "personne", "chacun", "quelqu'un", "lequel", "laquelle", "celui", "celle", "où", "quoi", "quel", "quelle", "dont", "combien", "comment", "pourquoi", "quand"]);
+        const SUBJECTISH = new Set(["je", "j'", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "ce", "c'", "ça", "cela", "ceci", "qui", "que", "qu'", "tout", "rien", "personne", "chacun", "quelqu'un", "quiconque", "lequel", "laquelle", "celui", "celle", "où", "quoi", "quel", "quelle", "dont", "combien", "comment", "pourquoi", "quand"]);
 
         tokens.forEach((token, i) => {
             if (token.punct) {
@@ -1520,7 +1520,8 @@ Homophones.famille("homophones", (outils) => {
                 }
                 return;
             }
-            if (["d'", "par", "jusqu'", "là", "la", "partout", "importe", "et", "ou"].includes(prev.lower)) {
+            // (« parce qu'où il n'y a plus de patrie… » : « où » ouvre la subordonnée de lieu.)
+            if (["d'", "par", "jusqu'", "là", "la", "partout", "importe", "et", "ou", "que", "qu'"].includes(prev.lower)) {
                 return;
             }
             const end = (k) => !tokens[k] || tokens[k].punct;
@@ -1552,7 +1553,10 @@ Homophones.famille("homophones", (outils) => {
                 kv--;
             }
             const knowing = lemmas(tokens[kv]).some((l) => C12HO_KNOW.has(l));
-            if ((inverted(next) || /^est-ce$/.test(next.lower)) && before.some((t) => inverted(t) || /^est-ce$/.test(t.lower)) && !knowing) {
+            // (Le verbe de savoir ou de parole peut être plus loin : « Savez-vous par hasard où habite-t-elle ? »,
+            // « Est-ce que vous pouvez me dire, où puis-je trouver Tom ? ».)
+            const askingBefore = before.some((t) => lemmas(t).some((l) => C12HO_KNOW.has(l) || C12HO_SAY.has(l)));
+            if ((inverted(next) || /^est-ce$/.test(next.lower)) && before.some((t) => inverted(t) || /^est-ce$/.test(t.lower)) && !knowing && !askingBefore) {
                 flag("ou_question");
                 return;
             }
@@ -1593,7 +1597,10 @@ Homophones.famille("homophones", (outils) => {
                 return;
             }
             const imperativeHead = (t) => imperativePronoun(t) || (!!t && has(t, /:E/) && !has(t, /:[NAMDGQ]/) && !name(t));
-            const imperativeBefore = before.some((t, n) => imperativePronoun(t) || (imperativeHead(t) && (n === 0 || before[n - 1].punct || ["alors", "et", "ne", "n'"].includes(before[n - 1].lower))));
+            // (Après « ne », seulement si « ne » ouvre lui-même la proposition : « L'institution publique n'existe plus »
+            // n'est pas un ordre.)
+            const clauseHead = (n) => n === 0 || before[n - 1].punct || ["alors", "et"].includes(before[n - 1].lower);
+            const imperativeBefore = before.some((t, n) => imperativePronoun(t) || (imperativeHead(t) && (clauseHead(n) || (["ne", "n'"].includes(before[n - 1].lower) && clauseHead(n - 1)))));
             if ((imperativeHead(next) && !has(next, /:V[^/]*:(Ip|Iq|K):3/)) && imperativeBefore && !lemmas(tokens[s0]).some((l) => C12HO_KNOW.has(l))) {
                 flag("ou_imperatifs");
                 return;
@@ -1606,7 +1613,10 @@ Homophones.famille("homophones", (outils) => {
             // (Antécédent possible juste avant, virgule comprise : « quelque part, où nous ne serons pas dérangés ».)
             const ante = prev.text === "," ? tokens[i - 2] : prev;
             const antecedent = !!ante && !ante.punct && (((noun(ante, null) || has(ante, /:N/)) && !pureAdverb(ante) && !["pas", "plus", "jamais", "point"].includes(ante.lower)) || ["là", "ici", "ailleurs", "partout", "part"].includes(ante.lower));
-            if (C12HO_PERSON[next.lower] && imperativeBefore && !knowing && !antecedent && !before.some((t) => lemmas(t).some((l) => C12HO_KNOW.has(l) || C12HO_SAY.has(l))) && !before.some((t) => C12HO_PERSON[t.lower] && !["nous", "vous"].includes(t.lower))) {
+            // (Un ordre de déplacement juste avant « où », même suivi du futur : « va où tu réussiras », « Allons où je
+            // n'aurai que vous… » ; « où » y est la destination.)
+            const destination = imperativeHead(prev) && lemmas(prev).some((l) => ["aller", "venir", "partir", "retourner", "revenir", "rentrer", "courir", "fuir", "entrer", "monter", "descendre", "passer", "suivre", "conduire", "mener", "emmener", "porter", "envoyer", "rester", "habiter", "vivre", "travailler", "dormir"].includes(l));
+            if (C12HO_PERSON[next.lower] && imperativeBefore && !destination && !knowing && !antecedent && !before.some((t) => lemmas(t).some((l) => C12HO_KNOW.has(l) || C12HO_SAY.has(l))) && !before.some((t) => C12HO_PERSON[t.lower] && !["nous", "vous"].includes(t.lower))) {
                 let v = i + 2;
                 while (v < i + 6 && C11HO_CLITICS.has(text(v))) {
                     v++;
@@ -1647,7 +1657,8 @@ Homophones.famille("homophones", (outils) => {
             //    « cinq où six mètres », « Russes où Allemands ? », « au poids où à la pièce ? ». La relative en
             //    « où » a toujours son verbe (« la ville où il vit », « où vivent les gens ») ; la question se
             //    suffit (« Tu vas où ? », « Tu vas où ce soir ? » : après un verbe, on ne dit rien).
-            const verbBefore = headMorph(prev).some((m) => finite(m) || /:Y/.test(m)) && !has(prev, /:[NAM]/) && !name(prev);
+            // (« Il est où ton garage ? », « C'est où ? » : « est » est aussi un nom pour le dictionnaire.)
+            const verbBefore = (headMorph(prev).some((m) => finite(m) || /:Y/.test(m)) && !has(prev, /:[NAM]/) && !name(prev)) || auxiliary(prev);
             // (Après un verbe de savoir, la question indirecte : « Je ne sais pas où la chercher ». Un autre « où » avant :
             // relatives en série, « partout où la vengeance, où mon aveugle rage… ».)
             if (opening(i) || (C12HO_OU_FOLLOW.has(next.lower) && !ppBefore) || (prev.text !== "," && verbBefore) || isParticipleOnly(prev) || (has(prev, /:Q/) && !has(prev, /:G:O/)) || knowing || before.some((t) => t.lower === "où")) {
@@ -1659,9 +1670,11 @@ Homophones.famille("homophones", (outils) => {
             }
             // Que des mots connus (« où x = 3 » : on ne sait pas lire), aucun verbe ; un infinitif seulement après un
             // article ou une préposition (« à emporter »), pas après un pronom (« où la chercher »).
-            const plain = (t, k) => !verbHere(k) && (morph(t).length > 0 || /^\d/.test(t.text) || name(t)) && (!has(t, /:Y/) || ((ALL_DETS.has(text(k - 1)) && has(t, /:N/)) || ["à", "de", "d'", "pour", "sans", "par"].includes(text(k - 1))));
+            // (Un verbe sans autre lecture compte, même sans sujet devant lui : « où vas tu ? », trait d'union oublié.)
+            const plain = (t, k) => !verbHere(k) && !finiteOnly(t) && (morph(t).length > 0 || /^\d/.test(t.text) || name(t)) && (!has(t, /:Y/) || ((ALL_DETS.has(text(k - 1)) && has(t, /:N/)) || ["à", "de", "d'", "pour", "sans", "par"].includes(text(k - 1))));
             // (Le groupe finit sur une ponctuation : un fragment sans fin, « des endroits où la pleine franchise », se tait.)
-            if (stop === i + 1 || stop >= tokens.length || !tokens.slice(i + 1, stop).every((t, n) => plain(t, i + 1 + n))) {
+            // (Une barre oblique coupe un vers ou une ligne, pas la proposition : « lieux charmants où sans cesse / l'encens… ».)
+            if (stop === i + 1 || stop >= tokens.length || ["/", "|"].includes(tokens[stop].text) || !tokens.slice(i + 1, stop).every((t, n) => plain(t, i + 1 + n))) {
                 return;
             }
             // Une incise peut suivre (« la ville où, l'été, les touristes… », « au temps où Énée, chef des Troyens, … ») :
@@ -1722,7 +1735,8 @@ Homophones.famille("homophones", (outils) => {
             //    restes-tu ? », alternative), ni après une proposition (« Tu viens, ou restes-tu ? »).
             const lastStrong = s0 > 0 ? tokens[s0 - 1].text : "";
             const head = opening(i) || (prev.text === "," && noVerb(s0, i - 1) && !tokens.slice(s0, i - 1).some((t) => inverted(t)));
-            if (head && lastStrong !== "?" && (invertedNext || invertedLater) && !/^est-ce$/.test(text(k))) {
+            // (« Ou ne veux-tu pas ? » : la négation reprend une alternative, « ou bien ne veux-tu pas ? ».)
+            if (head && lastStrong !== "?" && (invertedNext || invertedLater) && !/^est-ce$/.test(text(k)) && !["ne", "n'"].includes(text(i + 1))) {
                 flag("ou_tete");
                 return;
             }
@@ -1757,7 +1771,10 @@ Homophones.famille("homophones", (outils) => {
             while (subject && c < i + 8 && C11HO_CLITICS.has(text(c))) {
                 c++;
             }
-            const clause = !!subject && word(c) && (sureVerb(tokens[c]) || (hasFinite(tokens[c]) && !has(tokens[c], /:[NAY]/)) || (subject !== "groupe" && hasFinite(tokens[c])));
+            // (Le pronom doit être le sujet du verbe : dans « Je vous écrirai ou vous téléphonerai », « vous » est complément.)
+            const person = C12HO_PERSON[subject];
+            const agreeing = !person || agrees(tokens[c], person);
+            const clause = !!subject && word(c) && agreeing && (sureVerb(tokens[c]) || (hasFinite(tokens[c]) && !has(tokens[c], /:[NAY]/)) || (subject !== "groupe" && hasFinite(tokens[c])));
             const sameVerb = sentence.slice(i - s0 + 1).some((t) => lemmas(t).some((l) => verbLemmas.includes(l)));
             if (knowing && (clause || invertedNext) && !sameVerb && !imperativeClause(s0)) {
                 flag("ou_savoir");
@@ -1785,7 +1802,10 @@ Homophones.famille("homophones", (outils) => {
             while (f < i + 4 && C12HO_OBJECTS.has(text(f))) {
                 f++;
             }
-            if (infinitiveOnly(tokens[f]) && (["part", "place", "endroit", "endroits", "lieu", "coin", "chambre", "maison", "pièce", "adresse"].includes(prev.lower)) && (ALL_DETS.has(text(i - 2)) || ["nulle", "quelque"].includes(text(i - 2)))) {
+            // (Un infinitif plus haut dans la phrase peut être coordonné au second : « Je vais regarder la télé à la
+            // maison ou faire autre chose ».)
+            const infinitiveBefore = sentence.slice(0, i - s0).some((t) => has(t, /:Y/) && !has(t, /:[NAQ]/));
+            if (infinitiveOnly(tokens[f]) && !infinitiveBefore && (["part", "place", "endroit", "endroits", "lieu", "coin", "chambre", "maison", "pièce", "adresse"].includes(prev.lower)) && (ALL_DETS.has(text(i - 2)) || ["nulle", "quelque"].includes(text(i - 2)))) {
                 flag("ou_lieu");
                 return;
             }
@@ -1921,7 +1941,9 @@ Homophones.famille("homophones", (outils) => {
             // « la votre », « la notre » seulement devant un nom (« là votre problème » ; sinon « la vôtre » mal écrit).
             // (Pas « une » : « faire la une », « à la une ».)
             const det = next.text === next.lower && ["un", "des", "le", "les", "l'", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses", "nos", "vos", "ce", "cet", "cette", "ces", "quelques", "plusieurs", "notre", "votre"].includes(next.lower);
-            if (det && !(["un", "une"].includes(next.lower) && PREPOSITIONS.has(prev.lower)) && (!["notre", "votre"].includes(next.lower) || noun(tokens[i + 2], null)) && !(["le", "les", "l'"].includes(next.lower) && has(tokens[i + 2], /:V/) && !has(tokens[i + 2], /:N/))) {
+            // (« la votre est bonne » : « est » est un nom pour le dictionnaire, mais ici le verbe, et « la votre »
+            // le pronom possessif sans accent.)
+            if (det && !(["un", "une"].includes(next.lower) && PREPOSITIONS.has(prev.lower)) && (!["notre", "votre"].includes(next.lower) || (noun(tokens[i + 2], null) && !auxiliary(tokens[i + 2]) && !finiteOnly(tokens[i + 2]))) && !(["le", "les", "l'"].includes(next.lower) && has(tokens[i + 2], /:V/) && !has(tokens[i + 2], /:N/))) {
                 flag("la_determinant");
                 return;
             }
@@ -1941,7 +1963,10 @@ Homophones.famille("homophones", (outils) => {
             const feminineNoun = morph(next).some((m) => /:N/.test(m) && /:[fe]:[si]/.test(m)) && !has(next, /:[WGBDMA]/) && !hasFinite(next) && !has(next, /:[YQ]/) && !name(next)
                 && !(has(next, /:A/) && !noun(tokens[i + 2], null) && !strong(tokens[i + 2]) && !hasFinite(tokens[i + 2]));
             const copula = prev && (ETRE_FINITE.has(prev.lower) || AVOIR_FORMS.has(prev.lower) || ["c'", "y", "de", "d'", "par", "ici", "et", "çà", "est-ce", "voilà", "voici"].includes(prev.lower) || /-(?:ce|il|elle)$/.test(prev.lower));
-            if (feminineNoun && !copula && !(prev && prev.text === ",") && !["à", "au", "aux"].includes(text(i + 2))) {
+            // (« Alors là merci », « Et là silence » : après un adverbe ou un mot de liaison qui ouvre la phrase,
+            // « là » est l'adverbe du moment.)
+            const discourse = prev && !prev.punct && opening(i - 1) && (pureAdverb(prev) || COORDINATORS.has(prev.lower) || has(prev, /:[WJ]/));
+            if (feminineNoun && !copula && !discourse && !(prev && prev.text === ",") && !["à", "au", "aux"].includes(text(i + 2))) {
                 add(tokens[i], tokens[i].end, "la", "Devant un nom, c'est l'article « la », sans accent ; « là » est l'adverbe de lieu (il est là).", "la_article");
                 return;
             }
@@ -2100,6 +2125,15 @@ Homophones.famille("homophones", (outils) => {
                 flag();
                 return;
             }
+            // Un verbe aux seules 1re ou 2e personnes, sans le pronom sujet qui irait avec lui dans la phrase : c'est un
+            // nom mal écrit (« Sami n'a pas suivi mes conseilles »), pas un verbe après « mais ».
+            const verbPersons = headMorph(x).filter(finite).map((m) => (/:([123][sp])/.exec(m) || [])[1]).filter(Boolean);
+            const SUBJECT_OF = { "1s": ["je", "j'"], "2s": ["tu"], "1p": ["nous"], "2p": ["vous"] };
+            const sentence = tokens.slice(sentenceStart(i), sentenceEnd(i));
+            // (Un impératif n'a pas de sujet : « Évolue avec ton temps, mes reviens de temps en temps » reste.)
+            if (verbPersons.length > 0 && verbPersons.every((p) => SUBJECT_OF[p]) && !has(x, /:E/) && !verbPersons.some((p) => sentence.some((t) => SUBJECT_OF[p].includes(t.lower)))) {
+                return;
+            }
             const nounReading = has(x, /:N/) && !["personne", "rien"].includes(x.lower);
             const adjectiveAlone = has(x, /:A/) && !has(x, /:N/) && !noun(y, null);
             const notNoun = !has(x, /:[NA]/) || adjectiveAlone || (["personne", "rien"].includes(x.lower) && ["ne", "n'"].includes(text(k + 1)));
@@ -2115,7 +2149,8 @@ Homophones.famille("homophones", (outils) => {
         function maisMes(i) {
             const prev = tokens[i - 1];
             let k = i + 1;
-            while (k < i + 4 && (has(tokens[k], /:A/) && /:p/.test(morph(tokens[k]).join()) && !has(tokens[k], /:N/) || ["deux", "trois", "quatre", "cinq", "plus", "très"].includes(text(k)))) {
+            // (Pas d'adverbe : « mais très indifférents avec celles… », deux attributs coordonnés.)
+            while (k < i + 4 && (has(tokens[k], /:A/) && /:p/.test(morph(tokens[k]).join()) && !has(tokens[k], /:N/) || ["deux", "trois", "quatre", "cinq"].includes(text(k)))) {
                 k++;
             }
             const x = tokens[k];
@@ -2156,12 +2191,20 @@ Homophones.famille("homophones", (outils) => {
             const next = tokens[i + 1];
             const message = "Ici, « est » (verbe être) ne peut pas tenir : c'est la conjonction « et », qui relie deux éléments.";
             const flag = (rule) => add(tokens[i], tokens[i].end, "et", message, rule);
-            // a. En tête de phrase, « Est » sans sujet inversé : « Est voilà ! », « Est si nous rentrions ? ».
-            //    « Est-ce… » (un seul mot), « Est il là ? » (trait d'union oublié) restent.
-            //    Il faut la majuscule (« C.V. est » : abréviation), et pas de participe ensuite (« Est arrivé ce qui devait arriver », inversion).
-            if (opening(i) && tokens[i].text === "Est" && !["ce", "c'", "il", "elle", "on", "ils", "elles", "je", "j'", "tu", "nous", "vous", "-"].includes(next.lower) && !/^ce-/.test(next.lower) && !has(next, /:[QA]/) && !["de", "d'"].includes(next.lower)) {
-                flag("est_et_tete");
-                return;
+            // a. En tête de phrase, « Est » devant ce qui ne peut pas suivre le verbe être inversé : « Est voilà ! »,
+            //    « Est si nous rentrions ? », « Est maintenant qu'est-ce qu'elle va faire ? », « Est toi, qui as-tu
+            //    choisi ? ». En tête, « Est » est souvent le verbe, sujet rejeté plus loin (« Est artiste l'ouvrier
+            //    qui… », « Est un homme riche celui qui… », « Est puni quiconque… »), ou « Est-ce que » mal écrit
+            //    (« Est que tu es tombé ? ») : seulement devant un mot qui ouvre une proposition ou s'en détache.
+            //    Il faut la majuscule (« C.V. est » : abréviation).
+            if (opening(i) && tokens[i].text === "Est") {
+                const subjectAfter = (k) => C12HO_PERSON[text(k)] || ALL_DETS.has(text(k)) || ["t'", "s'", "on", "ce", "c'", "ça", "tout"].includes(text(k)) || name(tokens[k]);
+                const opener = ["voilà", "voici", "maintenant", "puis", "alors", "ensuite", "pourtant", "pourquoi", "comment", "sinon", "lorsque", "lorsqu'", "quand", "toi", "moi", "lui", "eux"].includes(next.lower)
+                    || (next.lower === "si" && subjectAfter(i + 2)) || (next.lower === "qui" && tokens[sentenceEnd(i)]?.text === "?");
+                if ((opener && (word(i + 2) || tokens[i + 2]?.text === ",")) || ["voilà", "voici"].includes(next.lower)) {
+                    flag("est_et_tete");
+                    return;
+                }
             }
             // Après un pronom sujet (« telle qu'elle est lui semble… »), « est » est son verbe.
             if (prev && SUBJECTISH.has(prev.lower)) {
@@ -2194,7 +2237,14 @@ Homophones.famille("homophones", (outils) => {
             }
             // d. « est » + pronom complément + verbe : « Il ferme la porte est la verrouille », « est lui
             //    donna ». Le verbe n'a pas d'autre lecture (« est la porte » : nom).
-            if (C12HO_OBJECTS.has(next.lower)) {
+            //    « le », « la », « les », « l' » sont aussi des déterminants, devant un nom rare que le dictionnaire ne
+            //    connaît que comme verbe (« la femelle est la fauconne ») : il faut alors que la proposition ait déjà
+            //    son sujet et son verbe (« Il ferme la porte est la verrouille »).
+            const article = ["le", "la", "les", "l'"].includes(next.lower) && (() => {
+                const b = clauseBoundary(i);
+                return !((b < 0 || tokens[b].punct || COORDINATORS.has(tokens[b].lower)) && subjectVerb(b + 1, i) >= 0);
+            })();
+            if (C12HO_OBJECTS.has(next.lower) && !article) {
                 let k = i + 2;
                 while (k < i + 5 && C12HO_OBJECTS.has(text(k))) {
                     k++;
@@ -2268,7 +2318,7 @@ Homophones.famille("homophones", (outils) => {
                     }
                 }
                 const after = tokens[m + 1];
-                return lemmas(tokens[m]).some((l) => C12HO_SAY.has(l)) && !!after && (ALL_DETS.has(after.lower) || name(after) || C12HO_PERSON[after.lower] || ["ce", "ça", "cela", "tout"].includes(after.lower));
+                return lemmas(tokens[m]).some((l) => C12HO_SAY.has(l)) && !!after && (ALL_DETS.has(after.lower) || name(after) || C12HO_PERSON[after.lower] || ["ce", "ça", "cela", "tout", "quelqu'un", "quelqu'", "quelqu", "personne", "chacun", "rien", "nul", "aucun", "aucune"].includes(after.lower));
             };
             const usable = (v) => {
                 // Le verbe trouvé est lui-même un « est » entre deux mots de même nature (« en noir est blanc du
@@ -2283,10 +2333,23 @@ Homophones.famille("homophones", (outils) => {
                 const flagged = outils.currentResults.some((r) => r.start >= tokens[v].start && r.start < tokens[i].start);
                 // (« Ça y est la fête est finie » : « ça y est » est une locution, pas le verbe d'une proposition.)
                 const locution = tokens[v].lower === "est" && text(v - 1) === "y" && ["ça", "ca", "cela"].includes(text(v - 2));
-                return v < i - 1 && !parallel && !doubtfulA && !flagged && !locution && !tokens.slice(v + 1, i).some((t) => t.lower === "est") && !sayVerb(v);
+                // (« Est-ce Tiboulamin est un village ? » : la question a perdu son « que », le second verbe est le bon.)
+                const question = /^est-ce$/.test(tokens[v].lower);
+                // Un mot qui ouvre une nouvelle proposition sans ponctuation, entre le verbe et « est » : « tu ne t'en
+                // sortirais pas tellement la liste est longue », « Notre langue est mauvaise par contre la vôtre est
+                // bonne », « Je veux parler à quiconque est ici ».
+                const opener = tokens.slice(v + 1, i).some((t, n) => ["tellement", "tant", "quiconque", "cependant", "pourtant", "toutefois", "néanmoins", "sinon"].includes(t.lower)
+                    || (t.lower === "contre" && text(v + n) === "par") || (t.lower === "revanche" && text(v + n) === "en"));
+                return v < i - 1 && !parallel && !doubtfulA && !flagged && !locution && !question && !opener && !tokens.slice(v + 1, i).some((t) => t.lower === "est") && !sayVerb(v);
             };
             // (Un pronom démonstratif en tête, « celle don il est question est… », appelle une relative, même mal écrite.)
-            if ((b < 0 || tokens[b].punct || COORDINATORS.has(tokens[b].lower)) && !["celui", "celle", "ceux", "celles"].includes(text(b + 1)) && !(text(b + 1) === "ce" && !noun(tokens[b + 2], null))) {
+            // (Un mot de liaison dans une relative ou une subordonnée, « l'erreur à laquelle l'homme et des peuples
+            // entiers peuvent succomber est… » : il relie deux sujets de la relative, « est » est le verbe principal.)
+            const nested = b >= 0 && COORDINATORS.has(tokens[b].lower) && (() => {
+                const b2 = clauseBoundary(b);
+                return b2 >= 0 && !tokens[b2].punct && !COORDINATORS.has(tokens[b2].lower);
+            })();
+            if ((b < 0 || tokens[b].punct || COORDINATORS.has(tokens[b].lower)) && !nested && !["celui", "celle", "ceux", "celles"].includes(text(b + 1)) && !(text(b + 1) === "ce" && !noun(tokens[b + 2], null))) {
                 let v = subjectVerb(b + 1, i);
                 // Après « et », « donc »… sans sujet (« il quitta donc le travail est partit », « Il mange et
                 // boit du vin est du coca ») : le sujet est avant le mot de liaison.
@@ -2303,8 +2366,11 @@ Homophones.famille("homophones", (outils) => {
                     flag("est_et_proposition");
                     return;
                 }
-                // i. Proposition à l'impératif : « Prends ce texte est colle-le », « Lavez les assiettes est
-                //    essuyez-les ». Pas après un verbe qui annonce une autre proposition (« Regarde, … »).
+                // i. Proposition à l'impératif en tête de phrase : « Prends ce texte est colle-le », « Lavez les
+                //    assiettes est essuyez-les », « Mélangez le riz est la sauce ». Pas après un verbe qui annonce une
+                //    autre proposition (« Regarde, … ») ; pas un verbe qui n'ouvre pas la phrase (« Celui qui marmonne,
+                //    zézaye ou bégaye est… ») ; pas de nom propre ni de mot inconnu entre les deux, qui ferait du tout
+                //    un titre ou un nom (« Occupons Wall Street est en train… », « Aie wassif est une commune »).
                 let s = b + 1;
                 if (["ne", "n'"].includes(text(s))) {
                     s++;
@@ -2315,7 +2381,7 @@ Homophones.famille("homophones", (outils) => {
                 const head = tokens[s];
                 const imperative = head && s < i && (imperativePronoun(head) || (has(head, /:E/) && !has(head, /:[NAMDGQ]/) && !name(head)))
                     && !lemmas(head).some((l) => C12HO_SAY.has(l) || ["regarder", "écouter", "imaginer"].includes(l));
-                if (imperative && !tokens.slice(s + 1, i).some((t) => (C12HO_PERSON[t.lower] && !["nous", "vous"].includes(t.lower)) || t.lower === "est")) {
+                if (imperative && (b < 0 || strong(tokens[b]) || /^[«"“(—–]$/.test(tokens[b].text)) && !tokens.slice(s + 1, i).some((t) => (C12HO_PERSON[t.lower] && !["nous", "vous"].includes(t.lower)) || t.lower === "est" || /^\p{Lu}/u.test(t.text) || (!t.punct && morph(t).length === 0 && !imperativePronoun(t)))) {
                     flag("est_et_imperatif");
                     return;
                 }
@@ -2331,7 +2397,11 @@ Homophones.famille("homophones", (outils) => {
                 const s0 = sentenceStart(i);
                 const before = tokens.slice(s0, comma);
                 const v = subjectVerb(s0, comma);
-                if (v >= 0 && !outils.currentResults.some((r) => r.start >= tokens[s0].start && r.start < tokens[i].start) && !before.some((t, n) => n > 0 && (CLAUSE_OPENERS.has(t.lower) && !COORDINATORS.has(t.lower)) || t.text === "«") && !CLAUSE_OPENERS.has(tokens[s0].lower) && !sayVerb(v)
+                // Une seule virgule depuis le début de la phrase, et pas d'incise de parole : le sujet peut être avant
+                // une incise ou une énumération (« L'homme, s'il n'est pas le plus grand, est… », « Cette fleur, me
+                // hasardai-je à lui dire, est… », « Écoute, me dit-il, ta femme, ma sœur, est en sûreté »).
+                const single = !before.some((t, n) => t.text === "," || inverted(t) || (t.lower === "s'" && ["il", "ils"].includes(text(s0 + n + 1))));
+                if (v >= 0 && single && !outils.currentResults.some((r) => r.start >= tokens[s0].start && r.start < tokens[i].start) && !before.some((t, n) => n > 0 && (CLAUSE_OPENERS.has(t.lower) && !COORDINATORS.has(t.lower)) || t.text === "«") && !CLAUSE_OPENERS.has(tokens[s0].lower) && !sayVerb(v)
                     && (prev.text !== "," || !next.punct)) {
                     flag("est_et_virgule");
                     return;
@@ -2423,7 +2493,8 @@ Homophones.famille("homophones", (outils) => {
             // un cœur et sage » est une comparaison. Après « que », il faut la conjonction (après un verbe),
             // pas la comparaison (« plus grand que Paul et… »).
             const opener = text(s - 1);
-            if ((opener === "comme" && !pronoun) || (["que", "qu'"].includes(opener) && s >= 2 && ((!hasFinite(tokens[s - 2]) && !has(tokens[s - 2], /:Q/) && !/est-ce$/.test(text(s - 2))) || tokens.slice(Math.max(0, s - 5), s - 1).some((t) => ["aussi", "plus", "moins", "autant", "tel", "telle", "même"].includes(t.lower))))) {
+            // (« nous ne verrons qu'une partie de la vérité et sous des angles différents » : « ne … que », pas la conjonction.)
+            if ((opener === "comme" && !pronoun) || (["que", "qu'"].includes(opener) && s >= 2 && ((!hasFinite(tokens[s - 2]) && !has(tokens[s - 2], /:Q/) && !/est-ce$/.test(text(s - 2))) || tokens.slice(Math.max(0, s - 5), s - 1).some((t) => ["aussi", "plus", "moins", "autant", "tel", "telle", "même", "ne", "n'"].includes(t.lower))))) {
                 return;
             }
             // La suite jusqu'au point : pas de verbe avant une relative ou une comparaison.
@@ -2462,7 +2533,11 @@ Homophones.famille("homophones", (outils) => {
             // le déterminant valant pour les deux : « Mon seigneur et maître. » ; il ne compte comme attribut qu'avec
             // un complément, « Tom et porteur du virus ». « La porte et rouge » : « rouge » est épicène.)
             const sameNoun = (k) => morph(tokens[k]).some((m) => /:N/.test(m) && morph(prev).some((p) => /:N/.test(p) && ["m:s", "f:s", "m:p", "f:p"].some((g) => m.includes(`:${g}`) && p.includes(`:${g}`))));
-            const endsAdjective = (k) => adjective(k) && ((!sameNoun(k) && (!tokens[k + 1] || tokens[k + 1].punct)) || ["de", "d'", "du", "des", "à", "pour", "que", "qu'", "comme", "en", "avec", "dans", "sur", "chez", "par", "envers", "aux", "au"].includes(text(k + 1))
+            // (« que » après l'adjectif : la comparaison, « plus grand que… » ; sans adverbe de comparaison, c'est un
+            // relatif dont l'antécédent est le groupe entier, « cet échec et mat que je t'ai offert ».)
+            const comparative = (k) => ["plus", "moins", "aussi", "autant", "si", "tellement", "tant"].includes(text(k - 1));
+            const endsAdjective = (k) => adjective(k) && ((!sameNoun(k) && (!tokens[k + 1] || tokens[k + 1].punct)) || ["de", "d'", "du", "des", "à", "pour", "comme", "en", "avec", "dans", "sur", "chez", "par", "envers", "aux", "au"].includes(text(k + 1))
+                || (["que", "qu'"].includes(text(k + 1)) && comparative(k))
                 || (pureAdverb(tokens[k + 1]) && (!tokens[k + 2] || strong(tokens[k + 2]))));
             // (Deux adjectifs coordonnés : « un endroit frais et sec », « jolie comme un cœur et sage ».)
             const adjectiveBefore = has(prev, /:A/);
@@ -2506,7 +2581,8 @@ Homophones.famille("homophones", (outils) => {
                 // pas à un groupe nominal : alors tout groupe qui a un adjectif ou un complément (« Courir et un bon
                 // exercice », « Ceci et un quiz qui… »).
                 const longGroup = (complement || k > i + 2) && ((infinitive && ["un", "une"].includes(next.lower)) || (pronoun && ["ceci", "cela", "tout"].includes(first.lower)));
-                if (superlative || longGroup) {
+                // (Deux épithètes coordonnées devant leur nom : « La première et la plus simple émotion que… est ».)
+                if ((superlative || longGroup) && !(adjectiveBefore && !name(prev))) {
                     flag("et_est_attribut");
                 }
             }
