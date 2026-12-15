@@ -1216,6 +1216,10 @@ Homophones.famille("homophones", (outils) => {
     //  - « où » ouvre une proposition (ou se suffit dans une question) : suivi d'un groupe sans verbe
     //    jusqu'à la ponctuation (« du café où du lait, »), c'est « ou ».
     // Tout mot inconnu, toute tournure douteuse : on se tait.
+    // Noms de lieu ou d'orientation après lesquels « est » peut être le point cardinal (« la côte est »).
+    const C12HO_ORIENTATION = new Set(["côte", "côtes", "rive", "rives", "façade", "façades", "versant", "versants", "mur", "murs", "banlieue", "banlieues", "frontière", "frontières", "flanc", "flancs", "aile", "ailes", "côté", "côtés", "partie", "parties", "région", "régions", "zone", "zones", "quartier", "quartiers", "secteur", "secteurs", "littoral", "berge", "berges", "pente", "pentes", "face", "faces", "bord", "bords", "entrée", "entrées", "porte", "portes", "extrémité", "pointe", "rivage", "rivages", "vent", "vents", "direction", "cap", "nord", "sud", "europe", "asie", "afrique", "amérique", "allemagne", "jérusalem", "berlin", "timor"]);
+    // Verbes qui se construisent avec « s'en » (s'en aller, s'en souvenir, s'en prendre à…).
+    const C12HO_SEN_VERBS = new Set(["aller", "sortir", "tirer", "occuper", "servir", "souvenir", "apercevoir", "moquer", "prendre", "faire", "vouloir", "remettre", "plaindre", "rendre", "douter", "méfier", "inquiéter", "soucier", "ficher", "foutre", "contenter", "charger", "emparer", "débarrasser", "passer", "retourner", "venir", "mêler", "tenir", "féliciter", "réjouir", "vanter", "éloigner", "approcher", "enfuir", "envoler", "échapper", "rappeler", "défendre", "sauver", "remettre", "accommoder", "retirer", "repentir", "nourrir", "inspirer", "aviser", "lasser", "prévaloir", "désintéresser", "étonner", "offusquer", "excuser", "trouver", "porter", "sentir", "empêcher", "assurer", "taper", "griser", "lécher", "payer"]);
     const C12HO_PERSON = { je: "1s", "j'": "1s", tu: "2s", il: "3s", elle: "3s", on: "3s", nous: "1p", vous: "2p", ils: "3p", elles: "3p" };
     // Pronoms toniques qui se coordonnent (« Tom et moi sommes… »).
     const C12HO_STRESSED = new Set(["moi", "toi", "lui", "eux"]);
@@ -1848,7 +1852,12 @@ Homophones.famille("homophones", (outils) => {
                 k++;
             }
             const inf = tokens[k];
-            const pronominal = !!inf && morph(inf).some((m) => /:Y/.test(m) && /[pqre]/.test((/:V\d_([^:/]{7})/.exec(m)?.[1] ?? "")[3] ?? ""));
+            // Seulement un verbe qui se construit vraiment avec « s'en » (s'en aller, s'en souvenir, s'en servir…) :
+            // « sans imposer », « sans se plaindre » restent. Et pas devant son complément direct : « Vous pouvez aller
+            // où vous voulez sans imposer votre choix aux autres ».
+            const enVerb = !!inf && lemmas(inf).some((l) => C12HO_SEN_VERBS.has(l));
+            const directObject = !!tokens[k + 1] && (ALL_DETS.has(text(k + 1)) || ["quelque", "quelques", "plusieurs", "chaque", "tout", "toute", "tous", "toutes"].includes(text(k + 1)));
+            const pronominal = enVerb && !directObject && morph(inf).some((m) => /:Y/.test(m) && /[pqre]/.test((/:V\d_([^:/]{7})/.exec(m)?.[1] ?? "")[3] ?? ""));
             // (L'infinitif peut aussi être un nom, « aller », « souvenir » : après « sans », c'est le verbe.)
             if (!pronominal || !has(inf, /:Y/) || has(inf, /:[AQ]/) || !prev || prev.punct) {
                 return;
@@ -1925,6 +1934,11 @@ Homophones.famille("homophones", (outils) => {
             }
             // (« Regarde la ! », « Prends la. » : le trait d'union manque peut-être, « regarde-la » ; on ne dit rien.)
             const imperativeBefore = prev && !prev.punct && has(prev, /:E/) && (opening(i - 1) || text(i - 2) === ",");
+            // « La, la, la, je t'entends pas » : « la » répété, séparé par des virgules, est une onomatopée.
+            const repeated = (prev?.text === "," && text(i - 2) === "la") || (next?.text === "," && text(i + 2) === "la");
+            if (repeated) {
+                return;
+            }
             if ((!next || /^[.,;:!?)]$/.test(next.text)) && !imperativeBefore) {
                 // (« ici et la », « çà et la » sont aussi pris là.)
                 if (prev && !/^[«"“]$/.test(prev.text)) {
@@ -2206,6 +2220,13 @@ Homophones.famille("homophones", (outils) => {
                     return;
                 }
             }
+            // « est » point cardinal, nom ou adjectif après un nom de lieu ou d'orientation, devant « de », un nom
+            // propre ou la ponctuation : « la côte est des États-Unis », « la rive est du fleuve », « l'Europe de
+            // l'est. » ; ce n'est ni le verbe ni « et ».
+            const cardinal = (k) => tokens[k]?.lower === "est" && C12HO_ORIENTATION.has(text(k - 1)) && (!tokens[k + 1] || tokens[k + 1].punct || ["de", "d'", "des", "du"].includes(text(k + 1)) || name(tokens[k + 1]));
+            if (cardinal(i)) {
+                return;
+            }
             // Après un pronom sujet (« telle qu'elle est lui semble… »), « est » est son verbe.
             if (prev && SUBJECTISH.has(prev.lower)) {
                 return;
@@ -2340,7 +2361,8 @@ Homophones.famille("homophones", (outils) => {
                 // bonne », « Je veux parler à quiconque est ici ».
                 const opener = tokens.slice(v + 1, i).some((t, n) => ["tellement", "tant", "quiconque", "cependant", "pourtant", "toutefois", "néanmoins", "sinon"].includes(t.lower)
                     || (t.lower === "contre" && text(v + n) === "par") || (t.lower === "revanche" && text(v + n) === "en"));
-                return v < i - 1 && !parallel && !doubtfulA && !flagged && !locution && !question && !opener && !tokens.slice(v + 1, i).some((t) => t.lower === "est") && !sayVerb(v);
+                // (« La rive est du fleuve est inondée » : le premier « est » est le point cardinal, pas un verbe.)
+                return v < i - 1 && !parallel && !doubtfulA && !flagged && !locution && !question && !opener && !cardinal(v) && !tokens.slice(v + 1, i).some((t) => t.lower === "est") && !sayVerb(v);
             };
             // (Un pronom démonstratif en tête, « celle don il est question est… », appelle une relative, même mal écrite.)
             // (Un mot de liaison dans une relative ou une subordonnée, « l'erreur à laquelle l'homme et des peuples
@@ -2401,7 +2423,7 @@ Homophones.famille("homophones", (outils) => {
                 // une incise ou une énumération (« L'homme, s'il n'est pas le plus grand, est… », « Cette fleur, me
                 // hasardai-je à lui dire, est… », « Écoute, me dit-il, ta femme, ma sœur, est en sûreté »).
                 const single = !before.some((t, n) => t.text === "," || inverted(t) || (t.lower === "s'" && ["il", "ils"].includes(text(s0 + n + 1))));
-                if (v >= 0 && single && !outils.currentResults.some((r) => r.start >= tokens[s0].start && r.start < tokens[i].start) && !before.some((t, n) => n > 0 && (CLAUSE_OPENERS.has(t.lower) && !COORDINATORS.has(t.lower)) || t.text === "«") && !CLAUSE_OPENERS.has(tokens[s0].lower) && !sayVerb(v)
+                if (v >= 0 && !cardinal(v) && single && !outils.currentResults.some((r) => r.start >= tokens[s0].start && r.start < tokens[i].start) && !before.some((t, n) => n > 0 && (CLAUSE_OPENERS.has(t.lower) && !COORDINATORS.has(t.lower)) || t.text === "«") && !CLAUSE_OPENERS.has(tokens[s0].lower) && !sayVerb(v)
                     && (prev.text !== "," || !next.punct)) {
                     flag("est_et_virgule");
                     return;
