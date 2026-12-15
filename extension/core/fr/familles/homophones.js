@@ -46,6 +46,8 @@ Homophones.famille("homophones", (outils) => {
         CLITICS,
         superlativeBefore,
         find,
+        OU_VERBS,
+        nounGender,
     } = outils;
 
     const SUBJECT_PRONOUNS = new Set(["je", "j'", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles"]);
@@ -715,7 +717,11 @@ Homophones.famille("homophones", (outils) => {
             if (lower === "leurs" && pronounPlace && tight(i, i + 1) && headMorph(next).some((m) => finite(m) || /:Y/.test(m)) && !has(next, /:[NA]/)) {
                 add(token, token.end, "leur", "Devant un verbe, « leur » est un pronom (= à eux) et ne prend jamais de « s ».", "det_verbe");
             }
-            if (lower === "mes" && (!prev || prev.punct) && tight(i, i + 1)
+            // (Campagne 12 : « Mes pas résonnent », « mes pas lourds » : le nom « pas », suivi de son verbe ou d'un
+            // adjectif pluriel, reste.)
+            const stepsNoun = next?.lower === "pas" && !!tokens[i + 2] && !tokens[i + 2].punct
+                && (hasFinite(tokens[i + 2]) || C11HO_CLITICS.has(text(i + 2)) || morph(tokens[i + 2]).some((m) => /:[AQ]/.test(m) && /:[pi]/.test(m)));
+            if (lower === "mes" && (!prev || prev.punct) && tight(i, i + 1) && !stepsNoun
                 && ["rien", "pas", "plutôt", "surtout", "pourtant", "non", "je", "j'", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "ça", "c'", "cela", "personne", "jamais", "sinon", "aussi", "bon", "bien", "quand", "comme", "si", "attention"].includes(next.lower)) {
                 add(token, token.end, "mais", MESSAGES.mes, "det_mais");
             }
@@ -1196,5 +1202,1366 @@ Homophones.famille("homophones", (outils) => {
         }
     }
 
-    return { campagne10Homophones, campagne11Homophones };
+    // --- Campagne 12 (15/12/2026) : homophones d'après la place du mot dans la proposition ---
+    // Mesuré sur des milliers de fautes injectées dans des phrases de Tatoeba. Les tours 1 et 2 ont
+    // appris des tournures ; ici, chaque règle part d'une contrainte de la langue :
+    //  - un verbe conjugué a un sujet : « s'était » sans sujet devant lui (en tête de phrase, après la
+    //    conjonction « que ») ne peut être que « c'était » ;
+    //  - une proposition n'a qu'un verbe conjugué : quand le sujet et son verbe sont déjà là (« Il vend
+    //    du sucre est du sel »), « est » ne peut être que « et » ;
+    //  - « et » ne relie que deux mots de même nature : entre un groupe nominal sujet et un adjectif, une
+    //    préposition ou un adverbe, dans une phrase sans verbe (« La porte de notre maison et rouge »),
+    //    c'est le verbe « est » ;
+    //  - un déterminant (« mes », « la », « tous » devant « le ») annonce un nom qui s'accorde avec lui ;
+    //  - « où » ouvre une proposition (ou se suffit dans une question) : suivi d'un groupe sans verbe
+    //    jusqu'à la ponctuation (« du café où du lait, »), c'est « ou ».
+    // Tout mot inconnu, toute tournure douteuse : on se tait.
+    const C12HO_PERSON = { je: "1s", "j'": "1s", tu: "2s", il: "3s", elle: "3s", on: "3s", nous: "1p", vous: "2p", ils: "3p", elles: "3p" };
+    // Pronoms toniques qui se coordonnent (« Tom et moi sommes… »).
+    const C12HO_STRESSED = new Set(["moi", "toi", "lui", "eux"]);
+    // Pronoms compléments placés entre le sujet et le verbe.
+    const C12HO_OBJECTS = new Set(["me", "m'", "te", "t'", "se", "s'", "le", "la", "les", "l'", "lui", "leur", "en", "y"]);
+    // Verbes après lesquels « que » se tait parfois (« je trouve ce film est… ») ou qui ouvrent une
+    // question indirecte : la suite peut être une autre proposition.
+    const C12HO_SAY = new Set(["penser", "croire", "espérer", "trouver", "dire", "savoir", "imaginer", "supposer", "sembler", "paraître", "parier", "jurer", "avouer", "affirmer", "prétendre", "estimer", "constater", "remarquer", "admettre", "reconnaître", "voir", "entendre", "sentir", "apprendre", "lire", "deviner", "douter", "craindre", "comprendre", "oublier", "rappeler", "ignorer", "promettre", "répéter", "expliquer", "raconter", "écrire", "annoncer", "garantir", "assurer"]);
+    // Verbes de savoir et de recherche, suivis d'une question indirecte en « où ».
+    const C12HO_KNOW = new Set([...OU_VERBS, "souvenir", "rappeler", "trouver", "chercher", "imaginer", "raconter", "noter", "vérifier", "apprendre", "décider", "choisir", "retrouver", "connaître", "demander", "écrire", "signaler", "repérer", "localiser"]);
+    // Locutions en « en » qui se glissent dans une coordination (« le chat et en particulier le chien »).
+    const C12HO_EN_LOCUTIONS = new Set(["particulier", "plus", "outre", "effet", "même", "revanche", "fait", "général", "somme", "bref", "tout", "attendant", "définitive", "conséquence", "parallèle", "partie", "réalité", "gros", "retour", "cas", "fin", "premier", "second", "dernier", "face", "sus", "prime", "passant", "principe", "théorie", "pratique", "moyenne", "priorité", "échange", "contrepartie", "vrac", "public", "privé", "silence", "souvenir", "mémoire", "dessous", "dessus", "bas", "haut", "avant", "arrière"]);
+    // « de » + mot qui fait un attribut (« Le tableau et de travers », « Paul et d'accord »).
+    const C12HO_DE_ATTRIBUTES = new Set(["travers", "retour", "accord", "garde", "service", "passage", "trop", "rigueur", "mise", "bonne", "mauvaise", "taille", "loin", "nouveau"]);
+    // Superlatif ou partitif après le déterminant : « la plus haute montagne », « l'un des… ».
+    const C12HO_SUPERLATIVE = new Set(["plus", "moins", "meilleur", "meilleure", "meilleurs", "meilleures", "pire", "pires", "premier", "première", "dernier", "dernière", "seul", "seule"]);
+    // Ce qui suit « où » dans une question sans verbe (« Où ça ? », « Tu vas où ce soir ? »).
+    const C12HO_OU_FOLLOW = new Set(["donc", "exactement", "précisément", "maintenant", "alors", "déjà", "que", "qu'", "en", "y", "ce", "est-ce", "aller", "diable", "dois-je", "aujourd'hui", "demain", "hier", "ensuite", "encore", "vraiment", "au", "à", "chez", "dans", "par", "sur", "vers", "sous", "pour", "partout", "ailleurs", "ici"]);
+
+    function campagne12Homophones(tokens, push, line) {
+        // Seulement là où aucune autre règle d'Aria n'a déjà parlé.
+        const add = (token, end, fix, message, rule) => {
+            if (fix && !outils.currentResults.some((r) => r.start < end && token.start < r.end)) {
+                push(token, end, fix, message, `c12_${rule}`);
+                return true;
+            }
+            return false;
+        };
+        const text = (k) => tokens[k]?.lower ?? "";
+        const word = (k) => !!tokens[k] && !tokens[k].punct;
+        const tight = (a, b) => word(a) && word(b) && /^\s*$/.test(line.slice(tokens[a].end, tokens[b].start));
+        const headMorph = (t) => (!t || t.punct ? [] : t.text.includes("-") && morph(t).length === 0 ? morph({ text: t.text.split("-")[0], punct: false }) : morph(t));
+        const finite = (m) => /:V[^/]*:(Ip|Iq|Is|If|K|Sp|Sq)/.test(m);
+        const hasFinite = (t) => headMorph(t).some(finite);
+        const agrees = (t, person) => headMorph(t).some((m) => finite(m) && m.includes(`:${person}`));
+        // Mot qui n'est qu'un verbe conjugué (ni nom, ni adjectif, ni participe, ni infinitif…).
+        const finiteOnly = (t) => !!t && !t.punct && hasFinite(t) && !headMorph(t).some((m) => /:[NAQYPWGDBM]/.test(m) || !/:V/.test(m));
+        const auxiliary = (t) => !!t && (AVOIR_FORMS.has(t.lower) || ETRE_FINITE.has(t.lower));
+        // Verbe sûr : auxiliaire, ou verbe sans autre lecture.
+        const sureVerb = (t) => auxiliary(t) || finiteOnly(t);
+        // Verbe inversé avec son sujet (« avez-vous », « a-t-il », « est-elle »).
+        const inverted = (t) => !!t && !t.punct && /^[\p{L}]+-(?:t-)?(?:je|tu|il|elle|on|nous|vous|ils|elles|ce)$/iu.test(t.text) && headMorph(t).some(finite);
+        // Impératif avec son pronom (« colle-le », « présente-toi », « essuyez-les »).
+        const imperativePronoun = (t) => !!t && !t.punct && /^[\p{L}]+-(?:le|la|les|moi|toi|lui|nous|vous|leur|en|y|m'en|t'en|nous-en|vous-en|l'y)$/iu.test(t.text) && morph({ text: t.text.split("-")[0], punct: false }).some((m) => /:E/.test(m));
+        // Prénom ou nom propre : majuscule, nom propre du dictionnaire ou mot inconnu (pas « Attends-moi », verbe et pronom).
+        const name = (t) => !!t && !t.punct && /^\p{Lu}/u.test(t.text) && !isAcronym(t) && (has(t, /:M/) || (morph(t).length === 0 && !(t.text.includes("-") && morph({ text: t.text.split("-")[0], punct: false }).length > 0)));
+        const infinitiveOnly = (t) => !!t && !t.punct && has(t, /:Y/) && !has(t, /:[NAQ]/);
+        const pureAdverb = (t) => !!t && !t.punct && isAdverb(t) && !has(t, /:[NAQ]/) && !has(t, /:V[^/]*:(Ip|Iq|Is|If|K|Sp|Sq|E|Y)/);
+        const strong = (t) => !!t && /^[.!?…;:]$/.test(t.text);
+        const sentenceStart = (i) => {
+            let s = i;
+            while (s > 0 && !strong(tokens[s - 1])) {
+                s--;
+            }
+            return s;
+        };
+        const sentenceEnd = (i) => {
+            let e = i;
+            while (e < tokens.length && !strong(tokens[e])) {
+                e++;
+            }
+            return e;
+        };
+        // Début de phrase (ou de citation) : rien avant, ou une ponctuation forte, un guillemet, une parenthèse.
+        const opening = (i) => i === 0 || /^[.!?…;:«"“(—–]$/.test(tokens[i - 1].text);
+        // Un verbe conjugué, au sens prudent : tout mot qui peut l'être, sauf après un déterminant ou une
+        // préposition (« la porte », « de passe »), ou après un adjectif qui suit un déterminant.
+        const verbHere = (k) => {
+            const t = tokens[k];
+            if (!t || t.punct) {
+                return false;
+            }
+            if (auxiliary(t) || inverted(t)) {
+                return true;
+            }
+            if (!hasFinite(t)) {
+                return false;
+            }
+            const p = text(k - 1);
+            // Un prénom (« Marie », « Pierre ») ; un mot qui n'a de verbe qu'aux 1re et 2e personnes (« internes »,
+            // « égales », « les organes internes ») : pas un verbe ici. Un mot qui peut être verbe à la 3e personne
+            // en est un, même après un nom (« les parallèles divergent ») : la prudence est de ne rien dire.
+            if (C12HO_PERSON[p] || ["me", "m'", "te", "t'", "se", "s'", "ne", "n'", "y", "lui"].includes(p)) {
+                return true;
+            }
+            // (Un pronom sujet juste avant, pronoms compléments compris : « nous les voulons », « il en manquait ».)
+            let q = k - 1;
+            while (q > k - 4 && q >= 0 && CLITICS.has(text(q))) {
+                q--;
+            }
+            if ((q < k - 1 && C12HO_PERSON[text(q)]) || tokens.slice(q + 1, k).some((u) => ["ne", "n'"].includes(u.lower))) {
+                return true;
+            }
+            const firstSecond = headMorph(t).some((m) => finite(m) && /:[12][sp]/.test(m));
+            if (firstSecond && tokens.slice(Math.max(0, k - 4), k).some((u) => ["je", "j'", "tu", "nous", "vous"].includes(u.lower))) {
+                return true;
+            }
+            // (Après « l' », un mot sans lecture de nom est le verbe : « où l'abandonnerais ce salopard ».)
+            if (p === "l'" && !has(t, /:[NA]/)) {
+                return true;
+            }
+            // (Un mot grammatical, « cela », « entre », « plus », n'est pas pris pour un verbe sans sujet devant lui.)
+            if ((name(t) && has(t, /:M/)) || has(t, /:G/) || !headMorph(t).some((m) => finite(m) && /:3[sp]/.test(m))) {
+                return false;
+            }
+            // Après un déterminant ou une préposition, un mot qui peut être un nom en est un (« la porte ») ;
+            // sans lecture de nom, c'est le verbe après un pronom (« ses pas la mèneront »).
+            if ((ALL_DETS.has(p) || p === "l'") && !has(t, /:[NA]/)) {
+                return true;
+            }
+            return !(ALL_DETS.has(p) || PREPOSITIONS.has(p) || ["de", "d'", "l'", "quelques", "plusieurs", "chaque"].includes(p) || (has(tokens[k - 1], /:A/) && ALL_DETS.has(text(k - 2)) && has(t, /:N/)) || /^\d/.test(p));
+        };
+        const noVerb = (from, to) => {
+            for (let k = from; k < to; k++) {
+                if (verbHere(k)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        // Lemmes des verbes d'un mot (première partie pour « sais-tu »).
+        const lemmas = (t) => headMorph(t).filter((m) => /:V/.test(m)).map(lemmaOf);
+
+        // Proposition qui finit en i - 1 : indice du mot qui l'ouvre (ponctuation, mot de liaison) ou -1.
+        const clauseBoundary = (i) => {
+            let b = i - 1;
+            while (b >= 0 && !tokens[b].punct && !CLAUSE_OPENERS.has(tokens[b].lower)) {
+                b--;
+            }
+            return b;
+        };
+        // Dans [from, to[ : un sujet suivi de son verbe conjugué ; renvoie l'indice du verbe, ou -1.
+        // Sujet : pronom (« il nous faut »), verbe inversé (« Avez-vous »), groupe nominal ou prénom en
+        // tête (« Les arbres rejettent », « Tom a »).
+        const subjectVerb = (from, to) => {
+            for (let s = from; s < to; s++) {
+                if (inverted(tokens[s])) {
+                    return s;
+                }
+                if (["je", "j'", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "c'", "ça", "cela", "ceci", "tout", "rien"].includes(text(s)) && !(s > from && PREPOSITIONS.has(text(s - 1)))) {
+                    // (« tout », « rien » : seulement « ne » avant le verbe ; « tout le monde » n'est pas « tout » + verbe.)
+                    const skip = ["tout", "rien"].includes(text(s)) ? new Set(["ne", "n'"]) : CLITICS;
+                    let v = s + 1;
+                    while (v < to && skip.has(text(v))) {
+                        v++;
+                    }
+                    if (v < to && (auxiliary(tokens[v]) || (hasFinite(tokens[v]) && !has(tokens[v], /:Y/) && (v > s + 1 || !has(tokens[v], /:[NA]/) || C12HO_PERSON[text(s)])))) {
+                        return v;
+                    }
+                }
+            }
+            let k = from;
+            if (name(tokens[k])) {
+                while (k < to && name(tokens[k])) {
+                    k++;
+                }
+            } else if (ALL_DETS.has(text(k)) || ["chaque", "aucun", "aucune"].includes(text(k))) {
+                k++;
+                let sawNoun = false;
+                while (k < to && k - from <= 7) {
+                    const t = tokens[k];
+                    const p = text(k - 1);
+                    const afterLink = ALL_DETS.has(p) || ["de", "d'", "du", "des", "en", "à", "au", "aux"].includes(p);
+                    if (sawNoun && !afterLink && sureVerb(t)) {
+                        break;
+                    }
+                    if (t.punct || !(ALL_DETS.has(t.lower) || ["de", "d'", "du", "des", "en", "à", "au", "aux"].includes(t.lower) || /^\d+$/.test(t.text) || noun(t, null) || has(t, /:A/) || name(t))) {
+                        return -1;
+                    }
+                    // (Juste après un déterminant, un adjectif tient lieu de nom : « Les enseignants doivent ».)
+                    sawNoun ||= noun(t, null) || name(t) || (has(t, /:[AN]/) && ALL_DETS.has(p));
+                    k++;
+                }
+                if (!sawNoun) {
+                    return -1;
+                }
+            } else {
+                return -1;
+            }
+            while (k < to && CLITICS.has(text(k))) {
+                k++;
+            }
+            // (Le verbe s'accorde avec ce sujet de 3e personne : « le business as usual est » n'a pas de verbe « as ». Un mot
+            // en majuscule fait encore partie du nom : « Ighil Nait Khedda est une commune ».)
+            return k < to && sureVerb(tokens[k]) && !/^\p{Lu}/u.test(tokens[k].text) && (agrees(tokens[k], "3s") || agrees(tokens[k], "3p")) ? k : -1;
+        };
+        // Mot qui, juste avant « est », en serait le sujet (« il est », « qui est », « ce qui est »).
+        const SUBJECTISH = new Set(["je", "j'", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "ce", "c'", "ça", "cela", "ceci", "qui", "que", "qu'", "tout", "rien", "personne", "chacun", "quelqu'un", "lequel", "laquelle", "celui", "celle", "où", "quoi", "quel", "quelle", "dont", "combien", "comment", "pourquoi", "quand"]);
+
+        tokens.forEach((token, i) => {
+            if (token.punct) {
+                return;
+            }
+            const lower = token.lower;
+            const prev = tokens[i - 1];
+            const next = tokens[i + 1];
+
+            // 1. « est » écrit pour « et ».
+            // (Pas après un pronom complément : « il lui est arrivé » ; « Lui est moi… » en tête : pronom tonique.)
+            // (« Est » en majuscule au milieu de la phrase : le point cardinal, « Jérusalem Est ».)
+            if (lower === "est" && next && !next.punct && tight(i, i + 1) && !(token.text === "Est" && !opening(i)) && !(prev && ["c'", "n'", "qu'", "s'", "l'", "d'", "y", "en", "ne", "me", "m'", "te", "t'", "se", "lui", "leur", "le", "la", "les", "du", "de", "vers", "à", "au", "nord", "sud", "plein", "l'", "ç'"].includes(prev.lower) && !(prev.lower === "lui" && opening(i - 1)))) {
+                estEt(i);
+            }
+            // 2. « et » écrit pour « est ».
+            if (lower === "et" && prev) {
+                etEst(i);
+            }
+            // 3. « s'était », « s'est » écrits pour « c'était », « c'est ».
+            if (lower === "s'" && ["est", "était", "étaient"].includes(text(i + 1)) && tight(i, i + 1)) {
+                setaitCetait(i);
+            }
+            // « ne c'est pas loupée » → ne s'est : « ce » ne suit jamais « ne » (on dit « ce n'est »).
+            if (lower === "c'" && ["est", "était", "étaient"].includes(text(i + 1)) && prev && ["ne"].includes(prev.lower) && tight(i - 1, i)) {
+                add(token, tokens[i + 1].end, `s'${tokens[i + 1].text}`, "Après « ne », ce n'est pas « c'est » (qui donnerait « ce n'est ») : c'est le verbe pronominal « s'est ».", "ne_cest");
+            }
+            // 3 bis. « Elle c'est beaucoup amusée », « la nourriture c'était avariée », « qu'on c'était bien trouvés »
+            //    → s'est, s'était : après « c'est », l'attribut reste au masculin singulier (« c'est fini ») ; un
+            //    participe au féminin ou au pluriel d'un verbe pronominal, même après des adverbes, veut « s'est ».
+            //    Il faut un sujet juste avant (« C'est finie » en tête : c'est l'accord qui manque).
+            if (lower === "c'" && ["est", "était"].includes(text(i + 1)) && prev && !prev.punct && tight(i, i + 1)) {
+                cestSest(i);
+            }
+            // 4. « où » écrit pour « ou », et l'inverse.
+            if (lower === "où" && next && !next.punct) {
+                ouOu(i);
+            }
+            if (lower === "ou") {
+                ouOuAccent(i);
+            }
+            // 5. « sans » écrit pour « s'en », et l'inverse.
+            if (lower === "sans" && next && !next.punct && tight(i, i + 1)) {
+                sansSen(i);
+            }
+            if (lower === "s'" && text(i + 1) === "en" && tight(i, i + 1) && word(i + 2) && tight(i + 1, i + 2)) {
+                senSans(i);
+            }
+            // 6. « la » écrit pour « là », et l'inverse.
+            if (lower === "la") {
+                laLa(i);
+            }
+            if (lower === "là" && next && !next.punct && tight(i, i + 1)) {
+                laArticle(i);
+            }
+            // 6 ter. « à » écrit pour « a ».
+            if (lower === "à" && prev && next && !next.punct && tight(i - 1, i) && tight(i, i + 1)) {
+                aVerbe(i);
+            }
+            // 7. « tous » écrit pour « tout ».
+            if (lower === "tous" && next && !next.punct && tight(i, i + 1)) {
+                tousTout(i);
+            }
+            // 8. « mes » écrit pour « mais », et l'inverse.
+            if (lower === "mes" && next && !next.punct && tight(i, i + 1)) {
+                mesMais(i);
+            }
+            if (lower === "mais" && next && !next.punct && tight(i, i + 1)) {
+                maisMes(i);
+            }
+        });
+
+        // Règle 3 bis : voir l'appel plus haut.
+        function cestSest(i) {
+            const prev = tokens[i - 1];
+            const subject = ["il", "elle", "on", "ils", "elles", "qui", "tout", "rien", "personne", "chacun", "cela", "ça"].includes(prev.lower) || name(prev) || (noun(prev, null) && !has(prev, /:[VW]/))
+                || (has(prev, /:A/) && noun(tokens[i - 2], null));
+            if (!subject || ["que", "qu'", "ce"].includes(prev.lower)) {
+                return;
+            }
+            let k = i + 2;
+            const LOCUTIONS = [["tout", "à", "coup"], ["peu", "à", "peu"], ["un", "peu"], ["de", "nouveau"], ["à", "nouveau"], ["à", "peine"], ["tout", "de", "suite"]];
+            for (let guard = 0; guard < 5; guard++) {
+                const loc = LOCUTIONS.find((l) => l.every((w, n) => text(k + n) === w));
+                if (loc) {
+                    k += loc.length;
+                } else if ((pureAdverb(tokens[k]) || ["pas", "plus", "jamais", "beaucoup", "bien", "déjà", "très", "si", "trop", "vite", "juste", "toujours", "encore", "même"].includes(text(k))) && !has(tokens[k], /:Q/)) {
+                    k++;
+                } else {
+                    break;
+                }
+            }
+            const part = tokens[k];
+            if (!part || part.punct || !isParticiple(part) || !pronominalVerb(part) || has(part, /:Y/)) {
+                return;
+            }
+            const agreed = morph(part).some((m) => /:Q/.test(m) && /:(?:f|p)/.test(m)) && !morph(part).some((m) => /:Q/.test(m) && /:m:s/.test(m));
+            if (agreed) {
+                add(tokens[i], tokens[i + 1].end, `s'${tokens[i + 1].text}`, MESSAGES.sest, "cest_sest");
+            }
+        }
+
+        // Règle 4 : « où » à la place de « ou ». « où » ouvre une proposition (« la ville où il vit »), un
+        // infinitif (« un endroit où dormir ») ou se suffit dans une question (« Tu vas où ? ») ; « ou »
+        // relie deux éléments de même nature.
+        function ouOu(i) {
+            const prev = tokens[i - 1];
+            const next = tokens[i + 1];
+            const flag = (rule) => add(tokens[i], tokens[i].end, "ou", "« où » marque le lieu ou le moment ; pour relier deux choix (oui ou non, l'un ou l'autre), c'est « ou », sans accent.", rule);
+            if (!prev) {
+                // « Où bien tu es un génie, ou bien… » : en tête de texte.
+                if (next.lower === "bien" && word(i + 2)) {
+                    flag("ou_bien");
+                }
+                return;
+            }
+            if (["d'", "par", "jusqu'", "là", "la", "partout", "importe", "et", "ou"].includes(prev.lower)) {
+                return;
+            }
+            const end = (k) => !tokens[k] || tokens[k].punct;
+            // a. « où non », « où pas ? », « où pas encore », « où quoi ? », « où jamais », « où même… » : rien
+            //    de cela n'ouvre une proposition. « Là où pas un chat ne passe » reste.
+            if (next.lower === "non" || (["pas", "quoi", "rien", "jamais", "plus", "moins"].includes(next.lower) && (end(i + 2) || (next.lower === "pas" && text(i + 2) === "encore" && end(i + 3))))
+                || (["toujours"].includes(next.lower) && text(i + 2) === "pas" && end(i + 3))) {
+                flag("ou_non");
+                return;
+            }
+            // b. Locutions : « un jour où l'autre », « l'un où l'autre », « tôt où tard », « peu où prou »,
+            //    « à un moment où à un autre », « une raison où une autre », « maintenant où jamais ».
+            const pair = `${prev.lower} ${next.lower}`;
+            const following = tokens.slice(i + 1, i + 4).map((t) => t.lower).join(" ").replace(/' /g, "'");
+            const other = /^(?:l'autre|un autre|une autre|à un autre|à une autre|d'une autre|d'un autre)\b/.test(following)
+                && ["jour", "un", "une", "moment", "raison", "manière", "façon", "fois", "côté", "part", "sens", "autre"].includes(prev.lower);
+            if (["tôt tard", "peu prou", "plus moins", "bon mal", "maintenant jamais"].includes(pair) || other) {
+                flag("ou_locution");
+                return;
+            }
+            // c. Deux questions coordonnées par l'inversion : « Sont-ils amis où sortent-ils ensemble ? »,
+            //    « Est-ce que je rêve où suis-je éveillé ? ». Pas après un verbe de savoir (« Sais-tu où est-ce
+            //    qu'il habite ? »).
+            const s0 = sentenceStart(i);
+            const before = tokens.slice(s0, i);
+            // Verbe de savoir juste avant (adverbes et pronoms compléments sautés).
+            let kv = i - 1;
+            while (kv > s0 && (pureAdverb(tokens[kv]) || C12HO_OBJECTS.has(text(kv)) || ["pas", "plus", "jamais", "me", "m'", "nous", "vous"].includes(text(kv)))) {
+                kv--;
+            }
+            const knowing = lemmas(tokens[kv]).some((l) => C12HO_KNOW.has(l));
+            if ((inverted(next) || /^est-ce$/.test(next.lower)) && before.some((t) => inverted(t) || /^est-ce$/.test(t.lower)) && !knowing) {
+                flag("ou_question");
+                return;
+            }
+            // « Où bien… » en tête de phrase : « Ou bien tu es un génie, ou bien… ».
+            if (opening(i) && next.lower === "bien" && word(i + 2)) {
+                flag("ou_bien");
+                return;
+            }
+            // « si … où si … », « de … où de … » : deux subordonnées ou deux infinitifs en parallèle (« savoir si tu
+            // es en vie où si tu es mort », « c'est d'avoir ce qu'on veut, où de vouloir ce qu'on a »).
+            if (((next.lower === "si" || (next.lower === "s'" && ["il", "ils"].includes(text(i + 2)))) && before.some((t) => ["si", "s'"].includes(t.lower)))
+                || (["de", "d'"].includes(next.lower) && has(tokens[i + 2], /:Y/) && !ALL_DETS.has(text(i + 2)) && before.some((t, n) => ["de", "d'"].includes(t.lower) && has(before[n + 1], /:Y/)))) {
+                flag("ou_parallele");
+                return;
+            }
+            // d. « où que » qui reprend un « que » de concession : « Que je dorme où que je sois réveillé »,
+            //    « qu'il neige où qu'il fasse froid ». « Je te suivrai où que tu ailles » (sans « que » avant) reste.
+            // (« Que Dieu fasse la lumière où qu'elles soient. » : « où que » + être ou aller puis la ponctuation, c'est
+            // « partout où ».)
+            let w = i + 2;
+            while (w < i + 6 && (C11HO_CLITICS.has(text(w)) || C12HO_PERSON[text(w)] || ["il", "elle", "on"].includes(text(w)))) {
+                w++;
+            }
+            const wherever = lemmas(tokens[w]).some((l) => ["être", "aller", "trouver", "vivre", "habiter"].includes(l)) && (!tokens[w + 1] || tokens[w + 1].punct);
+            if (["que", "qu'"].includes(next.lower) && !prev.punct && !wherever && (["que", "qu'"].includes(text(s0)) || before.some((t, n) => ["que", "qu'"].includes(t.lower) && n > 0 && (before[n - 1].punct || before[n - 1].lower === "importe")))) {
+                flag("ou_que");
+                return;
+            }
+            // e. Deux infinitifs ou deux impératifs : « y aller où rester », « gagner où perdre », « Signez où
+            //    tamponnez ». Pas après un verbe de savoir (« savoir où aller », « chercher où dormir »).
+            let k = i + 1;
+            while (k < i + 5 && (C12HO_OBJECTS.has(text(k)) || ["ne", "n'", "pas"].includes(text(k)))) {
+                k++;
+            }
+            // (« être où ne pas être », « y aller où rester » ; l'infinitif d'avant peut aussi être un nom, « aller ».)
+            if (has(tokens[k], /:Y/) && !has(tokens[k], /:[AQ]/) && has(prev, /:Y/) && !lemmas(prev).some((l) => C12HO_KNOW.has(l)) && (!has(prev, /:N/) || !ALL_DETS.has(text(i - 2)))) {
+                flag("ou_infinitifs");
+                return;
+            }
+            const imperativeHead = (t) => imperativePronoun(t) || (!!t && has(t, /:E/) && !has(t, /:[NAMDGQ]/) && !name(t));
+            const imperativeBefore = before.some((t, n) => imperativePronoun(t) || (imperativeHead(t) && (n === 0 || before[n - 1].punct || ["alors", "et", "ne", "n'"].includes(before[n - 1].lower))));
+            if ((imperativeHead(next) && !has(next, /:V[^/]*:(Ip|Iq|K):3/)) && imperativeBefore && !lemmas(tokens[s0]).some((l) => C12HO_KNOW.has(l))) {
+                flag("ou_imperatifs");
+                return;
+            }
+            // Après un ordre, « où » + une proposition au futur ou au futur proche, sinon au présent d'un autre verbe
+            // que vouloir, pouvoir, être… : la menace (« Dépêchez-vous, où vous manquerez le train », « Pousse-toi
+            // où je tire », « Conduis prudemment où tu vas t'attirer des ennuis »). « Va où tu veux », « Reste où
+            // tu es », « Mets-le où tu l'as trouvé », « Regarde où tu marches » restent.
+            // (« où » sans antécédent : pas après un nom, « au cas où il pleuvrait », « la porte où… ».)
+            // (Antécédent possible juste avant, virgule comprise : « quelque part, où nous ne serons pas dérangés ».)
+            const ante = prev.text === "," ? tokens[i - 2] : prev;
+            const antecedent = !!ante && !ante.punct && (((noun(ante, null) || has(ante, /:N/)) && !pureAdverb(ante) && !["pas", "plus", "jamais", "point"].includes(ante.lower)) || ["là", "ici", "ailleurs", "partout", "part"].includes(ante.lower));
+            if (C12HO_PERSON[next.lower] && imperativeBefore && !knowing && !antecedent && !before.some((t) => lemmas(t).some((l) => C12HO_KNOW.has(l) || C12HO_SAY.has(l))) && !before.some((t) => C12HO_PERSON[t.lower] && !["nous", "vous"].includes(t.lower))) {
+                let v = i + 2;
+                while (v < i + 6 && C11HO_CLITICS.has(text(v))) {
+                    v++;
+                }
+                const verb = tokens[v];
+                const vl = lemmas(verb);
+                const future = headMorph(verb).some((m) => /:If/.test(m)) || (vl.includes("aller") && has(tokens[v + 1 + (C11HO_CLITICS.has(text(v + 1)) ? 1 : 0)], /:Y/));
+                const placement = lemmas(tokens[s0]).concat(lemmas(before.find((t) => imperativeHead(t)))).some((l) => ["aller", "mettre", "remettre", "replacer", "reposer", "rapporter", "ramener", "poser", "ranger", "rester", "asseoir", "chercher", "regarder", "garer", "cacher", "placer", "laisser", "retourner", "revenir", "venir", "suivre", "emmener", "porter", "déposer", "installer", "courir", "fuir", "envoyer", "mener", "amener", "accrocher", "jeter", "lancer", "tourner", "entrer", "monter", "descendre", "dormir", "vivre", "habiter", "travailler", "garder", "trouver", "voir", "écrire", "signer", "noter", "marquer", "conduire", "partir"].includes(l));
+                const free = vl.some((l) => ["vouloir", "pouvoir", "être", "trouver", "habiter", "vivre", "devoir", "falloir", "préférer", "aimer", "dire", "voir", "marcher", "aller", "mettre", "ranger", "poser", "garer", "cacher", "laisser", "savoir", "travailler", "dormir"].includes(l));
+                // (Un passé composé, « où tu l'as trouvé », ne menace pas.)
+                // (Au présent, après un adjectif, « où » est « là où » : « Sois vigilant où tu passes ».)
+                if (hasFinite(verb) && !has(verb, /:Y/) && !(auxiliary(verb) && has(tokens[v + 1], /:Q/)) && ((future && !vl.some((l) => ["vouloir", "pouvoir"].includes(l))) || (!free && !placement && !has(prev, /:[AQ]/)))) {
+                    flag("ou_menace");
+                    return;
+                }
+            }
+            // Deux adjectifs ou participes : « blessé où mort », « satisfait où mécontent ».
+            const adjectiveWord = (t) => !!t && !t.punct && has(t, /:[AQ]/) && !has(t, /:[DGR]/) && !headMorph(t).some((m) => finite(m) && !/:Q/.test(m)) && (!noun(t, null) || has(t, /:[AQ]/));
+            if (adjectiveWord(prev) && adjectiveWord(next) && !(noun(tokens[i + 2], null) && !sureVerb(tokens[i + 2])) && !ALL_DETS.has(text(i - 2))) {
+                flag("ou_groupe");
+                return;
+            }
+            // Deux compléments introduits par une préposition : « Sur place où à emporter ? », « à sa femme de ménage
+            // où à son concierge », « en ligne où sur place ». Pas après un verbe (« Tu vas où à Paris ? »).
+            const PP = ["à", "au", "aux", "en", "sur", "dans", "pour", "par", "chez", "avec", "sans", "sous", "vers", "de", "d'", "du", "des", "entre", "contre"];
+            const ppBefore = PP.includes(next.lower) && (() => {
+                for (let p = i - 1; p >= Math.max(s0, i - 7); p--) {
+                    if (tokens[p].punct || verbHere(p) || has(tokens[p], /:Y/)) {
+                        return false;
+                    }
+                    if (PP.includes(text(p)) && p < i - 1) {
+                        return true;
+                    }
+                }
+                return false;
+            })();
+            // f. Un groupe sans verbe jusqu'à la ponctuation : « du café où du lait, », « compétent où non »,
+            //    « cinq où six mètres », « Russes où Allemands ? », « au poids où à la pièce ? ». La relative en
+            //    « où » a toujours son verbe (« la ville où il vit », « où vivent les gens ») ; la question se
+            //    suffit (« Tu vas où ? », « Tu vas où ce soir ? » : après un verbe, on ne dit rien).
+            const verbBefore = headMorph(prev).some((m) => finite(m) || /:Y/.test(m)) && !has(prev, /:[NAM]/) && !name(prev);
+            // (Après un verbe de savoir, la question indirecte : « Je ne sais pas où la chercher ». Un autre « où » avant :
+            // relatives en série, « partout où la vengeance, où mon aveugle rage… ».)
+            if (opening(i) || (C12HO_OU_FOLLOW.has(next.lower) && !ppBefore) || (prev.text !== "," && verbBefore) || isParticipleOnly(prev) || (has(prev, /:Q/) && !has(prev, /:G:O/)) || knowing || before.some((t) => t.lower === "où")) {
+                return;
+            }
+            let stop = i + 1;
+            while (stop < tokens.length && !tokens[stop].punct && !["qui", "que", "qu'", "dont", "où", "lequel", "laquelle", "lorsque", "quand", "si", "comme"].includes(text(stop))) {
+                stop++;
+            }
+            // Que des mots connus (« où x = 3 » : on ne sait pas lire), aucun verbe ; un infinitif seulement après un
+            // article ou une préposition (« à emporter »), pas après un pronom (« où la chercher »).
+            const plain = (t, k) => !verbHere(k) && (morph(t).length > 0 || /^\d/.test(t.text) || name(t)) && (!has(t, /:Y/) || ((ALL_DETS.has(text(k - 1)) && has(t, /:N/)) || ["à", "de", "d'", "pour", "sans", "par"].includes(text(k - 1))));
+            // (Le groupe finit sur une ponctuation : un fragment sans fin, « des endroits où la pleine franchise », se tait.)
+            if (stop === i + 1 || stop >= tokens.length || !tokens.slice(i + 1, stop).every((t, n) => plain(t, i + 1 + n))) {
+                return;
+            }
+            // Une incise peut suivre (« la ville où, l'été, les touristes… », « au temps où Énée, chef des Troyens, … ») :
+            // si le groupe finit sur une virgule, il faut une énumération avant « où » (« du charbon, du pétrole où du
+            // gaz, »), et jamais après un nom de lieu ou de moment.
+            if (tokens[stop] && !strong(tokens[stop])) {
+                let c = i - 1;
+                while (c > s0 && i - c <= 6 && !tokens[c].punct && !verbHere(c)) {
+                    c--;
+                }
+                const enumeration = tokens[c]?.text === "," && c < i - 1;
+                if (C11HO_WHERE_NOUNS.has(prev.lower) || TIME_NOUNS.has(prev.lower) || ["temps", "époque", "période", "siècle", "cas", "mesure"].includes(prev.lower) || name(prev) || (tokens[stop].text !== ")" && !enumeration)) {
+                    return;
+                }
+            }
+            if (tokens[stop] && ["qui", "que", "qu'", "dont", "où", "lequel", "laquelle"].includes(text(stop))) {
+                return;
+            }
+            flag("ou_groupe");
+        }
+        function isParticipleOnly(t) {
+            return !!t && !t.punct && has(t, /:Q/) && !has(t, /:[NAG]/);
+        }
+
+        // Règle 4 bis : « ou » à la place de « où ».
+        function ouOuAccent(i) {
+            const prev = tokens[i - 1];
+            const next = tokens[i + 1];
+            // (Une virgule peut suivre : « C'est ou, l'Espérantie ? ».)
+            if (!next || (next.punct && next.text !== ",")) {
+                return;
+            }
+            const flag = (rule) => add(tokens[i], tokens[i].end, "où", MESSAGES.ou, rule);
+            const s0 = sentenceStart(i);
+            const sentence = tokens.slice(s0, sentenceEnd(i));
+            const alone = !sentence.some((t) => t !== tokens[i] && ["ou", "où", "soit"].includes(t.lower));
+            if (!alone) {
+                return;
+            }
+            // Ce qui suit « ou » : une question à l'inversion (« habites-tu », « les ont-ils », « y a-t-il »,
+            // « ta langue est-elle »).
+            let k = i + 1;
+            while (k < i + 4 && C11HO_CLITICS.has(text(k)) && text(k) !== "en") {
+                k++;
+            }
+            const invertedNext = inverted(tokens[k]) || (text(i + 1) === "d'" && text(i + 2) === "autre" && inverted(tokens[i + 3]));
+            // (« Ou ta langue est-elle parlée ? », « Ou tout le monde est-il parti ? » : sujet puis verbe inversé.)
+            let g = i + 1;
+            if (ALL_DETS.has(text(g)) || text(g) === "tout") {
+                g++;
+                while (g < i + 5 && word(g) && !inverted(tokens[g]) && (noun(tokens[g], null) || has(tokens[g], /:A/) || ALL_DETS.has(text(g)))) {
+                    g++;
+                }
+            }
+            const invertedLater = g > i + 1 && inverted(tokens[g]);
+            // a. En tête de phrase (ou après une incise sans verbe : « Au fait, ou vis-tu ? », « Ma mère, ou es-tu
+            //    passée ? »), devant une question à l'inversion. Pas après une autre question (« Viens-tu ? Ou
+            //    restes-tu ? », alternative), ni après une proposition (« Tu viens, ou restes-tu ? »).
+            const lastStrong = s0 > 0 ? tokens[s0 - 1].text : "";
+            const head = opening(i) || (prev.text === "," && noVerb(s0, i - 1) && !tokens.slice(s0, i - 1).some((t) => inverted(t)));
+            if (head && lastStrong !== "?" && (invertedNext || invertedLater) && !/^est-ce$/.test(text(k))) {
+                flag("ou_tete");
+                return;
+            }
+            if (!prev || prev.punct) {
+                return;
+            }
+            // b. Après un verbe de savoir ou de recherche, une question indirecte : « Tom ne se souvient plus ou
+            //    il a mis sa clé », « Sais-tu ou c'est ? », « Veuillez trouver ou il est ». Pas une alternative entre
+            //    deux propositions qui ont le même verbe (« je sais ou je ne sais pas »).
+            let v = i - 1;
+            while (v > s0 && ["pas", "plus", "jamais", "vraiment", "bien", "toujours", "trop", "très", "précisément", "exactement", "encore", "même", "guère", "point"].includes(text(v))) {
+                v--;
+            }
+            const verbLemmas = lemmas(tokens[v]);
+            const knowing = verbLemmas.some((l) => C12HO_KNOW.has(l)) && !has(tokens[v], /:[NA]/) && !ALL_DETS.has(text(v - 1));
+            // La proposition qui suit : pronom sujet (ou « c' », « l'on ») et verbe, ou groupe nominal et verbe.
+            let c = i + 1;
+            if (["l'"].includes(text(c)) && text(c + 1) === "on") {
+                c++;
+            }
+            let subject = null;
+            if (C12HO_PERSON[text(c)] || ["c'", "ce", "chacun"].includes(text(c))) {
+                subject = text(c);
+                c++;
+            } else if (ALL_DETS.has(text(c)) && noun(tokens[c + 1], null)) {
+                subject = "groupe";
+                c += 2;
+                if (has(tokens[c], /:A/) && !sureVerb(tokens[c])) {
+                    c++;
+                }
+            }
+            while (subject && c < i + 8 && C11HO_CLITICS.has(text(c))) {
+                c++;
+            }
+            const clause = !!subject && word(c) && (sureVerb(tokens[c]) || (hasFinite(tokens[c]) && !has(tokens[c], /:[NAY]/)) || (subject !== "groupe" && hasFinite(tokens[c])));
+            const sameVerb = sentence.slice(i - s0 + 1).some((t) => lemmas(t).some((l) => verbLemmas.includes(l)));
+            if (knowing && (clause || invertedNext) && !sameVerb && !imperativeClause(s0)) {
+                flag("ou_savoir");
+                return;
+            }
+            // c. Après un nom de lieu ou de moment précédé d'un déterminant, une proposition (pronom sujet et
+            //    verbe) : « Il y a des jours ou je ne prends que… », « Je me souviens du temps ou j'étais
+            //    écolier », « dans un pays ou elle est parlée ». Pas une alternative entre deux propositions au
+            //    même sujet (« Je reste à la maison ou je vais au cinéma ») ni après un ordre ou une obligation.
+            const placeNoun = C11HO_WHERE_NOUNS.has(prev.lower) || TIME_NOUNS.has(prev.lower) || ["temps", "mesure", "cas", "minute", "minutes", "hôtel", "hôtels", "pays", "monde", "période", "époque", "jours", "soirs", "matins", "moments", "nuits", "années"].includes(prev.lower);
+            const determined = ALL_DETS.has(text(i - 2)) || (has(tokens[i - 2], /:A/) && ALL_DETS.has(text(i - 3)));
+            if (placeNoun && determined && clause && subject !== "groupe") {
+                const norm = (w) => (w === "j'" ? "je" : w);
+                const firstSubject = sentence.slice(0, i - s0).find((t) => C12HO_PERSON[t.lower]);
+                const sameSubject = !!firstSubject && norm(firstSubject.lower) === norm(subject);
+                const strongTime = ["moment", "jour", "temps", "mesure", "cas", "instant", "époque", "période", "fois", "minute"].includes(prev.lower);
+                if ((!sameSubject || strongTime) && !imperativeClause(s0) && !sentence.some((t) => /^(?:doi[st]|devons|devez|doivent|faut|fallait|faudra|faudrait|peut-être|sinon|probablement)$/.test(t.lower))
+                    && tokens[sentenceEnd(i)]?.text !== "?") {
+                    flag("ou_lieu");
+                    return;
+                }
+            }
+            // d. Nom de lieu + infinitif : « Je n'ai nulle part ou passer la nuit », « une place ou me garer ».
+            let f = i + 1;
+            while (f < i + 4 && C12HO_OBJECTS.has(text(f))) {
+                f++;
+            }
+            if (infinitiveOnly(tokens[f]) && (["part", "place", "endroit", "endroits", "lieu", "coin", "chambre", "maison", "pièce", "adresse"].includes(prev.lower)) && (ALL_DETS.has(text(i - 2)) || ["nulle", "quelque"].includes(text(i - 2)))) {
+                flag("ou_lieu");
+                return;
+            }
+            // e. Question sans verbe après « ou » : « On va manger ou ce soir ? », « C'est ou, l'Espérantie ? ».
+            if ((has(prev, /:Y/) && !has(prev, /:N/)) || (prev.lower === "est" && text(i - 2) === "c'")) {
+                const follow = next.text === "," || (["ce"].includes(next.lower) && ["soir", "matin", "week-end"].includes(text(i + 2)) && tokens[i + 3]?.text === "?")
+                    || (["demain", "aujourd'hui", "maintenant", "exactement", "ça", "cela", "donc"].includes(next.lower) && tokens[i + 2]?.text === "?");
+                if (follow && tokens[sentenceEnd(i)]?.text === "?") {
+                    flag("ou_question");
+                }
+            }
+        }
+        // Proposition à l'impératif en tête de phrase (« Sortez ou j'appelle… ») : « ou » y veut dire « sinon ».
+        function imperativeClause(s0) {
+            const t = tokens[s0];
+            return !!t && (imperativePronoun(t) || (has(t, /:E/) && !has(t, /:[NAMDGQ]/) && !name(t)) || (["ne", "n'"].includes(t.lower) && has(tokens[s0 + 1], /:E/)));
+        }
+
+        // Règle 5 : « sans » à la place de « s'en » (« Tom sans alla », « Il faut sans aller »).
+        function sansSen(i) {
+            const prev = tokens[i - 1];
+            const next = tokens[i + 1];
+            const flag = (rule) => add(tokens[i], tokens[i].end, "s'en", MESSAGES.sen, rule);
+            // a. « sans » devant un verbe conjugué, qui ne peut être que celui de « s'en » : « Tom sans alla »,
+            //    « Quelque chose sans vient », « le client sans va », « sans est allé ». Pas « sans a priori ».
+            const third = (t) => agrees(t, "3s") || agrees(t, "3p");
+            // (Le verbe doit pouvoir se construire avec « s'en » : « un homme sans tète » (tête mal écrit) reste.)
+            const pronominalForm = (t) => ETRE_FINITE.has(t.lower) || headMorph(t).some((m) => finite(m) && /[pqre]/.test((/:V\d_([^:/]{7})/.exec(m)?.[1] ?? "")[3] ?? ""));
+            if ((sureVerb(next) && third(next) && pronominalForm(next) && !(next.lower === "a" && text(i + 2) === "priori")) || (inverted(next) && /-(?:t-)?(?:il|elle|on|ils|elles)$/i.test(next.text))) {
+                flag("sans_verbe");
+                return;
+            }
+            // b. « sans » + infinitif d'un verbe qui peut être pronominal, là où il faut l'infinitif lui-même :
+            //    après « pour », « de », « à » (« pour sans aller », « de sans souvenir »), après « ne pas »
+            //    (« de ne pas sans mêler »), après un verbe qui se construit avec l'infinitif seul (« Il faut sans
+            //    aller », « elle veut sans assurer »). « partir sans payer », « Cela va sans dire », « J'aime sans
+            //    compter », « Il faut sans attendre agir » (autre infinitif ensuite) restent.
+            let k = i + 1;
+            while (k < i + 3 && ["le", "la", "les", "l'", "y", "lui", "leur"].includes(text(k))) {
+                k++;
+            }
+            const inf = tokens[k];
+            const pronominal = !!inf && morph(inf).some((m) => /:Y/.test(m) && /[pqre]/.test((/:V\d_([^:/]{7})/.exec(m)?.[1] ?? "")[3] ?? ""));
+            // (L'infinitif peut aussi être un nom, « aller », « souvenir » : après « sans », c'est le verbe.)
+            if (!pronominal || !has(inf, /:Y/) || has(inf, /:[AQ]/) || !prev || prev.punct) {
+                return;
+            }
+            const e = sentenceEnd(i);
+            const otherInfinitive = tokens.slice(k + 1, e).some((t, n) => infinitiveOnly(t) && !["de", "d'", "à", "pour", "sans", "par"].includes(text(k + n)));
+            let m = i - 1;
+            while (m > 0 && ["pas", "plus", "jamais", "mieux", "bien", "vraiment", "toujours", "point", "guère", "donc"].includes(text(m))) {
+                m--;
+            }
+            const modal = lemmas(tokens[m]).some((l) => ["vouloir", "pouvoir", "devoir", "falloir", "savoir", "laisser", "valoir", "oser", "sembler", "paraître"].includes(l))
+                && !has(tokens[m], /:[NA]/) && !ALL_DETS.has(text(m - 1));
+            const preposition = ["pour", "de", "d'", "à", "par"].includes(prev.lower);
+            const negation = prev.lower === "pas" && ["ne", "n'"].includes(text(i - 2));
+            if ((preposition || negation || modal) && !otherInfinitive) {
+                flag("sans_infinitif");
+            }
+        }
+
+        // Règle 5 bis : « s'en » à la place de « sans » : après « s'en » vient un verbe (s'en aller, il s'en
+        // va, s'en étant…) ; devant un déterminant, un nom, un pronom tonique ou une préposition, c'est
+        // « sans » (« s'en le consulter », « S'en tes conseils », « s'en fin », « s'en eux »).
+        function senSans(i) {
+            const after = tokens[i + 2];
+            const prev = tokens[i - 1];
+            const verbHead = after.lower.includes("-") && getMorph(after.lower.split("-")[0]).some((m) => /:V/.test(m));
+            // (Un verbe mal accordé, « lui s'en veux », ou un participe pour l'infinitif, « s'en approché », reste un
+            // verbe : la faute est ailleurs. « s'en plaques » : nom.)
+            const verbal = headMorph(after).some((m) => (finite(m) && /:3[sp]/.test(m)) || /:[YP]/.test(m)) || verbHead || auxiliary(after)
+                || (hasFinite(after) && !has(after, /:N/)) || (has(after, /:Q/) && !has(after, /:N/) && pronominalVerb(after));
+            const message = "Devant un nom, un déterminant ou un pronom, c'est la préposition « sans » ; « s'en » (se + en) va avec un verbe (il s'en va).";
+            if (verbal && prev && !prev.punct && !verbHead) {
+                // « s'en » + verbe conjugué demande un sujet juste avant : après un autre verbe conjugué (« Vous me
+                // critiquez s'en cesse », « Mary est s'en doute… »), c'est « sans » (« sans cesse », « sans doute »).
+                if (!has(after, /:[YP]/) && !auxiliary(after) && has(after, /:N/) && sureVerb(prev) && !C12HO_PERSON[prev.lower] && !CLITICS.has(prev.lower)) {
+                    add(tokens[i], tokens[i + 1].end, "sans", message, "sen_sans");
+                    return;
+                }
+                // « s'en » + infinitif juste après un nom, sans verbe ni préposition qui l'appelle plus haut, c'est
+                // « sans » (« Il a pris mon parapluie s'en demander », « avancer avec son temps s'en renier son
+                // passé »). Après un verbe (« Il témoigne s'en vouloir aller », « je la vois s'en aller »), une
+                // préposition, une négation (« ne plus guère s'en soucier ») : l'infinitif a sa place.
+                if (has(after, /:Y/) && !has(after, /:P/)) {
+                    const m = i - 1;
+                    const window = tokens.slice(Math.max(sentenceStart(i), m - 6), m);
+                    const governing = window.some((t) => ["pour", "de", "d'", "à", "par", "sans", "en", "afin", "ne", "n'", "pas", "plus", "jamais"].includes(t.lower)
+                        || lemmas(t).some((l) => ["vouloir", "pouvoir", "devoir", "aller", "falloir", "savoir", "laisser", "faire", "voir", "entendre", "regarder", "sentir", "écouter", "envoyer", "emmener", "aider", "inviter", "obliger", "pousser", "forcer", "autoriser", "permettre", "sembler", "paraître", "oser", "venir", "partir", "finir"].includes(l)));
+                    if (!governing && !opening(m) && noun(tokens[m], null) && !has(tokens[m], /:[VA]/) && !name(tokens[m])) {
+                        add(tokens[i], tokens[i + 1].end, "sans", message, "sen_sans");
+                    }
+                }
+                return;
+            }
+            if (verbal || C12HO_OBJECTS.has(after.lower) && !["le", "la", "les", "l'"].includes(after.lower)) {
+                return;
+            }
+            // (« s'en le consulter » : un pronom complément avant l'infinitif, ordre impossible après « s'en ».)
+            const known = morph(after).length > 0 || ALL_DETS.has(after.lower) || PREPOSITIONS.has(after.lower);
+            if (known && !name(after)) {
+                add(tokens[i], tokens[i + 1].end, "sans", message, "sen_sans");
+            }
+        }
+
+        // Règle 6 : « la » à la place de « là ». L'article est suivi d'un nom ; le pronom, d'un verbe : devant
+        // une ponctuation (« Je devrais être la. », « La, je dois… »), un déterminant (« Il y a la un arbre »,
+        // « Est-ce la votre mère ? ») ou un adverbe (« Est-ce la réellement… »), c'est l'adverbe « là ».
+        function laLa(i) {
+            const prev = tokens[i - 1];
+            const next = tokens[i + 1];
+            const flag = (rule) => add(tokens[i], tokens[i].end, "là", MESSAGES.la, rule);
+            // Note de musique (« en la », « le la »), « oh la la », mot cité (« le mot « la » »).
+            if (prev && ["un", "le", "du", "au", "en", "ce", "mon", "ton", "son", "la", "oh", "ah", "tra", "fa", "sol", "mi", "ré", "do", "si", "ut", "l'", "-", "«", "\"", "“"].includes(prev.lower)) {
+                return;
+            }
+            // (« Regarde la ! », « Prends la. » : le trait d'union manque peut-être, « regarde-la » ; on ne dit rien.)
+            const imperativeBefore = prev && !prev.punct && has(prev, /:E/) && (opening(i - 1) || text(i - 2) === ",");
+            if ((!next || /^[.,;:!?)]$/.test(next.text)) && !imperativeBefore) {
+                // (« ici et la », « çà et la » sont aussi pris là.)
+                if (prev && !/^[«"“]$/.test(prev.text)) {
+                    flag("la_ponctuation");
+                } else if (!prev && next?.text === ",") {
+                    flag("la_ponctuation");
+                }
+                return;
+            }
+            if (!prev || prev.punct) {
+                return;
+            }
+            // Déterminant après « la » : jamais l'article ni le pronom. « la leur » (possessif), « à la une » restent ;
+            // « la votre », « la notre » seulement devant un nom (« là votre problème » ; sinon « la vôtre » mal écrit).
+            // (Pas « une » : « faire la une », « à la une ».)
+            const det = next.text === next.lower && ["un", "des", "le", "les", "l'", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses", "nos", "vos", "ce", "cet", "cette", "ces", "quelques", "plusieurs", "notre", "votre"].includes(next.lower);
+            if (det && !(["un", "une"].includes(next.lower) && PREPOSITIONS.has(prev.lower)) && (!["notre", "votre"].includes(next.lower) || noun(tokens[i + 2], null)) && !(["le", "les", "l'"].includes(next.lower) && has(tokens[i + 2], /:V/) && !has(tokens[i + 2], /:N/))) {
+                flag("la_determinant");
+                return;
+            }
+            // Adverbe après « la », sans adjectif ou nom ensuite (« la vraiment belle maison » reste).
+            if (pureAdverb(next) && (/ment$/.test(next.lower) || ["aujourd'hui", "maintenant", "demain", "hier", "aussi", "encore", "toujours", "souvent", "déjà", "désormais", "ensuite", "enfin", "parfois"].includes(next.lower)) && tokens[i + 2] && (tokens[i + 2].punct || morph(tokens[i + 2]).length > 0) && !has(tokens[i + 2], /:[NAQ]/) && !pureAdverb(tokens[i + 2])) {
+                flag("la_adverbe");
+            }
+        }
+
+        // Règle 6 bis : « là » à la place de « la ». L'adverbe ne se place pas devant un nom féminin sans
+        // déterminant (« Là plaie suinte », « Il ignore encore là vérité ») ni entre un pronom ou un verbe qui
+        // attend l'infinitif et cet infinitif (« Vous devez là remplacer », « J'me là taperais »). « Il y a là
+        // matière à… », « C'est là chose faite », « Reste là cinq minutes » restent.
+        function laArticle(i) {
+            const prev = tokens[i - 1];
+            const next = tokens[i + 1];
+            const feminineNoun = morph(next).some((m) => /:N/.test(m) && /:[fe]:[si]/.test(m)) && !has(next, /:[WGBDMA]/) && !hasFinite(next) && !has(next, /:[YQ]/) && !name(next)
+                && !(has(next, /:A/) && !noun(tokens[i + 2], null) && !strong(tokens[i + 2]) && !hasFinite(tokens[i + 2]));
+            const copula = prev && (ETRE_FINITE.has(prev.lower) || AVOIR_FORMS.has(prev.lower) || ["c'", "y", "de", "d'", "par", "ici", "et", "çà", "est-ce", "voilà", "voici"].includes(prev.lower) || /-(?:ce|il|elle)$/.test(prev.lower));
+            if (feminineNoun && !copula && !(prev && prev.text === ",") && !["à", "au", "aux"].includes(text(i + 2))) {
+                add(tokens[i], tokens[i].end, "la", "Devant un nom, c'est l'article « la », sans accent ; « là » est l'adverbe de lieu (il est là).", "la_article");
+                return;
+            }
+            // Pronom complément devant l'infinitif ou le verbe : après « me », « je », un verbe qui appelle l'infinitif.
+            const verbAfter = has(next, /:Y/) && !has(next, /:N/) || (finiteOnly(next) && prev && (C12HO_PERSON[prev.lower] || ["me", "m'", "te", "t'", "ne", "n'", "se", "s'", "nous", "vous"].includes(prev.lower)));
+            const governing = prev && (["me", "m'", "te", "t'", "ne", "n'", "nous", "vous"].includes(prev.lower) || C12HO_PERSON[prev.lower]
+                || lemmas(prev).some((l) => ["vouloir", "pouvoir", "devoir", "falloir", "savoir", "faire", "laisser", "oser"].includes(l)) && !has(prev, /:[NA]/));
+            if (verbAfter && governing && !["où"].includes(text(i + 2))) {
+                add(tokens[i], tokens[i].end, "la", "Devant un verbe, c'est le pronom « la » (je la vois) ; « là » est l'adverbe de lieu.", "la_pronom");
+            }
+        }
+
+        // Règle 6 ter : « à » à la place de « a ». La préposition ne suit pas un pronom complément (« Elle lui à
+        // fait un sourire », « Il n'y à jamais eu ») ; après un prénom sujet, devant un participe, un
+        // déterminant indéfini ou un nom de locution (« Tom à dit », « Tom à une otite », « Marie à mal aux
+        // dents »), dans une proposition sans autre verbe, c'est le verbe avoir. « Tom à la plage », « de
+        // lui à moi », « Tout à 1 euro » restent.
+        function aVerbe(i) {
+            const prev = tokens[i - 1];
+            const next = tokens[i + 1];
+            const flag = (rule) => add(tokens[i], tokens[i].end, "a", MESSAGES.a, rule);
+            // Pronom complément après son sujet (ou après « ne »).
+            if (["lui", "leur", "nous", "vous", "y", "me", "m'", "te", "t'", "l'"].includes(prev.lower) && i >= 2) {
+                const before = tokens[i - 2];
+                const subject = ["n'", "ne", "il", "elle", "on", "ça", "cela", "qui", "tout", "rien", "personne"].includes(before.lower) || (name(before) && opening(i - 2)) || (noun(before, null) && ALL_DETS.has(text(i - 3)) && opening(i - 3));
+                if (subject && !(prev.lower === "y" && ["il", "elle", "on"].includes(before.lower))) {
+                    flag("a_pronom");
+                }
+                return;
+            }
+            // Prénom sujet en tête de proposition (après la ponctuation, « que », « si »), ou après un groupe
+            // nominal qu'il précise (« Mon frère Jacques »).
+            const s = sentenceStart(i);
+            let h = i - 1;
+            while (h > s && name(tokens[h - 1])) {
+                h--;
+            }
+            const clauseOpen = (k) => opening(k) || ["que", "qu'", "si", "quand", "comme", "car", "mais", "et"].includes(text(k - 1));
+            const nameSubject = name(prev) && (has(prev, /:M/) || !has(prev, /:[NV]/)) && (clauseOpen(h) || (ALL_DETS.has(text(h - 2)) && noun(tokens[h - 1], null) && clauseOpen(h - 2)));
+            if (!nameSubject) {
+                return;
+            }
+            let k = i + 1;
+            while (k < i + 4 && pureAdverb(tokens[k]) && !has(tokens[k], /:Q/)) {
+                k++;
+            }
+            const participle = has(tokens[k], /:Q/) && !has(tokens[k], /:[NA]/) || ["dit", "fait", "écrit", "pris", "mis", "eu", "été", "vu", "su", "dû", "pu", "voulu"].includes(text(k));
+            const LOCUTION = ["raison", "tort", "faim", "soif", "peur", "besoin", "envie", "honte", "mal", "beaucoup", "plus", "moins", "trop", "tellement", "toujours", "déjà", "jamais", "souvent", "encore", "un", "une", "des", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "vingt", "trente", "quarante", "cinquante", "cent", "mauvaise", "mauvais", "bon", "bonne", "tout", "assez", "rendez-vous"];
+            const lAir = next.lower === "l'" && ["air", "habitude", "intention", "impression", "âge", "occasion", "honneur"].includes(text(i + 2));
+            // (« Tom à cinq heures » : une heure, la préposition.)
+            const hour = /^(?:h|heures?|minutes?|h\d+)$/.test(text(i + 2));
+            const object = (LOCUTION.includes(next.lower) && !hour) || lAir || (next.lower === "de" && ["la", "l'"].includes(text(i + 2)) && ["chance", "fièvre", "peine"].includes(text(i + 3)));
+            const rest = sentenceEnd(i);
+            let stop = i + 1;
+            while (stop < rest && !["qui", "que", "qu'", "dont", "où", "si", "quand", "lorsque", "parce", "comme", "mais", "et"].includes(text(stop))) {
+                stop++;
+            }
+            if ((participle && k > i) || (object && noVerb(i + 1, stop))) {
+                flag("a_prenom");
+            }
+        }
+
+        // Règle 7 : « tous » à la place de « tout ». « tous » est un déterminant pluriel (« tous les jours ») ou un
+        // pronom qui reprend un pluriel (« ils ont tous le même âge ») : devant un déterminant singulier, sans
+        // pluriel qu'il puisse reprendre, c'est « tout » (« tous le monde », « du tous », « tous ce que je demande »).
+        function tousTout(i) {
+            const prev = tokens[i - 1];
+            const next = tokens[i + 1];
+            const message = "Devant un nom au singulier (tout le monde, tout ce que…), c'est « tout » ; « tous » va avec un pluriel.";
+            const fix = (form) => add(tokens[i], tokens[i].end, form, message, "tous_tout");
+            if (prev?.lower === "du") {
+                fix("tout");
+                return;
+            }
+            const singular = ["le", "la", "l'", "ce", "cet", "cette", "mon", "ton", "son", "ma", "ta", "sa", "notre", "votre", "leur", "un", "une"].includes(next.lower);
+            if (!singular || (["le", "la", "l'", "leur"].includes(next.lower) && has(tokens[i + 2], /:V/) && !has(tokens[i + 2], /:[NA]/))) {
+                return;
+            }
+            // Le nom qui suit : singulier (« tous ce ciment »), ou « ce que / ce qui / ce dont ».
+            const nounAfter = tokens[i + 2];
+            const ceQue = next.lower === "ce" && ["que", "qu'", "qui", "dont"].includes(text(i + 2));
+            if (!ceQue && !(nounAfter && (noun(nounAfter, "s") || has(nounAfter, /:A/)) && !(noun(nounAfter, "p") && !noun(nounAfter, "s")))) {
+                return;
+            }
+            const feminine = ["la", "cette", "ma", "ta", "sa", "une"].includes(next.lower) || (["l'", "notre", "votre", "leur"].includes(next.lower) && nounGender(nounAfter.text) === "f");
+            const form = feminine ? "toute" : "tout";
+            // Place du déterminant : en tête de phrase, après une préposition, « que », « comme »… : « tous » n'y
+            // reprend rien. Après une préposition, « tous » peut être le pronom (« pour tous une carte », « à tous
+            // une bonne année ») : pas devant « un », « une ». Après une virgule, il peut reprendre un pluriel
+            // (« ils avaient tous le même bagage, tous le dessein de vaincre »).
+            const s0 = sentenceStart(i);
+            if (prev && PREPOSITIONS.has(prev.lower) && ["un", "une"].includes(next.lower)) {
+                return;
+            }
+            const determinerPlace = opening(i) || PREPOSITIONS.has(prev.lower) || ["que", "qu'", "comme", "et", "ou", "mais", "si"].includes(prev.lower);
+            // Sinon, après un verbe : « tous » reprendrait un pluriel de la proposition (sujet, pronom complément).
+            const pluralBefore = tokens.slice(s0, i).some((t) => ["nous", "vous", "ils", "elles", "les", "leur", "eux", "on"].includes(t.lower) || DET_PLUR.has(t.lower) || ["et"].includes(t.lower)
+                || (word(tokens.indexOf(t)) && headMorph(t).some((m) => finite(m) && /:[123]p/.test(m)) && !headMorph(t).some((m) => finite(m) && /:[123]s/.test(m))) || (noun(t, "p") && !noun(t, "s")) || inverted(t) && /-(?:nous|vous|ils|elles)$/i.test(t.text));
+            // « tous le monde » (sauf « vous ruinez tous le monde », où « tous » reprend « vous »), « tous le temps »
+            // (sauf avoir, prendre… le temps : « ils ont tous le temps »).
+            const world = next.lower === "le" && text(i + 2) === "monde";
+            const timeIdiom = next.lower === "le" && text(i + 2) === "temps" && !tokens.slice(Math.max(s0, i - 3), i).some((t) => lemmas(t).some((l) => ["avoir", "prendre", "perdre", "passer", "trouver", "gagner", "laisser", "donner", "consacrer", "falloir"].includes(l)));
+            if (determinerPlace || !pluralBefore || timeIdiom || (world && !tokens.slice(s0, i).some((t) => ["nous", "vous", "ils", "elles"].includes(t.lower)))) {
+                fix(form);
+            }
+        }
+
+        // Règle 8 : « mes » à la place de « mais ». Le déterminant « mes » annonce un nom (ou un adjectif) qui
+        // peut être au pluriel : devant un adverbe, une préposition, un pronom, un autre déterminant, un verbe ou
+        // un adjectif singulier sans nom, c'est « mais » (« Il est petit mes fort », « mes pas beaucoup »).
+        // Devant un nom singulier (« mes ami »), c'est l'accord du nom qui manque : on n'en dit rien.
+        function mesMais(i) {
+            // (« mes plus belles photos » : l'adverbe de degré annonce un adjectif ; « mes plus maintenant » non.)
+            let k = i + 1;
+            while (k < i + 4 && C11HO_DEGREE.has(text(k)) && !["tout", "toute", "tous", "toutes"].includes(text(k)) && word(k + 1) && (has(tokens[k + 1], /:[AW]/) || C11HO_DEGREE.has(text(k + 1)))) {
+                k++;
+            }
+            const x = tokens[k];
+            // (Fragment qui commence par « mes » en minuscule ; « mes dès. » : une préposition ne finit pas un groupe,
+            // c'est le nom mal écrit, « dés ».)
+            if (!x || x.punct || /^\p{Lu}/u.test(x.text) || (i === 0 && tokens[i].text === "mes") || (PREPOSITIONS.has(x.lower) && (!tokens[k + 1] || tokens[k + 1].punct))) {
+                return;
+            }
+            const prev = tokens[i - 1];
+            const y = tokens[k + 1];
+            const flag = () => {
+                if (add(tokens[i], tokens[i].end, "mais", MESSAGES.mes, "mes_mais")) {
+                    // Les accords que « mes » faisait demander au mot suivant (« mes fort » → forts) se taisent.
+                    for (let n = outils.currentResults.length - 1; n >= 0; n--) {
+                        const r = outils.currentResults[n];
+                        if (r.start >= tokens[i + 1].start && r.start <= x.start && /_(pluriel_nom|accord_\w+|adjectif_verbal|attribut\w*)$/.test(r.rule)) {
+                            outils.currentResults.splice(n, 1);
+                        }
+                    }
+                }
+            };
+            // Déterminant après « mes » (« mes une fois », « Mes ma pauvre ») : jamais.
+            if (ALL_DETS.has(x.lower) && k === i + 1) {
+                flag();
+                return;
+            }
+            // « mes pas » : le nom (« mes pas résonnent », « mes pas lourds ») ou la négation (« mes pas
+            // beaucoup », « mes pas sa sœur »).
+            if (x.lower === "pas" && k === i + 1) {
+                if (y && !y.punct && (pureAdverb(y) || ALL_DETS.has(y.lower) || name(y) || (has(y, /:A/) && !has(y, /:N/) && !morph(y).some((m) => /:A/.test(m) && /:[pi]/.test(m))))) {
+                    flag();
+                }
+                return;
+            }
+            const plural = morph(x).some((m) => /:[NAQB]/.test(m) && /:[pi]/.test(m)) || /^\d/.test(x.text) || isAcronym(x) || has(x, /:B/) || ["quelques", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "cent", "mille", "propres", "seuls", "seules", "autres", "nombreux", "nombreuses", "différents", "différentes", "chers", "chères"].includes(x.lower);
+            if (plural || morph(x).length === 0 && !name(x)) {
+                return;
+            }
+            // Entre deux adjectifs (« Il est petit mes fort ») : la conjonction, même si l'adjectif est aussi un nom.
+            if (k === i + 1 && prev && !prev.punct && has(prev, /:[AQ]/) && !ALL_DETS.has(text(i - 2)) && has(x, /:A/) && !noun(y, null)) {
+                flag();
+                return;
+            }
+            const nounReading = has(x, /:N/) && !["personne", "rien"].includes(x.lower);
+            const adjectiveAlone = has(x, /:A/) && !has(x, /:N/) && !noun(y, null);
+            const notNoun = !has(x, /:[NA]/) || adjectiveAlone || (["personne", "rien"].includes(x.lower) && ["ne", "n'"].includes(text(k + 1)));
+            if (!nounReading && notNoun) {
+                flag();
+            }
+        }
+
+        // Règle 8 bis : « mais » à la place de « mes ». La conjonction ne précède pas un nom pluriel sans
+        // déterminant là où il en faut un : après une préposition (« de mais deux »), après un verbe qui attend
+        // son complément (« Je fais mais valises »), ou devant le verbe dont il est le sujet (« Mais yeux ne
+        // voient que toi », « Constamment, mais parents m'ont inculqué… »).
+        function maisMes(i) {
+            const prev = tokens[i - 1];
+            let k = i + 1;
+            while (k < i + 4 && (has(tokens[k], /:A/) && /:p/.test(morph(tokens[k]).join()) && !has(tokens[k], /:N/) || ["deux", "trois", "quatre", "cinq", "plus", "très"].includes(text(k)))) {
+                k++;
+            }
+            const x = tokens[k];
+            // (Un verbe aux seules 1re et 2e personnes ne compte pas : « valises » de valiser.)
+            const pluralNoun = !!x && !x.punct && morph(x).some((m) => /:N/.test(m) && /:[pi]/.test(m)) && !morph(x).some((m) => /:N/.test(m) && /:s/.test(m)) && !has(x, /:[WGM]/)
+                && !headMorph(x).some((m) => /:Y/.test(m) || (finite(m) && /:3[sp]/.test(m))) && !(has(x, /:A/) && !has(x, /:N/));
+            if (!pluralNoun && !(k > i + 1 && (!x || x.punct) && ["deux", "trois", "quatre", "cinq"].includes(text(k - 1)))) {
+                return;
+            }
+            const fix = () => add(tokens[i], tokens[i].end, "mes", MESSAGES.mesDet, "mais_mes");
+            const afterPreposition = prev && (PREPOSITIONS.has(prev.lower) && !["comme", "en"].includes(prev.lower) || ["à", "de", "d'", "en"].includes(prev.lower));
+            // Un déterminant ou un nombre déjà là (« mais certaines étapes », « mais deux chaises ») : le groupe
+            // nominal n'a pas besoin de « mes » ; seulement après une préposition (« de mais deux »).
+            if (tokens.slice(i + 1, k).some((t) => has(t, /:G:D/) || ["deux", "trois", "quatre", "cinq"].includes(t.lower)) && !(afterPreposition && tokens.slice(i + 1, k).every((t) => ["deux", "trois", "quatre", "cinq"].includes(t.lower)))) {
+                return;
+            }
+            if (afterPreposition) {
+                fix();
+                return;
+            }
+            if (prev && !prev.punct && (sureVerb(prev) || (has(prev, /:[QY]/) && !has(prev, /:[NA]/)) || inverted(prev) || imperativePronoun(prev)) && !ETRE_FINITE.has(prev.lower)) {
+                fix();
+                return;
+            }
+            // Sujet sans déterminant : le nom pluriel est suivi de son verbe.
+            let v = k + 1;
+            while (v < k + 4 && C11HO_CLITICS.has(text(v))) {
+                v++;
+            }
+            if (pluralNoun && word(v) && agrees(tokens[v], "3p") && !agrees(tokens[v], "3s") && (sureVerb(tokens[v]) || !has(tokens[v], /:[NA]/))) {
+                fix();
+            }
+        }
+
+        // Règle 1 : « est » à la place de « et ».
+        function estEt(i) {
+            const prev = tokens[i - 1];
+            const next = tokens[i + 1];
+            const message = "Ici, « est » (verbe être) ne peut pas tenir : c'est la conjonction « et », qui relie deux éléments.";
+            const flag = (rule) => add(tokens[i], tokens[i].end, "et", message, rule);
+            // a. En tête de phrase, « Est » sans sujet inversé : « Est voilà ! », « Est si nous rentrions ? ».
+            //    « Est-ce… » (un seul mot), « Est il là ? » (trait d'union oublié) restent.
+            //    Il faut la majuscule (« C.V. est » : abréviation), et pas de participe ensuite (« Est arrivé ce qui devait arriver », inversion).
+            if (opening(i) && tokens[i].text === "Est" && !["ce", "c'", "il", "elle", "on", "ils", "elles", "je", "j'", "tu", "nous", "vous", "-"].includes(next.lower) && !/^ce-/.test(next.lower) && !has(next, /:[QA]/) && !["de", "d'"].includes(next.lower)) {
+                flag("est_et_tete");
+                return;
+            }
+            // Après un pronom sujet (« telle qu'elle est lui semble… »), « est » est son verbe.
+            if (prev && SUBJECTISH.has(prev.lower)) {
+                return;
+            }
+            // b. « est » suivi d'un pronom sujet et de son verbe : « J'ai mangé est je suis repu ». Pas après
+            //    un interrogatif (« Où est il allé ? », trait d'union oublié).
+            //    (Pas « il », « elle », « on » : « est il » est souvent l'inversion sans trait d'union.)
+            if (C12HO_PERSON[next.lower] && !["il", "elle", "on"].includes(next.lower) && !(prev && ["où", "comment", "quand", "pourquoi", "combien", "quel", "quelle", "quels", "quelles", "que", "qu'", "qui", "d'où", "lequel", "laquelle"].includes(prev.lower))) {
+                let k = i + 2;
+                while (k < i + 5 && C11HO_CLITICS.has(text(k)) && tight(k - 1, k)) {
+                    k++;
+                }
+                if (tight(k - 1, k) && agrees(tokens[k], C12HO_PERSON[next.lower]) && !has(tokens[k], /:Y/) && (sureVerb(tokens[k]) || !has(tokens[k], /:[NA]/))) {
+                    flag("est_et_sujet");
+                    return;
+                }
+            }
+            // c. « est » + « ne » + verbe conjugué : « Tom a peur de l'eau est n'aime pas nager ».
+            //    « c'est n'importe quoi » reste.
+            if (["ne", "n'"].includes(next.lower) && text(i + 2) !== "importe") {
+                let k = i + 2;
+                while (k < i + 5 && C12HO_OBJECTS.has(text(k))) {
+                    k++;
+                }
+                if (hasFinite(tokens[k]) && !has(tokens[k], /:Y/) && !has(tokens[k], /:[NA]/)) {
+                    flag("est_et_ne");
+                    return;
+                }
+            }
+            // d. « est » + pronom complément + verbe : « Il ferme la porte est la verrouille », « est lui
+            //    donna ». Le verbe n'a pas d'autre lecture (« est la porte » : nom).
+            if (C12HO_OBJECTS.has(next.lower)) {
+                let k = i + 2;
+                while (k < i + 5 && C12HO_OBJECTS.has(text(k))) {
+                    k++;
+                }
+                if (tight(k - 1, k) && sureVerb(tokens[k])) {
+                    flag("est_et_pronom");
+                    return;
+                }
+            }
+            // e. « est » + verbe qui ne peut pas suivre « être » : 3e personne du pluriel (« est absorbent »),
+            //    passé simple en -a (« est demanda »), impératif avec son pronom (« est colle-le »). Les
+            //    formes qui sonnent comme le participe (« il est partit ») relèvent de la conjugaison.
+            // (« est sont », « est ont » : c'est plutôt le second mot qui est fautif, « est son nom ».)
+            if ((finiteOnly(next) && !auxiliary(next) && ((agrees(next, "3p") && !agrees(next, "3s")) || (/a$/.test(next.lower) && headMorph(next).some((m) => /:Is:3s/.test(m))))) || imperativePronoun(next)) {
+                flag("est_et_verbe");
+                return;
+            }
+            // f. Sujets coordonnés : « Tom est moi sommes amis », « Ziri est Rima manquent d'intimité »,
+            //    « toi est ton amie êtes » : après « est », un pronom tonique, un prénom ou un groupe
+            //    nominal, puis un verbe au pluriel qui ne peut pas s'accorder avec « est ».
+            if (prev && !prev.punct && (C12HO_STRESSED.has(prev.lower) || name(prev) || noun(prev, null)) && !SUBJECTISH.has(prev.lower)) {
+                let k = i + 1;
+                if (C12HO_STRESSED.has(text(k)) || (name(tokens[k]) && !has(tokens[k], /:V/))) {
+                    k++;
+                } else if (DET_SING.has(text(k)) && noun(tokens[k + 1], null)) {
+                    k += 2;
+                } else {
+                    k = -1;
+                }
+                if (k > 0) {
+                    while (k < i + 6 && C11HO_CLITICS.has(text(k)) && text(k) !== "en") {
+                        k++;
+                    }
+                    const plural = (t) => ["1p", "2p", "3p"].some((p) => agrees(t, p)) && !agrees(t, "3s");
+                    // (Après un pronom tonique, un nom ne peut pas venir : « moi partons » est le verbe.)
+                    if (word(k) && plural(tokens[k]) && (sureVerb(tokens[k]) || C12HO_STRESSED.has(text(i + 1))) && !inverted(tokens[k])) {
+                        flag("est_et_sujets");
+                        return;
+                    }
+                }
+            }
+            // g. « est » + pronom tonique + ponctuation, sans sujet possible : « Je ne prends pas d'entrée, est
+            //    toi ? », « pourquoi l'oiseau vole est moi pas ? ».
+            if (["moi", "toi"].includes(next.lower) && (prev?.text === "," || hasFinite(prev)) && (!tokens[i + 2] || tokens[i + 2].punct || ["pas", "non", "aussi", "non plus"].includes(text(i + 2)))) {
+                if (prev.text === "," || (hasFinite(prev) && !SUBJECTISH.has(text(i - 2)) && !auxiliary(prev))) {
+                    flag("est_et_tonique");
+                    return;
+                }
+            }
+            // (« est est » : c'est le premier qui est en trop ou fautif, pas le second.)
+            if (!prev || (prev.punct && prev.text !== ",") || SUBJECTISH.has(prev.lower) || CLITICS.has(prev.lower) || prev.lower === "est") {
+                return;
+            }
+            // h. La proposition a déjà son sujet et son verbe : « Il vend du sucre est du sel », « Le ciel
+            //    nocturne est magnifique est imposant », « Tom lut la lettre est la jeta au feu ». Seulement
+            //    dans une proposition ouverte par la ponctuation ou un mot de liaison (« Ce que je dis est
+            //    vrai », « Celui qui a gagné est… » restent), et pas après un verbe de parole ou d'opinion,
+            //    après lequel « que » se tait parfois (« je trouve ce film est nul »).
+            let b = clauseBoundary(i);
+            // Verbe de parole ou d'opinion suivi d'un début de groupe nominal (« je trouve ce film… ») : la
+            // suite peut être une autre proposition. « Tom sait parler français », « il dit à Paul » non.
+            const sayVerb = (v) => {
+                let m = v;
+                if (auxiliary(tokens[v])) {
+                    m = v + 1;
+                    while (m < i && pureAdverb(tokens[m])) {
+                        m++;
+                    }
+                    if (!has(tokens[m], /:Q/)) {
+                        m = v;
+                    }
+                }
+                const after = tokens[m + 1];
+                return lemmas(tokens[m]).some((l) => C12HO_SAY.has(l)) && !!after && (ALL_DETS.has(after.lower) || name(after) || C12HO_PERSON[after.lower] || ["ce", "ça", "cela", "tout"].includes(after.lower));
+            };
+            const usable = (v) => {
+                // Le verbe trouvé est lui-même un « est » entre deux mots de même nature (« en noir est blanc du
+                // cahier… est indémodable », « des enclos est des abris est cruciale ») : c'est peut-être lui
+                // qui est fautif ; on ne dit rien du second.
+                const parallel = tokens[v].lower === "est" && ((has(tokens[v - 1], /:A/) && has(tokens[v + 1], /:A/) && !ALL_DETS.has(text(v + 1)))
+                    || (ALL_DETS.has(text(v - 2)) && text(v - 2) === text(v + 1)) || (DET_PLUR.has(text(v - 2)) && DET_PLUR.has(text(v + 1))));
+                // « a » douteux, qui est peut-être la préposition (« a propos des objets… est ») : il faut derrière
+                // lui ce qui suit le verbe avoir (déterminant, participe, nom de locution).
+                const doubtfulA = tokens[v].lower === "a" && !(["un", "une", "des", "du"].includes(text(v + 1)) || has(tokens[v + 1], /:Q/) || pureAdverb(tokens[v + 1]) || ["raison", "tort", "faim", "soif", "peur", "besoin", "envie", "honte", "mal", "été", "lieu", "un", "une", "deux", "trois", "beaucoup", "plus", "rien", "tout", "toujours"].includes(text(v + 1)));
+                // Une faute déjà signalée entre le verbe et « est » (« espérer mes la vérité est… ») : la proposition est mal lue.
+                const flagged = outils.currentResults.some((r) => r.start >= tokens[v].start && r.start < tokens[i].start);
+                return v < i - 1 && !parallel && !doubtfulA && !flagged && !tokens.slice(v + 1, i).some((t) => t.lower === "est") && !sayVerb(v);
+            };
+            // (Un pronom démonstratif en tête, « celle don il est question est… », appelle une relative, même mal écrite.)
+            if ((b < 0 || tokens[b].punct || COORDINATORS.has(tokens[b].lower)) && !["celui", "celle", "ceux", "celles"].includes(text(b + 1)) && !(text(b + 1) === "ce" && !noun(tokens[b + 2], null))) {
+                let v = subjectVerb(b + 1, i);
+                // Après « et », « donc »… sans sujet (« il quitta donc le travail est partit », « Il mange et
+                // boit du vin est du coca ») : le sujet est avant le mot de liaison.
+                // « donc », « alors » adverbes juste après le verbe ; « et », « ou », « mais » devant un second
+                // verbe sans sujet. « Il pleut et pourtant le ciel est bleu » (nouveau sujet) reste.
+                if (v < 0 && b > 0 && COORDINATORS.has(tokens[b].lower)
+                    && ((["donc", "alors", "puis", "ensuite"].includes(text(b)) && sureVerb(tokens[b - 1])) || (["et", "ou", "mais", "puis"].includes(text(b)) && sureVerb(tokens[b + 1]) && !ETRE_FINITE.has(text(b + 1)) && i - b > 2))) {
+                    const b2 = clauseBoundary(b);
+                    if (b2 < 0 || tokens[b2].punct) {
+                        v = subjectVerb(b2 + 1, b);
+                    }
+                }
+                if (v >= 0 && usable(v)) {
+                    flag("est_et_proposition");
+                    return;
+                }
+                // i. Proposition à l'impératif : « Prends ce texte est colle-le », « Lavez les assiettes est
+                //    essuyez-les ». Pas après un verbe qui annonce une autre proposition (« Regarde, … »).
+                let s = b + 1;
+                if (["ne", "n'"].includes(text(s))) {
+                    s++;
+                    while (s < i && C12HO_OBJECTS.has(text(s))) {
+                        s++;
+                    }
+                }
+                const head = tokens[s];
+                const imperative = head && s < i && (imperativePronoun(head) || (has(head, /:E/) && !has(head, /:[NAMDGQ]/) && !name(head)))
+                    && !lemmas(head).some((l) => C12HO_SAY.has(l) || ["regarder", "écouter", "imaginer"].includes(l));
+                if (imperative && !tokens.slice(s + 1, i).some((t) => (C12HO_PERSON[t.lower] && !["nous", "vous"].includes(t.lower)) || t.lower === "est")) {
+                    flag("est_et_imperatif");
+                    return;
+                }
+            }
+            // j. Juste après une virgule, quand la proposition d'avant est complète, sans subordonnée qui pourrait
+            //    être le sujet (« Je n'ai pas de vélo, est encore moins de voiture », « Tout est relatif, est cela
+            //    seul est absolu ») ; ou, dans une énumération, après un nom seul (« Il parle anglais, français
+            //    est grec »). « Mon frère, qui vit à Paris, est venu », « Le fait qu'il parte, est… » restent.
+            //    (Pas devant un déterminant : « douce est sa récompense », « …, est un livre dont… » : attribut ou sujet inversé ;
+            //    ni, juste après la virgule, devant un participe ou un adjectif : « Il a glissé, est tombé » partage le sujet.)
+            if (!ALL_DETS.has(next.lower) && ((prev.text === "," && !has(next, /:[QA]/)) || (b >= 0 && tokens[b].text === "," && i - b <= 2 && !ALL_DETS.has(text(b + 1)) && !name(tokens[b + 1]) && has(tokens[b + 1], /:[NA]/) && !hasFinite(tokens[b + 1])))) {
+                const comma = prev.text === "," ? i - 1 : b;
+                const s0 = sentenceStart(i);
+                const before = tokens.slice(s0, comma);
+                const v = subjectVerb(s0, comma);
+                if (v >= 0 && !outils.currentResults.some((r) => r.start >= tokens[s0].start && r.start < tokens[i].start) && !before.some((t, n) => n > 0 && (CLAUSE_OPENERS.has(t.lower) && !COORDINATORS.has(t.lower)) || t.text === "«") && !CLAUSE_OPENERS.has(tokens[s0].lower) && !sayVerb(v)
+                    && (prev.text !== "," || !next.punct)) {
+                    flag("est_et_virgule");
+                    return;
+                }
+            }
+            // k. « est que » qui reprend une subordonnée complète : « si la bourse ne s'effondrait pas est que je
+            //    pouvais… », « Je veux que tu viennes est que tu restes ». « Ce que je veux est que… » (relatif) reste.
+            if (["que", "qu'"].includes(next.lower) && b >= 0 && ["que", "qu'", "si", "quand", "lorsque", "lorsqu'", "puisque", "puisqu'"].includes(tokens[b].lower)) {
+                const conj = !["que", "qu'"].includes(tokens[b].lower) || (b > 0 && (sureVerb(tokens[b - 1]) || ["parce", "pour", "afin", "bien", "avant", "après", "sans"].includes(text(b - 1))));
+                const v = subjectVerb(b + 1, i);
+                if (conj && v >= 0 && v < i - 1 && !outils.currentResults.some((r) => r.start > tokens[b].start && r.start < tokens[i].start)) {
+                    flag("est_et_que");
+                    return;
+                }
+            }
+        }
+
+        // Règle 2 : « et » à la place de « est ».
+        function etEst(i) {
+            const prev = tokens[i - 1];
+            const next = tokens[i + 1];
+            // (« deux heures et demie », « un an et demi » : jamais « est ».)
+            if (!next || next.punct || !tight(i - 1, i) || !tight(i, i + 1) || ["demi", "demie"].includes(next.lower)) {
+                return;
+            }
+            const flag = (rule, fix = "est") => add(tokens[i], tokens[i].end, fix, MESSAGES.est, rule);
+            // a. Après un pronom élidé, seul un verbe peut venir : « n'et » → n'est, « c'et », « l'et », « s'et ».
+            if (["n'", "c'", "ç'", "s'", "l'", "m'", "t'"].includes(prev.lower)) {
+                let s = i - 2;
+                while (s >= 0 && C11HO_CLITICS.has(text(s))) {
+                    s--;
+                }
+                const subject = text(s);
+                if (prev.lower === "n'" && ["je", "j'", "nous", "vous", "ils", "elles"].includes(subject)) {
+                    return;
+                }
+                flag("et_est_pronom", prev.lower === "n'" && subject === "tu" ? "es" : "est");
+                return;
+            }
+            // b. Pronom sujet + pronom complément + « et » : « Je pense qu'il nous et impossible de… ».
+            if (["nous", "vous", "lui", "leur", "y", "en"].includes(prev.lower) && ["il", "elle", "on", "ce", "ça", "cela"].includes(text(i - 2))) {
+                flag("et_est_pronom");
+                return;
+            }
+            // c. Question : « Quel et le degré… ? », « Qui et le fondateur… ? », « À quelle heure et notre
+            //    rendez-vous ? ». « Où et quand ? », « Quel homme et quelle femme ! » restent.
+            const q = [i - 1, i - 2, i - 3, i - 4].find((k) => k >= 0 && ["quel", "quelle", "quels", "quelles"].includes(text(k)));
+            const between = q === undefined ? [] : tokens.slice(q + 1, i);
+            if (q !== undefined && between.every((t) => !t.punct && (noun(t, null) || ["de", "d'"].includes(t.lower))) && ALL_DETS.has(next.lower) && !["quel", "quelle"].includes(next.lower)
+                && noVerb(i + 1, sentenceEnd(i))) {
+                flag("et_est_question");
+                return;
+            }
+            if (["qui", "où", "quand", "comment"].includes(prev.lower) && opening(i - 1) && ["le", "la", "l'", "les", "mon", "ma", "ton", "ta", "son", "sa", "notre", "votre", "leur", "ce", "cet", "cette"].includes(next.lower) && noVerb(i + 1, sentenceEnd(i))) {
+                flag("et_est_question");
+                return;
+            }
+            // d. Phrase (ou proposition après « que », « si », « comme ») sans verbe : un sujet, « et », puis
+            //    ce qui ne se coordonne pas à un groupe nominal : un adjectif (« La porte de notre maison et
+            //    rouge »), un adverbe (« Tom et toujours très agressif »), une préposition (« Le printemps et
+            //    dans l'air »), un groupe nominal attribut (« L'Everest et la plus haute montagne du monde »,
+            //    « Paris et un piège à touristes »). « Le vieil homme et la mer », « Du pain et du vin »,
+            //    « simple et heureuse » restent.
+            let s = i - 1;
+            while (s >= 0 && !/^[.!?…;:«»"“”()]$/.test(tokens[s].text) && !["que", "qu'", "si", "comme", "quand", "lorsque", "lorsqu'", "puisque", "puisqu'", "point", "voilà", "voici"].includes(tokens[s].lower)) {
+                s--;
+            }
+            s++;
+            const e = sentenceEnd(i);
+            if (s >= i || tokens.slice(s, i).some((t) => t.punct || ["et", "ou", "ni"].includes(t.lower)) || !noVerb(s, i)) {
+                return;
+            }
+            // Le sujet : pronom seul, prénom(s), groupe nominal défini (déterminant en tête) ou infinitif.
+            const first = tokens[s];
+            const pronoun = s === i - 1 && ["il", "elle", "on", "tout", "ceci", "cela", "ça"].includes(first.lower);
+            const names = tokens.slice(s, i).every((t) => name(t) || isAcronym(t)) && i - s <= 3;
+            // Groupe nominal : le mot juste avant « et » en est le noyau (un nom, un prénom), pas un adjectif
+            // épithète (« une vie simple et heureuse ») : il suit un déterminant, « de », ou n'est qu'un nom.
+            const head = (noun(prev, null) || name(prev) || (has(prev, /:N/) && ALL_DETS.has(text(i - 2))))
+                && (!has(prev, /:[AV]/) || name(prev) || ALL_DETS.has(text(i - 2)) || ["de", "d'", "du", "des", "en"].includes(text(i - 2)) || (has(prev, /:Y/) && !has(prev, /:A/)));
+            // (Un sujet au pluriel, « Les sept heures et demie… », appellerait « sont » : seulement le singulier.)
+            const group = (DET_SING.has(first.lower) || first.lower === "l'") && i - s >= 2 && head && !["demi", "demie"].includes(next.lower);
+            // (L'infinitif sujet ouvre la phrase ou suit « que » : « Je trouve que regarder la télé et… ».)
+            const infinitive = infinitiveOnly(first) && (s === sentenceStart(i) || ["que", "qu'"].includes(text(s - 1)));
+            if (!(pronoun || names || group || infinitive)) {
+                return;
+            }
+            // Après « comme », seulement le pronom de l'exclamation (« Comme elle et belle ! ») : « jolie comme
+            // un cœur et sage » est une comparaison. Après « que », il faut la conjonction (après un verbe),
+            // pas la comparaison (« plus grand que Paul et… »).
+            const opener = text(s - 1);
+            if ((opener === "comme" && !pronoun) || (["que", "qu'"].includes(opener) && s >= 2 && ((!hasFinite(tokens[s - 2]) && !has(tokens[s - 2], /:Q/) && !/est-ce$/.test(text(s - 2))) || tokens.slice(Math.max(0, s - 5), s - 1).some((t) => ["aussi", "plus", "moins", "autant", "tel", "telle", "même"].includes(t.lower))))) {
+                return;
+            }
+            // La suite jusqu'au point : pas de verbe avant une relative ou une comparaison.
+            let stop = i + 1;
+            while (stop < e && !["qui", "que", "qu'", "dont", "où", "lequel", "laquelle"].includes(text(stop))) {
+                stop++;
+            }
+            if (!noVerb(i + 1, stop)) {
+                return;
+            }
+            // Adjectif ou participe, sans nom après lui.
+            const adjective = (k) => word(k) && has(tokens[k], /:[AQ]/) && !ALL_DETS.has(text(k)) && !name(tokens[k]) && !has(tokens[k], /:[DGR]/) && !(noun(tokens[k], null) && noun(tokens[k + 1], null));
+            const prepositional = (k) => {
+                const p = text(k);
+                if (["dans", "sur", "sous", "chez"].includes(p)) {
+                    return word(k + 1) && (ALL_DETS.has(text(k + 1)) || name(tokens[k + 1]) || C12HO_STRESSED.has(text(k + 1)) || text(k + 1) === "elle");
+                }
+                if (p === "en") {
+                    // « en vente », « en excellente condition » ; pas « en particulier », « en plus ».
+                    let n = k + 1;
+                    while (n < k + 3 && has(tokens[n], /:A/) && noun(tokens[n + 1], null)) {
+                        n++;
+                    }
+                    return word(k + 1) && noun(tokens[n], null) && !ALL_DETS.has(text(k + 1)) && !C12HO_EN_LOCUTIONS.has(text(k + 1));
+                }
+                if (["de", "d'"].includes(p)) {
+                    return C12HO_DE_ATTRIBUTES.has(text(k + 1)) && !(text(k + 1) === "nouveau" && !adjective(k + 2));
+                }
+                if (p === "à") {
+                    return ["nouveau", "demi", "jour", "l'heure", "l'abri", "l'aise", "court", "bout", "point", "peine", "vendre", "louer", "prendre", "faire", "refaire"].includes(text(k + 1));
+                }
+                return false;
+            };
+            // (Adjectif suivi d'une préposition, d'un adverbe puis de la fin : « John et disponible maintenant ? ».)
+            // (Un mot qui est aussi un nom du même genre et du même nombre que le nom d'avant peut lui être coordonné,
+            // le déterminant valant pour les deux : « Mon seigneur et maître. » ; il ne compte comme attribut qu'avec
+            // un complément, « Tom et porteur du virus ». « La porte et rouge » : « rouge » est épicène.)
+            const sameNoun = (k) => morph(tokens[k]).some((m) => /:N/.test(m) && morph(prev).some((p) => /:N/.test(p) && ["m:s", "f:s", "m:p", "f:p"].some((g) => m.includes(`:${g}`) && p.includes(`:${g}`))));
+            const endsAdjective = (k) => adjective(k) && ((!sameNoun(k) && (!tokens[k + 1] || tokens[k + 1].punct)) || ["de", "d'", "du", "des", "à", "pour", "que", "qu'", "comme", "en", "avec", "dans", "sur", "chez", "par", "envers", "aux", "au"].includes(text(k + 1))
+                || (pureAdverb(tokens[k + 1]) && (!tokens[k + 2] || strong(tokens[k + 2]))));
+            // (Deux adjectifs coordonnés : « un endroit frais et sec », « jolie comme un cœur et sage ».)
+            const adjectiveBefore = has(prev, /:A/);
+            if (endsAdjective(i + 1) && !adjectiveBefore) {
+                flag("et_est_attribut");
+                return;
+            }
+            // Adverbes (« toujours très », « beaucoup plus », « déjà si ») puis un adjectif, une préposition, ou la
+            // fin après un adverbe de lieu ou de manière (« Le livre en espéranto et bien. », « Tout et déjà si
+            // loin. »). « Le chat et puis le chien », « et pas gentil » restent.
+            if (pureAdverb(next) || C11HO_DEGREE.has(next.lower)) {
+                let k = i + 1;
+                while (k < i + 5 && (pureAdverb(tokens[k]) || C11HO_DEGREE.has(text(k))) && !adjective(k)) {
+                    k++;
+                }
+                const lastAdverb = text(k - 1);
+                const final = (!tokens[k] || strong(tokens[k]) || text(k) === "que" || text(k) === "qu'") && ["bien", "mal", "loin", "près", "là", "ici", "ailleurs", "partout", "dehors", "dedans", "ensemble", "pareil", "debout", "ainsi", "parfait", "tard", "tôt"].includes(lastAdverb);
+                if (!["pas", "non", "puis", "ensuite", "surtout", "notamment"].includes(next.lower) && ((!adjectiveBefore && (endsAdjective(k) || adjective(k) && !noun(tokens[k + 1], null))) || prepositional(k) || final)) {
+                    flag("et_est_attribut");
+                    return;
+                }
+            }
+            if (prepositional(i + 1)) {
+                flag("et_est_attribut");
+                return;
+            }
+            // Groupe nominal attribut : superlatif ou « l'un des » ; avec un sujet défini, un prénom ou un
+            // infinitif, aussi un groupe au singulier qui a un complément (« Pierre et le mari de Marie »).
+            if (DET_SING.has(next.lower) || ["l'", "un", "une"].includes(next.lower)) {
+                const superlative = C12HO_SUPERLATIVE.has(text(i + 2)) || (["un", "une"].includes(text(i + 2)) && ["des", "de", "d'"].includes(text(i + 3)))
+                    || (["un", "une"].includes(next.lower) && ["des", "de", "d'"].includes(text(i + 2)) && noun(tokens[i + 3], "p"))
+                    || tokens.slice(i + 2, Math.min(stop, i + 6)).some((t, n) => C12HO_SUPERLATIVE.has(t.lower) && ["le", "la", "les", "l'"].includes(text(i + 1 + n)));
+                let k = i + 2;
+                while (k < stop && has(tokens[k], /:A/) && (!noun(tokens[k], null) || noun(tokens[k + 1], null))) {
+                    k++;
+                }
+                const complement = noun(tokens[k], "s") && (["qui", "que", "qu'", "dont"].includes(text(k + 1)) || (k + 1 < stop && word(k + 1)
+                    && (has(tokens[k + 1], /:A/) || ["de", "d'", "du", "des", "à", "au", "aux", "en", "contre", "pour", "dans", "sur"].includes(text(k + 1)) || (pureAdverb(tokens[k + 1]) && has(tokens[k + 2], /:A/)))));
+                // Deux groupes coordonnés se lisent aussi bien, même longs (« Le pain et un verre de vin », « Paul et
+                // une amie de Marie ») : seulement le superlatif. Un infinitif ou « ceci », « cela » ne se coordonnent
+                // pas à un groupe nominal : alors tout groupe qui a un adjectif ou un complément (« Courir et un bon
+                // exercice », « Ceci et un quiz qui… »).
+                const longGroup = (complement || k > i + 2) && ((infinitive && ["un", "une"].includes(next.lower)) || (pronoun && ["ceci", "cela", "tout"].includes(first.lower)));
+                if (superlative || longGroup) {
+                    flag("et_est_attribut");
+                }
+            }
+        }
+
+        // Règle 3 : « s'était » / « s'est » sans sujet possible → « c'était » / « c'est ».
+        function setaitCetait(i) {
+            const prev = tokens[i - 1];
+            const verb = tokens[i + 1];
+            const fix = `c'${verb.text}`;
+            const message = "Un verbe pronominal a un sujet devant lui (il s'était trompé) ; ici, il n'y en a pas : c'est « c'est », « c'était » (= cela est, cela était).";
+            // Ce qui suit, après les adverbes : un participe rend « s'était » possible.
+            let k = i + 2;
+            while (k < i + 6 && (pureAdverb(tokens[k]) || ["pas", "plus", "jamais", "point", "guère", "tout", "même"].includes(text(k))) && !has(tokens[k], /:Q/)) {
+                k++;
+            }
+            const following = tokens[k];
+            const participle = !!following && !following.punct && has(following, /:Q/);
+            // Rien qui puisse suivre un verbe pronominal : déterminant, pronom tonique, ponctuation, infinitif
+            // (« La conscience, s'est savoir… »), préposition, adjectif qui n'est pas un participe.
+            const notPronominal = !participle && (!following || following.punct || ALL_DETS.has(following.lower) || ["moi", "toi", "lui", "elle", "nous", "vous", "eux", "elles", "ça", "cela", "ceci", "ce", "ici", "là", "hier", "que", "qu'", "comme", "pour", "à", "au", "dans", "en", "chez", "avec", "sans", "grâce", "du", "de", "d'", "quelque", "quoi", "ainsi", "pile", "pis", "dommage", "bien", "mieux", "pire", "juste"].includes(following.lower)
+                || infinitiveOnly(following) || /^\d/.test(following.text) || (has(following, /:A/) && !has(following, /:[QV]/)) || (name(following) && k > 0));
+            // Sans sujet possible : en tête de phrase, après une conjonction (« que » après un verbe, « si »,
+            // « comme »…), ou après un adverbe en tête (« Hier s'était… »).
+            let noSubject = (opening(i) && /^S/.test(tokens[i].text)) || (prev && ["si", "comme", "quand", "lorsque", "lorsqu'", "puisque", "puisqu'", "quoique", "car"].includes(prev.lower));
+            if (!noSubject && prev && ["que", "qu'"].includes(prev.lower)) {
+                const before = tokens[i - 2];
+                // « que » conjonction : après un verbe, « parce », « bien »… ; après « ce » ou un nom, c'est un
+                // relatif, qui admet le sujet inversé (« ce que s'était promis Paul ») : il faut alors rien de pronominal après.
+                noSubject = !!before && !before.punct && (has(before, /:V/) || /est-ce$/.test(before.lower) || ["parce", "bien", "alors", "sûr", "sûre", "certain", "certaine", "vrai", "dommage", "pendant", "après", "avant", "fait", "tellement", "si", "aussi", "plus", "moins", "tel", "telle", "puisque", "car", "certainement", "peut-être", "heureusement"].includes(before.lower)) && !noun(before, null) && before.lower !== "ce";
+                if (!noSubject && notPronominal && (before?.lower === "ce" || noun(before, null))) {
+                    noSubject = true;
+                }
+            }
+            if (!noSubject && prev && pureAdverb(prev) && opening(i - 1) && !["ainsi", "aussi", "alors", "puis", "ensuite", "enfin", "là"].includes(prev.lower)) {
+                noSubject = true;
+            }
+            // Après une virgule ou un mot de liaison, le sujet peut être plus haut (« Le directeur, furieux,
+            // s'était levé », « Il a essayé mais s'était trompé ») : il faut que rien de pronominal ne suive,
+            // ou que le sujet d'avant soit à la 1re ou 2e personne (« J'ai lu un article…, s'était captivant »).
+            if (!noSubject && prev && (prev.text === "," || ["mais", "et", "ou", "donc", "puis", "qui"].includes(prev.lower))) {
+                const s0 = sentenceStart(i);
+                const firstSubject = tokens.slice(s0, i).find((t) => C12HO_PERSON[t.lower]);
+                // La virgule ferme une incise (« Mon fils, qui vivait chez nous, s'est installer… ») : le sujet est
+                // avant elle, et l'infinitif est un participe mal écrit.
+                let c = i - 2;
+                while (c > s0 && tokens[c].text !== ",") {
+                    c--;
+                }
+                const incise = prev.text === "," && c > s0 && ["qui", "que", "qu'", "dont", "où", "lequel", "laquelle"].includes(text(c + 1));
+                noSubject = (notPronominal && !(incise && has(following, /:Y/))) || (prev.text === "," && !!firstSubject && /^[12]/.test(C12HO_PERSON[firstSubject.lower]) && tokens[s0] === firstSubject);
+            }
+            if (noSubject && (!participle || opening(i) || prev?.lower !== "qui")) {
+                add(tokens[i], verb.end, fix, message, "cetait");
+            }
+        }
+    }
+
+    return { campagne10Homophones, campagne11Homophones, campagne12Homophones };
 });
