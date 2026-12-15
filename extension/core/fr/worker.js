@@ -340,7 +340,8 @@ function spellingContext(before) {
         return { notFinite: true, number: plural ? "p" : /(?:^|[\s(«"])(?:un|une|le|la|ce|cet|cette|mon|ton|son|ma|ta|sa|chaque)\s+$|l['’]$/iu.test(before) ? "s" : null };
     }
     if (AFTER_AUXILIARY.test(before)) {
-        return { notFinite: true };
+        // Campagne 11 : après un auxiliaire, on attend un participe (« ont participés » → participé).
+        return { notFinite: true, auxiliary: true };
     }
     const subject = NOUN_SUBJECT.exec(before) ?? C11CJ_NOUN_SUBJECT.exec(c11cjTail(before));
     if (subject && (subject.length === 2 || c11cjMorph(subject[2]).some((m) => /:N/.test(m)))) {
@@ -430,7 +431,7 @@ const suggestionCache = new Map();
 const SUGGESTION_CACHE_MAX = 2000;
 
 function spellSuggestions(word, context = {}) {
-    const key = `${word}|${context.person ?? ""}|${context.infinitive ? "Y" : ""}|${context.notFinite ? "N" : ""}|${context.gerund ? "P" : ""}|${context.number ?? ""}`;
+    const key = `${word}|${context.person ?? ""}|${context.infinitive ? "Y" : ""}|${context.notFinite ? "N" : ""}|${context.gerund ? "P" : ""}|${context.number ?? ""}|${context.auxiliary ? "A" : ""}`;
     const cached = suggestionCache.get(key);
     if (cached) {
         return cached;
@@ -675,7 +676,10 @@ function computeSpellSuggestions(word, context = {}) {
     }
     if (barbarism.confident) {
         // « faisez » → faites, sans « baisez » ni « taisez » ; sauf un simple accent oublié (« reparez » → réparez).
-        const accent = scored.find(([candidate, cost]) => cost <= 0.5 && stripAccents(candidate) === stripAccents(word.toLowerCase()));
+        // Campagne 11 : après un auxiliaire, l'accent n'est préféré que s'il donne un participe (« ont
+        // participés » → participé, pas « participes »).
+        const accent = scored.find(([candidate, cost]) => cost <= 0.5 && stripAccents(candidate) === stripAccents(word.toLowerCase())
+            && (!context.auxiliary || spellChecker.getMorph(candidate).some((m) => /:Q/.test(m))));
         return [...new Set([...(accent ? [matchCase(word, accent[0])] : []), ...barbarism.list])].slice(0, MAX_SUGGESTIONS);
     }
     const suggestions = scored.map(([c]) => matchCase(word, c));

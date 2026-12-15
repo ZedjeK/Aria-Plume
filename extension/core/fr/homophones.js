@@ -9650,6 +9650,999 @@ const Homophones = (() => {
             }
         }
 
+        // --- Campagne 11 (15/12/2026) : participes passés, tour 2 ---
+        // Le tour 1 reconnaissait le sujet ou l'antécédent dans des tournures précises (« nom de nom »,
+        // adjectif après le nom, « que » collé au nom). Ici, un seul analyseur de groupe nominal
+        // (c11ppGroup) lit n'importe quel groupe : déterminant (« aucune », « nul » compris), adjectifs
+        // placés avant le nom (« la double authentification »), nom, nom propre ou numéro collé
+        // (« fichiers Excel », « facture n° 2026-118 »), adjectifs et participes, compléments en chaîne
+        // (« de garde de ma fille », « à musique », « en état »), dates. Il rend le nom noyau et les noms
+        // compléments, avec leur genre (dictionnaire, sinon déterminant) et leur nombre. Les règles s'en
+        // servent pour trouver, par la structure de la phrase et quel que soit le verbe, le sujet (incises
+        // entre virgules, pronoms compléments et adverbes sautés), l'antécédent de « que » et le nom auquel
+        // se rapporte un participe.
+        const C11PP_DETS = {
+            le: ["s", "m"], la: ["s", "f"], "l'": ["s", null], un: ["s", "m"], une: ["s", "f"], ce: ["s", "m"], cet: ["s", "m"], cette: ["s", "f"],
+            mon: ["s", null], ton: ["s", null], son: ["s", null], ma: ["s", "f"], ta: ["s", "f"], sa: ["s", "f"], notre: ["s", null], votre: ["s", null],
+            leur: ["s", null], chaque: ["s", null], aucun: ["s", "m"], aucune: ["s", "f"], nul: ["s", "m"], nulle: ["s", "f"], au: ["s", "m"], du: ["s", "m"],
+            les: ["p", null], des: ["p", null], ces: ["p", null], mes: ["p", null], tes: ["p", null], ses: ["p", null], nos: ["p", null], vos: ["p", null],
+            leurs: ["p", null], aux: ["p", null], plusieurs: ["p", null], quelques: ["p", null], certains: ["p", "m"], certaines: ["p", "f"],
+            différents: ["p", "m"], différentes: ["p", "f"], divers: ["p", "m"], diverses: ["p", "f"],
+        };
+        // Prépositions qui rattachent un complément au nom (« les frais de garde », « la sortie au musée »).
+        const C11PP_LINKS = new Set(["de", "d'", "du", "des", "à", "au", "aux", "en", "pour", "sur", "sous", "dans", "avec", "sans", "chez", "contre", "entre", "vers", "par", "après", "avant", "depuis", "pendant", "auprès", "dès"]);
+        // Noms de locutions prépositives (« au sujet de », « à l'issue de », « en raison de ») : jamais l'antécédent.
+        const C11PP_LOCUTION_NOUNS = new Set(["sujet", "cours", "titre", "lieu", "moyen", "niveau", "regard", "égard", "issue", "suite", "cause", "raison", "vue", "dépit", "cas", "matière", "propos", "profit", "sein", "terme", "fin", "milieu", "bout", "nom", "faveur", "début", "base", "attente", "défaut", "instar", "intention", "occasion", "place", "part", "travers", "compte", "charge", "hauteur", "lumière", "mesure", "insu", "encontre"]);
+        // Noms collectifs ou de sorte : suivis d'un complément en « de », l'accord peut se faire avec lui
+        // (« une partie des élèves sont partis », « la majorité du comité était opposé ») ; seuls, ou avec un
+        // complément de même genre et nombre, ils sont le noyau (« L'équipe a été félicitée », « une part de
+        // responsabilité me serait imputée »).
+        const C11PP_COLLECTIVE = new Set([...COLLECTIVE, "part", "sorte", "type", "genre", "espèce", "paire", "lot", "nombre", "ensemble", "plupart"]);
+        // Noms que le dictionnaire donne pour épicènes alors qu'un genre l'emporte de loin (« les sommes versées »).
+        const C11PP_USUAL_GENDER = { somme: "f", sommes: "f" };
+        // Mots qui ouvrent une proposition, en plus de C10P_OPENERS (« j'ai mesuré combien la rigueur… »).
+        // Pas « comme », qui introduit aussi une comparaison (« conçu comme une prison »).
+        const C11PP_OPENERS = new Set([...C10P_OPENERS, "combien", "pourquoi", "comment"]);
+        const C11PP_FINITE = /:V[^/]*:(Ip|Iq|Is|If|K|Sp|Sq)/;
+        // Participes qui sont aussi des noms employés sans déterminant après avoir (« avoir vue sur », « avoir
+        // prise sur », « avoir partie liée ») : jamais corrigés après avoir.
+        const C11PP_AVOIR_NOUNS = new Set(["vue", "vues", "prise", "prises", "partie", "parties", "mise", "mises"]);
+        // Verbes à attribut du complément direct (« il nous a nommés les responsables ») : le groupe qui suit
+        // n'est pas forcément leur complément direct.
+        const C11PP_ATTRIBUTIVE = new Set(["nommer", "élire", "appeler", "surnommer", "baptiser", "proclamer", "désigner", "déclarer", "sacrer", "couronner", "rendre", "faire", "croire", "juger", "trouver", "considérer", "choisir", "prendre", "traiter", "laisser", "voir", "imaginer", "estimer", "reconnaître"]);
+        // « se rendre », « s'imposer », « se poser » suivis d'un lieu : « se » est complément direct
+        // (« elle s'est rendue à Paris », « elles se sont imposées à tous »).
+        const C11PP_PLACE_REFLEXIVE = new Set(["rendre", "imposer", "poser"]);
+        // Participes employés comme prépositions en tête (« Vu la situation », « Passé minuit », « Excepté
+        // les enfants ») : invariables.
+        const C11PP_PREPOSITION_PARTICIPLES = new Set(["vu", "passé", "excepté", "compris", "attendu", "supposé", "étant", "ôté", "approuvé", "lu", "entendu", "donné", "fait", "comparé", "rapporté"]);
+        // Adverbe pur (« pourtant », « cependant », « bénévolement ») : il peut séparer l'auxiliaire du participe.
+        const c11ppAdverb = (t) => c10Adverb(t) || (!!t && !t.punct && isAdverb(t) && !has(t, /:[NAVGQ]/) && !OBJECT_PRONOUNS.has(t.lower) && !/^\p{Lu}/u.test(t.text));
+        const c11ppText = (tokens, k) => tokens[k]?.lower ?? "";
+        // Verbe conjugué sûr : rien qu'un verbe (« doivent »), ou une forme d'avoir ou d'être (« est » est aussi un nom).
+        const c11ppFiniteVerb = (t) => !!t && !t.punct && (c10FiniteOnly(t) || AVOIR_FORMS.has(t.lower) || BE_FORMS.has(t.lower));
+
+        // Groupe nominal qui commence en k et s'arrête avant end. Sans déterminant seulement si « bare »
+        // (complément : « de garde », « à musique », « en état »). Renvoie { s, head, gender, number, end,
+        // nouns } ou null. « nouns » : le noyau puis les noms compléments, chacun { k, s, gender, number,
+        // bare, link } (« s » : début de son groupe ; « link » : la préposition qui l'introduit).
+        function c11ppGroup(tokens, k, end, bare = false, depth = 0) {
+            const t = tokens[k];
+            if (!t || t.punct || k >= end || depth > 4) {
+                return null;
+            }
+            let j = k;
+            let number = null;
+            let detGender = null;
+            const det = C11PP_DETS[t.lower];
+            const numeral = !det && C10_NUMERAL.test(t.lower) && t.lower !== "1";
+            const hasDet = !!det || numeral;
+            if (hasDet) {
+                [number, detGender] = det ?? ["p", null];
+                j++;
+                if (number === "p" && tokens[j] && j < end && (C10_NUMERAL.test(tokens[j].lower) || tokens[j].lower === "quelques")) {
+                    j++;
+                }
+                // Adjectifs placés avant le nom : « la double authentification », « les jeunes infirmières ».
+                for (let pre = 0; pre < 2 && j + 1 < end; pre++) {
+                    const a = tokens[j];
+                    const n = tokens[j + 1];
+                    if (a.punct || n.punct || !has(n, /:N/) || has(n, /:G/) || c10FiniteOnly(a)
+                        || !(isPureAdjective(a) || C10_PRE_ADJECTIVES.test(a.lower) || C10_PRENOMINAL.test(a.lower))
+                        || !has(a, number === "p" ? /:A[^/]*:[pi]/ : /:A[^/]*:[si]/)) {
+                        break;
+                    }
+                    j++;
+                }
+            } else if (!bare) {
+                return null;
+            }
+            const head = tokens[j];
+            if (!head || head.punct || j >= end) {
+                return null;
+            }
+            const capital = /^\p{Lu}/u.test(head.text);
+            const unknown = /^\p{Ll}[\p{L}-]{2,}$/u.test(head.text) && morph(head).length === 0;
+            const nounLike = has(head, /:N/) && !has(head, /:G/);
+            if (!(nounLike || isAcronym(head) || (hasDet && unknown) || (!hasDet && capital && !has(head, /:V/)))) {
+                return null;
+            }
+            if (!hasDet) {
+                number = has(head, /:N[^/]*:p/) && !has(head, /:N[^/]*:[si]/) ? "p" : has(head, /:N[^/]*:s/) && !has(head, /:N[^/]*:[pi]/) ? "s" : null;
+            } else if (nounLike && !isAcronym(head) && !has(head, number === "p" ? /:N[^/]*:[pi]/ : /:N[^/]*:[si]/)) {
+                return null;  // « les dossier » : le nombre est incertain
+            }
+            let gender = capital || isAcronym(head) ? null : c10NounGender(head);
+            if (gender && detGender && gender !== detGender) {
+                return null;
+            }
+            gender = gender ?? detGender ?? (capital ? null : C11PP_USUAL_GENDER[head.lower] ?? null);
+            const nouns = [{ k: j, s: k, gender, number, bare: !hasDet, link: null }];
+            let last = j;
+            j++;
+            for (let guard = 0; j < end && guard < 24; guard++) {
+                const u = tokens[j];
+                // « facture n° 2026-118 », « fichiers Excel », « la règle 42 », « la partition /var ».
+                if (u.lower === "n" && tokens[j + 1]?.text === "°" && j + 2 < end && /\d/.test(tokens[j + 2].text)) {
+                    j = Math.max(j + 3, c10Glued(tokens, j + 2, end));
+                    last = j - 1;
+                    continue;
+                }
+                if (j === last + 1 && ((!u.punct && (/^\p{Lu}/u.test(u.text) || /\d/.test(u.text)) && !has(u, /:V/) && !C11PP_DETS[u.lower])
+                    || (/^[/\\]$/.test(u.text) && c10Glued(tokens, j, end) > j))) {
+                    j = Math.min(end, Math.max(j + 1, c10Glued(tokens, j, end)));
+                    last = j - 1;
+                    continue;
+                }
+                const date = c10DateEnd(tokens, j);
+                if (date > j && date <= end) {
+                    j = date;
+                    continue;
+                }
+                if (C11PP_LINKS.has(u.lower)) {
+                    const contracted = ["du", "des", "au", "aux"].includes(u.lower);
+                    // « machine à laver », « l'obligation de partir » : infinitif complément du nom.
+                    if (!contracted && ["à", "de", "d'"].includes(u.lower) && has(tokens[j + 1], /:Y/) && !has(tokens[j + 1], /:N/) && j + 2 <= end) {
+                        j += 2;
+                        last = -2;
+                        continue;
+                    }
+                    const sub = contracted ? c11ppGroup(tokens, j, end, false, depth + 1) : c11ppGroup(tokens, j + 1, end, ["de", "d'", "à", "en"].includes(u.lower), depth + 1);
+                    if (!sub || sub.head < 0) {
+                        break;
+                    }
+                    sub.nouns.forEach((n, x) => nouns.push({ ...n, link: x === 0 ? u.lower : n.link }));
+                    j = sub.end;
+                    last = -2;
+                    continue;
+                }
+                // « la salle très bien équipée ».
+                if (c11ppAdverb(u) && j + 1 < end && has(tokens[j + 1], /:[AQ]/) && !has(tokens[j + 1], C11PP_FINITE) && !has(tokens[j + 1], /:G/)) {
+                    j++;
+                    continue;
+                }
+                // Adjectif ou participe après le nom ; un participe peut avoir un homographe conjugué (« les
+                // mesures prises », priser).
+                if (!u.punct && has(u, /:[AQ]/) && (!has(u, C11PP_FINITE) || has(u, /:Q/)) && !has(u, /:G/) && !C11PP_DETS[u.lower]) {
+                    j++;
+                    continue;
+                }
+                break;
+            }
+            return { s: k, head: nouns[0].k, gender, number, end: j, nouns };
+        }
+
+        // Nom d'une locution prépositive (« au sujet de la facture », « à l'issue de », « en raison de ») :
+        // il n'est jamais ce que reprend un participe ou un pronom.
+        const c11ppLocution = (tokens, n) => C11PP_LOCUTION_NOUNS.has(c11ppText(tokens, n.k)) && ["de", "d'", "du", "des"].includes(c11ppText(tokens, n.k + 1))
+            && (["au", "aux"].includes(c11ppText(tokens, n.s)) || ["à", "en"].includes(c11ppText(tokens, n.s - 1)));
+
+        // Incise entre virgules qui finit juste avant e (« , d'un montant de 300 euros, », « , rénovée l'an
+        // dernier, », « , qu'on m'a facturées, », « , elle aussi, ») : indice de la virgule ouvrante, ou -1.
+        // Une incise ne contient pas de verbe conjugué, sauf une relative entière.
+        function c11ppInciseStart(tokens, e) {
+            if (tokens[e - 1]?.text !== ",") {
+                return -1;
+            }
+            let o = e - 2;
+            while (o > 0 && e - o < 20 && (!tokens[o].punct || /^[°/\\-]$/.test(tokens[o].text))) {
+                o--;
+            }
+            if (o <= 0 || tokens[o].text !== "," || o >= e - 2) {
+                return -1;
+            }
+            const first = tokens[o + 1];
+            if (["qui", "que", "qu'", "dont", "où"].includes(first.lower)) {
+                return c10RelativeEnd(tokens, o + 1, e - 1) === e - 1 ? o : -1;
+            }
+            const inner = tokens.slice(o + 1, e - 1);
+            return inner.some((t) => c10FiniteOnly(t) || AVOIR_FORMS.has(t.lower) || BE_FORMS.has(t.lower) || ["et", "ou", "mais", "car", "donc", "si", "quand", "lorsque", "comme", "que", "qu'"].includes(t.lower)) ? -1 : o;
+        }
+
+        // Fin (exclusive) du sujet du verbe placé en v : négation, pronoms compléments (« vous » et « nous »
+        // devant un verbe à la 3e personne ne sont pas sujets : « Les clés vous ont été rendues ») et
+        // incises sautés.
+        function c11ppSubjectEnd(tokens, v) {
+            let e = v;
+            const third = has(tokens[v], /:V[^/]*:3[sp]/) && !has(tokens[v], /:V[^/]*:[12][sp]/);
+            const clitic = (w) => ["ne", "n'", "y", "en", "me", "m'", "te", "t'", "lui", "leur"].includes(w) || (third && ["nous", "vous"].includes(w));
+            for (let n = 0; n < 3; n++) {
+                while (e > 0 && clitic(c11ppText(tokens, e - 1))) {
+                    e--;
+                }
+                const o = c11ppInciseStart(tokens, e);
+                if (o < 0) {
+                    break;
+                }
+                e = o;
+            }
+            return e;
+        }
+
+        // Début de la proposition dont un mot est en e - 1 : indice du mot qui l'ouvre (ponctuation, « que »,
+        // « et », « combien »…), ou -1.
+        function c11ppOpener(tokens, e) {
+            let b = e - 1;
+            while (b >= 0 && (!tokens[b].punct || /^[°/\\]$/.test(tokens[b].text)) && !C11PP_OPENERS.has(tokens[b].lower)) {
+                b--;
+            }
+            return b;
+        }
+
+        // Sujet nominal du verbe placé en v : le groupe qui ouvre la proposition et arrive jusqu'au verbe
+        // (« La facture n° 2026-118 du 15 octobre, d'un montant de 300 euros, n'a pas été réglée »).
+        // Pas de sujet coordonné, ni de collectif suivi d'un complément pluriel (« une partie des élèves »).
+        // Après « et », le groupe n'ouvre une proposition que si ce qui précède en est une, avec son verbe
+        // conjugué et sans relative (« Le poste a été isolé en quelques minutes et aucune donnée n'a été
+        // perdue ») ; sinon « et » coordonne deux sujets (« le chat de la voisine et le chien sont… »).
+        function c11ppSubject(tokens, v) {
+            const e = c11ppSubjectEnd(tokens, v);
+            let b = c11ppOpener(tokens, e);
+            if (b >= 0 && ["et", "ou", "ni"].includes(tokens[b].lower) && b > 0 && !tokens[b - 1].punct) {
+                const from = c11ppOpener(tokens, b);
+                const before = tokens.slice(from + 1, b);
+                if (c11ppCoordinated(tokens, e) || !before.some(c11ppFiniteVerb) || before.some((t) => ["qui", "que", "qu'", "dont", "où", "lequel", "laquelle", "lesquels", "lesquelles"].includes(t.lower))) {
+                    return null;
+                }
+            }
+            let s = b + 1;
+            while (s < e - 1 && c11ppAdverb(tokens[s]) && !C11PP_DETS[tokens[s].lower]) {
+                s++;  // « Heureusement, … » sans virgule : « Heureusement les fichiers ont été… »
+            }
+            let g = c11ppGroup(tokens, s, e);
+            if (!(g && g.end === e) && b >= 0 && ["que", "qu'"].includes(tokens[b].lower)) {
+                // « La voiture que j'ai achetée est… » : la relative appartient au groupe d'avant.
+                const b2 = c11ppOpener(tokens, b);
+                const g2 = b2 >= 0 && ["et", "ou", "ni"].includes(tokens[b2].lower) ? null : c11ppGroup(tokens, b2 + 1, b);
+                g = g2 && g2.end === b && c10RelativeEnd(tokens, b, e) === e ? { ...g2, end: e } : null;
+            }
+            if (!g || g.end !== e || g.head < 0) {
+                return null;
+            }
+            const head = tokens[g.head];
+            if (C11PP_COLLECTIVE.has(head.lower) || C11PP_COLLECTIVE.has(head.lower.replace(/s$/, ""))) {
+                if (g.nouns.slice(1).some((n) => ["de", "d'", "des", "du"].includes(n.link) && (n.number !== g.number || n.gender !== g.gender))) {
+                    return null;
+                }
+            }
+            return g;
+        }
+
+        // Sujet coordonné qui finit en e (« ma grand-mère et lui », « Paul et Marie », « la rigueur et
+        // l'écoute des usagers ») : { number: "p", gender } (masculin dès qu'un membre l'est, féminin si tous
+        // le sont, sinon inconnu), ou null. Chaque membre : un groupe nominal, un prénom ou « lui », « elle »,
+        // « eux », « elles » ; le premier ouvre la proposition.
+        function c11ppCoordinated(tokens, e) {
+            let m = e - 1;
+            while (m > 0 && e - m < 14 && !tokens[m].punct && tokens[m].lower !== "et") {
+                m--;
+            }
+            if (c11ppText(tokens, m) !== "et") {
+                return null;
+            }
+            const member = (from, to) => {
+                if (to - from === 1) {
+                    const pronoun = { lui: "m", eux: "m", elle: "f", elles: "f" }[c11ppText(tokens, from)];
+                    if (pronoun) {
+                        return { gender: pronoun };
+                    }
+                    // Prénom : le dictionnaire en donne souvent le genre (« Paul » :M1:m, « Marie » :M1:f).
+                    const t = tokens[from];
+                    const names = t ? morph(t).filter((m) => /:M/.test(m)) : [];
+                    if (t && /^\p{Lu}\p{Ll}+$/u.test(t.text) && (names.length || morph(t).length === 0)) {
+                        return { gender: names.length && names.every((m) => /:f/.test(m)) ? "f" : names.length && names.every((m) => /:m/.test(m)) ? "m" : null };
+                    }
+                }
+                const g = c11ppGroup(tokens, from, to);
+                return g && g.end === to ? { gender: g.gender } : null;
+            };
+            const right = member(m + 1, e);
+            const b = c11ppOpener(tokens, m);
+            const left = right && !(b >= 0 && ["et", "ou", "ni"].includes(tokens[b].lower)) ? member(b + 1, m) : null;
+            if (!left) {
+                return null;
+            }
+            const genders = [left.gender, right.gender];
+            return { number: "p", gender: genders.includes("m") ? "m" : genders.every((g) => g === "f") ? "f" : null };
+        }
+
+        // Pronom réfléchi juste avant le verbe placé en v : « se », « s' » ; « me », « te », « nous », « vous »
+        // seulement si le verbe est à la même personne (« je me suis », mais « Les clés m'ont été rendues »).
+        function c11ppReflexive(tokens, v) {
+            let c = v - 1;
+            while (c >= 0 && ["ne", "n'", "y", "en"].includes(tokens[c].lower)) {
+                c--;
+            }
+            const r = c11ppText(tokens, c);
+            if (["se", "s'"].includes(r)) {
+                return true;
+            }
+            const person = { me: "1s", "m'": "1s", te: "2s", "t'": "2s", nous: "1p", vous: "2p" }[r];
+            return !!person && has(tokens[v], new RegExp(`:V[^/]*:${person}`));
+        }
+
+        // Groupe « être » avant le participe placé en i, comme c10EtreGroup, mais avec tous les adverbes
+        // (« ont pourtant été », « a cependant été »).
+        function c11ppEtreGroup(tokens, i) {
+            let k = i - 1;
+            while (k >= 0 && c11ppAdverb(tokens[k]) && i - k <= 4) {
+                k--;
+            }
+            const t = tokens[k];
+            if (!t || t.punct) {
+                return null;
+            }
+            if (C10_ETRE[t.lower]) {
+                return { v: k, number: C10_ETRE[t.lower] };
+            }
+            let k2 = k - 1;
+            while (k2 >= 0 && c11ppAdverb(tokens[k2]) && k - k2 <= 3) {
+                k2--;
+            }
+            if (t.lower === "été" && C10_AVOIR[c11ppText(tokens, k2)]) {
+                return { v: k2, number: C10_AVOIR[c11ppText(tokens, k2)] };
+            }
+            return c10EtreGroup(tokens, i);
+        }
+
+        // Verbe attributif autre qu'« être » avant le participe placé en i : « restent fermés », « semble
+        // truqué », « sont restées ouvertes », « est devenue inutilisable ». Renvoie { v, number } ou null.
+        const C11PP_COPULAS = new Set(["rester", "demeurer", "devenir", "sembler", "paraître", "redevenir"]);
+        function c11ppCopulaGroup(tokens, i) {
+            let k = i - 1;
+            while (k >= 0 && c11ppAdverb(tokens[k]) && i - k <= 4) {
+                k--;
+            }
+            const t = tokens[k];
+            if (!t || t.punct || !morph(t).some((m) => /:V/.test(m) && C11PP_COPULAS.has(lemmaOf(m)))) {
+                return null;
+            }
+            const finite = morph(t).find((m) => /:V[^/]*:(Ip|Iq|If|K|Sp|Is):/.test(m) && C11PP_COPULAS.has(lemmaOf(m)) && /:3[sp]/.test(m));
+            if (finite && !has(t, /:[AQ]/) && !C11PP_DETS[c11ppText(tokens, k - 1)]) {
+                return { v: k, number: /:3p/.test(finite) && !/:3s/.test(finite) ? "p" : /:3s/.test(finite) && !/:3p/.test(finite) ? "s" : null };
+            }
+            return has(t, /:Q/) && C10_ETRE[c11ppText(tokens, k - 1)] ? { v: k - 1, number: C10_ETRE[c11ppText(tokens, k - 1)] } : null;
+        }
+
+        // Ce qui suit le participe d'une relative en k laisse-t-il « que » complément direct ? Fin, virgule,
+        // complément de temps, adverbe, préposition (sauf « de » et un infinitif : « oublié de poster »,
+        // « eu à traiter »), le verbe de la principale (« que tu as encadrées te doivent »), un adjectif
+        // attribut (« que j'ai trouvée un peu rapide »), « et ».
+        function c11ppFreeAfter(tokens, k) {
+            const t = tokens[k];
+            if (!t || t.punct || isTimeComplement(tokens, k) || ["et", "ou", "mais", "puis", "comme", "ensemble", "ici", "là"].includes(t.lower) || /^\p{L}+-mêmes?$/u.test(t.lower)) {
+                return true;
+            }
+            if (c11ppAdverb(t)) {
+                return !c10Quantity(tokens, k) && !has(tokens[k + 1], /:Y/);
+            }
+            if (t.lower === "jusqu'" || (C10_PREPS.has(t.lower) && !["de", "d'", "du", "des"].includes(t.lower)) || ["lors", "durant", "parmi", "malgré", "grâce", "envers", "hors", "afin"].includes(t.lower)) {
+                if (t.lower === "à" && c11ppText(tokens, k + 1) === "partir" && ["de", "d'", "du", "des"].includes(c11ppText(tokens, k + 2))) {
+                    return true;  // « à partir des sauvegardes »
+                }
+                let n = k + 1;
+                while (tokens[n] && (C10_CLITICS.has(tokens[n].lower) || ["se", "s'", "le", "la", "les", "l'"].includes(tokens[n].lower))) {
+                    n++;
+                }
+                return !has(tokens[n], /:Y/) || has(tokens[n], /:N/);
+            }
+            let n = k;
+            while (tokens[n] && (C10_CLITICS.has(tokens[n].lower) || ["se", "s'", "le", "la", "les", "l'"].includes(tokens[n].lower))) {
+                n++;
+            }
+            const verb = tokens[n];
+            if (verb && (c10FiniteOnly(verb) || AVOIR_FORMS.has(verb.lower) || ["sont", "seront", "étaient", "était", "sera", "serait", "seraient", "soit", "soient"].includes(verb.lower))) {
+                return true;
+            }
+            if (["un", "très", "trop", "si", "plutôt", "assez", "bien"].includes(t.lower)) {
+                n = t.lower === "un" && c11ppText(tokens, k + 1) === "peu" ? k + 2 : k + 1;
+                return has(tokens[n], /:A/) && !has(tokens[n], C11PP_FINITE);
+            }
+            return isPureAdjective(t) && !has(t, /:N/);
+        }
+
+        // Verbes suivis d'un complément direct puis d'une complétive (« prévenir les enfants que… ») ; et
+        // ceux qui la font suivre d'un complément en « à » (« expliquer à ses collègues que… »).
+        const C11PP_TELL_DIRECT = new Set(["prévenir", "informer", "avertir", "convaincre", "persuader", "assurer", "aviser", "menacer", "rassurer"]);
+        const C11PP_TELL = new Set([...SAY_THINK, ...C11PP_TELL_DIRECT, "rappeler", "répondre", "expliquer", "exposer", "montrer", "prouver", "demander", "confirmer", "signaler", "indiquer", "préciser", "écrire", "dire", "promettre", "jurer", "garantir", "notifier", "apprendre", "enseigner", "répéter", "certifier",
+            "avouer", "confier", "révéler", "raconter", "rapporter", "mentionner", "souligner", "objecter", "répliquer", "rétorquer", "suggérer", "conseiller", "recommander", "reprocher", "ordonner", "téléphoner", "crier", "murmurer", "chuchoter", "souffler", "concéder", "signifier", "communiquer", "démontrer", "affirmer", "déclarer", "annoncer"]);
+        const c11ppTells = (t, set) => !!t && !t.punct && morph(t).some((m) => /:V/.test(m) && set.has(lemmaOf(m)));
+        // « que » complétive après un groupe nominal qui commence en s : « il a prévenu les enfants que »,
+        // « j'ai expliqué à mes collègues que », « il a dit aux élèves que », « expose à ces femmes que ».
+        // Un autre verbe suivi de « à » n'en introduit pas (« aux blessures qu'il leur a infligées », « à la
+        // nouvelle que je lui ai envoyée » : relatives).
+        const c11ppCompletive = (tokens, s) => c11ppTells(tokens[s - 1], C11PP_TELL_DIRECT)
+            || (["à", "aux", "au"].includes(c11ppText(tokens, s - 1)) && c11ppTells(tokens[s - 2], C11PP_TELL))
+            || (["aux", "au"].includes(c11ppText(tokens, s)) && c11ppTells(tokens[s - 1], C11PP_TELL));
+        // Plus grand groupe nominal qui finit juste avant le relatif placé en q (virgule permise) : { group,
+        // comma, e } ou null, et null aussi pour un groupe coordonné (« le pantalon et la chemise que ») ou
+        // introduit par une préposition composée (« un appartement près de la gare qu'il a rénové » :
+        // l'antécédent est peut-être avant).
+        function c11ppChainBefore(tokens, q) {
+            const comma = c11ppText(tokens, q - 1) === ",";
+            const e = comma ? q - 1 : q;
+            let group = null;
+            for (let s = e - 1; s >= 0 && e - s <= 16; s--) {
+                const t = tokens[s];
+                if ((t.punct && !/^[°/\\]$/.test(t.text)) || c10FiniteOnly(t) || ["que", "qu'", "qui", "et", "ou", "ni"].includes(t.lower)) {
+                    break;
+                }
+                if (C11PP_DETS[t.lower] || C10_NUMERAL.test(t.lower)) {
+                    const g = c11ppGroup(tokens, s, e);
+                    if (g && g.end === e && g.head >= 0) {
+                        group = g;
+                    }
+                }
+            }
+            const before = group ? tokens[group.s - 1] : null;
+            if (!group || (before && (["et", "ou", "ni", ","].includes(before.lower) && !comma ? true : ["et", "ou", "ni"].includes(before.lower)))) {
+                return null;
+            }
+            // Groupe en apposition à un autre groupe nominal (« le corps de la demoiselle, la tête en bas, qui
+            // avait été introduit ») : l'antécédent est peut-être le premier. Une incise adverbiale (« En effet,
+            // les frais de garde, que… ») n'en est pas une.
+            if (comma && before?.text === ",") {
+                for (let k = group.s - 2; k >= 0 && group.s - k <= 14 && !(tokens[k].punct && !/^[°/\\]$/.test(tokens[k].text)); k--) {
+                    const g = C11PP_DETS[tokens[k].lower] ? c11ppGroup(tokens, k, group.s - 1) : null;
+                    if (g && g.end === group.s - 1) {
+                        return null;
+                    }
+                }
+            }
+            // « près de », « loin des », « à côté de », « en face du » : « de » ne se rattache ni à un verbe ni à
+            // un groupe nominal.
+            const de = ["de", "d'"].includes(before?.lower) ? group.s - 1 : ["du", "des", "au", "aux"].includes(c11ppText(tokens, group.s)) ? group.s : -1;
+            const link = de >= 0 ? tokens[de - 1] : null;
+            if (link && !link.punct && ((has(link, /:[WR]/) && !has(link, /:[VN]/)) || (has(link, /:N/) && !has(link, /:V/) && !C11PP_DETS[c11ppText(tokens, de - 2)] && !C10_PRE_ADJECTIVES.test(c11ppText(tokens, de - 2))))) {
+                return null;
+            }
+            return { group, comma, e };
+        }
+
+        // Participe d'une relative « que » + avoir placée en q : sujet pronom (« que vous m'avez »), « l'on »,
+        // prénom (« que Marie a lus »), groupe nominal (« que la trésorière avait »), ou sujet inversé (« qu'a
+        // versé la commune ») ; pronoms compléments et adverbes sautés. Renvoie { aux, p, inverted } ou null.
+        function c11ppRelativeParticiple(tokens, q) {
+            let j = q + 1;
+            let inverted = false;
+            const t = tokens[j];
+            if (!t) {
+                return null;
+            }
+            if (SUBJECTS.has(t.lower)) {
+                j++;
+            } else if (t.lower === "l'" && c11ppText(tokens, j + 1) === "on") {
+                j += 2;
+            } else if (/^\p{Lu}\p{Ll}/u.test(t.text) && !C11PP_DETS[t.lower] && (morph(t).length === 0 || has(t, /:M/)) && !has(t, /:[GV]/)) {
+                j++;
+            } else if (AVOIR_FORMS.has(t.lower)) {
+                inverted = true;
+            } else {
+                const g = c11ppGroup(tokens, j, tokens.length);
+                j = g ? g.end : -1;
+            }
+            while (j > 0 && !inverted && ["ne", "n'", "me", "m'", "te", "t'", "nous", "vous", "lui", "leur", "y"].includes(c11ppText(tokens, j))) {
+                j++;
+            }
+            if (j < 0 || !AVOIR_FORMS.has(c11ppText(tokens, j))) {
+                return null;
+            }
+            let p = j + 1;
+            while (tokens[p] && c11ppAdverb(tokens[p]) && p - j <= 3) {
+                p++;
+            }
+            return isParticiple(tokens[p]) && /^\p{Ll}/u.test(tokens[p].text) ? { aux: j, p, inverted } : null;
+        }
+
+        // Antécédent de « que » placé en q : le plus grand groupe nominal qui finit juste avant (virgule
+        // permise), et ses noms candidats (noyau et compléments introduits par un déterminant ; « mots de
+        // passe » n'en a qu'un ; un collectif n'est pas proposé, mais le participe peut s'accorder avec lui :
+        // « le nombre d'étoiles qu'ils ont éteint »). Renvoie { group, candidates, all, comma } ou null si
+        // « que » n'est sans doute pas un relatif complément : nom de temps ou de mesure (« les heures que
+        // j'ai dormi »), nom suivi d'une complétive (« l'idée que »), comparaison (« plus de livres que »,
+        // « d'autres soucis que »), complétive d'un verbe de parole (« il a prévenu les enfants que », « il a
+        // dit à sa mère que »).
+        const C11PP_MEASURE = /^(?:fois|temps|ans?|années?|heures?|minutes?|secondes?|jours?|semaines?|mois|kilos?|kilomètres?|mètres?|euros?|centimes?|dollars?|francs?|grammes?|litres?|moments?|instants?)$/;
+        const c11ppTimeLike = (t) => !!t && (TIME_NOUNS.has(t.lower) || TIME_NOUNS.has(t.lower.replace(/s$/, "")) || C11PP_MEASURE.test(t.lower));
+        function c11ppAntecedent(tokens, q, line) {
+            const chain = c11ppChainBefore(tokens, q);
+            if (!chain) {
+                return null;
+            }
+            const { group, comma, e } = chain;
+            const before = tokens[group.s - 1];
+            const before2 = tokens[group.s - 2];
+            if (before && ["de", "d'"].includes(before.lower) && before2 && ["plus", "moins", "autant", "davantage", "tant", "trop", "aussi"].includes(before2.lower)) {
+                return null;
+            }
+            if (tokens.slice(group.s, e).some((t) => /^(?:autres?|mêmes?|tels?|telles?|plus|moins|aussi|si|tant|pareils?|pareilles?)$/.test(t.lower))) {
+                return null;
+            }
+            if (c11ppCompletive(tokens, group.s)) {
+                return null;
+            }
+            if (/\b(?:c['’]est|c['’]était|ce\s+sont|ce\s+fut)\b/i.test(line.slice(0, tokens[q].start))) {
+                return null;
+            }
+            const last = tokens[e - 1];
+            if (!comma && (COMPLETIVE_NOUNS.has(last.lower) || COMPLETIVE_NOUNS.has(last.lower.replace(/s$/, "")))) {
+                return null;
+            }
+            // Un nom sans déterminant forme un nom composé avec le précédent (« mots de passe », « boîte à
+            // musique ») ; au pluriel, c'est un indéfini (« une boîte de chocolats ») qui peut être l'antécédent.
+            const all = group.nouns.filter((n) => (!n.bare || n.number === "p") && n.number && !c11ppLocution(tokens, n));
+            if (all.some((n) => c11ppTimeLike(tokens[n.k]))) {
+                return null;
+            }
+            const candidates = all.filter((n) => !C11PP_COLLECTIVE.has(tokens[n.k].lower) && !C11PP_COLLECTIVE.has(tokens[n.k].lower.replace(/s$/, "")) && !isAcronym(tokens[n.k]));
+            return candidates.length ? { group, candidates, all, comma } : null;
+        }
+
+        // Ce que Grammalecte et le tour 1 laissent passer sur les participes passés (série de travail 11).
+        // Chaque règle ne parle que là où aucune autre règle d'Aria n'a parlé ; les vetos retirent des
+        // fausses alertes de Grammalecte.
+        function campagne11Participes(tokens, push, line) {
+            if (!hasConj) {
+                return;
+            }
+            const add = (token, end, fix, message, rule, detail = "accord") => {
+                if (!currentResults.some((r) => r.start < end && token.start < r.end)) {
+                    push(token, end, fix, message, rule, detail);
+                }
+            };
+            const vetoes = currentResults.vetoes ?? [];
+            const text = (k) => tokens[k]?.lower ?? "";
+            const span = (from, to) => tokens.slice(from, to).map((t) => t.text).join(" ").replace(/' /g, "'").replace(/n ° /g, "n° ");
+            const sentenceStart = (k) => {
+                let s = k;
+                while (s > 0 && !/^[.!?;:]$/.test(tokens[s - 1].text)) {
+                    s--;
+                }
+                return s;
+            };
+            const lemmaOfToken = (t) => {
+                const entry = t ? participleEntry(t) : null;
+                return entry ? lemmaOf(entry) : "";
+            };
+            // Formes accordées avec une liste de noms candidats, dans l'ordre donné, sans doublon.
+            const formsFor = (pp, list) => {
+                const out = [];
+                for (const n of list) {
+                    for (const f of c10Forms(pp, n.gender, n.number)) {
+                        if (!out.includes(f)) {
+                            out.push(f);
+                        }
+                    }
+                }
+                return out;
+            };
+            tokens.forEach((token, i) => {
+                if (token.punct) {
+                    return;
+                }
+                const lower = token.lower;
+                const next = tokens[i + 1];
+                const participle = isParticiple(token) && /^\p{Ll}/u.test(token.text) && !has(token, /:[WD]/) && line[token.end] !== "-";
+
+                // R1. Participe après « être », sujet nominal que le tour 1 ne trouvait pas : déterminant
+                //     « aucune », « nul » (« Aucune donnée n'a été perdu » → perdue), adjectif avant le nom
+                //     (« La double authentification sera activé » → activée), numéro et incise (« La facture
+                //     n° 2026-118 du 15 octobre, d'un montant de 300 euros, n'a pas été réglé » → réglée),
+                //     pronom complément (« Les clés vous ont pourtant été rendu » → rendues : « vous » n'est
+                //     pas réfléchi devant un verbe à la 3e personne), adverbe (« pourtant », « cependant »).
+                //     Aussi après un verbe attributif (« Les portes de l'immeuble sont restées ouvert » →
+                //     ouvertes, « Le magasin du coin reste fermée » → fermé) : Grammalecte y met le masculin.
+                //     Épargne : sujet coordonné ou collectif (« une partie des élèves sont partis »), verbe
+                //     pronominal (« elle s'est vu refuser »), nombre du sujet différent de celui du verbe.
+                const locution = ((NEGATIONS.has(lower) || ["point", "entendu", "sûr"].includes(lower)) && (NEGATIONS.has(lower) || lower === "point" || text(i - 1) === "bien"))
+                    || (has(token, /:N/) && has(next, /:A/) && !has(next, /:[QWR]/) && !c10Adverb(next));
+                if (participle && !locution) {
+                    const group = c11ppEtreGroup(tokens, i) ?? c11ppCopulaGroup(tokens, i);
+                    if (group && group.number && !c11ppReflexive(tokens, group.v)) {
+                        // Sujet coordonné : pluriel, masculin dès qu'un membre l'est (« Ma fille et son amie sont
+                        // arrivé » → arrivées ; « Paul et Marie sont venu » → venus). Seulement un participe resté
+                        // au singulier : au pluriel, le masculin d'ensemble se lit encore (« Les boissons et la
+                        // nourriture étaient servis », corpus de Grammalecte).
+                        const singular = !c10Agrees(token, null, "p");
+                        const subject = c11ppSubject(tokens, group.v) ?? (group.number === "p" && singular ? c11ppCoordinated(tokens, c11ppSubjectEnd(tokens, group.v)) : null);
+                        if (subject && subject.number === group.number && !c10Agrees(token, subject.gender, subject.number)) {
+                            const forms = c10Forms(token, subject.gender, subject.number);
+                            if (forms.length) {
+                                add(token, token.end, forms, subject.head === undefined ? `${MESSAGES.attribut} coordonné : « ${forms[0]} ».` : `${MESSAGES.attribut} « ${span(subject.s, subject.head + 1)} » : « ${forms[0]} ».`, "accord_attribut");
+                            }
+                        }
+                    }
+                }
+
+                // R2. Relative « que » + avoir : le participe s'accorde avec l'antécédent, trouvé par la structure
+                //     du groupe nominal avant « que », virgule permise : « Cette haie, que mon voisin n'a pas
+                //     taillé » → taillée ; « Les comptes de la coopérative scolaire, que la trésorière avait
+                //     présenté » → présentés ; « une boîte à musique qu'il avait fabriqué » → fabriquée ; sujet
+                //     inversé (« Les subventions qu'a versé la commune » → versées) ; pronoms (« que vous m'avez
+                //     accordé », « que j'y ai développé ») ; suite libre après le participe (« à partir des
+                //     sauvegardes », « durant ces années », « jusqu'ici », « n'ont jamais », « te doivent »,
+                //     attribut « un peu rapide »). L'alerte ne vient que si le participe ne s'accorde avec aucun
+                //     nom candidat (noyau et compléments) ; la correction suit le noyau après une virgule, le nom
+                //     le plus proche sinon (« la liste des tâches que j'ai réalisé » → réalisées).
+                //     Épargne : verbes sans complément direct ou à infinitif sous-entendu (« les heures qu'il a
+                //     fallu », « les euros que ça m'a coûté », « qu'il a dû faire »), infinitif après (« que j'ai
+                //     vu abattre », « que j'ai oublié de poster », « que j'ai eu à traiter »), complément direct
+                //     après, « en » (« plus de livres que je n'en ai lu »), et ce que c11ppAntecedent écarte.
+                if (["que", "qu'"].includes(lower) && i >= 2) {
+                    const ante = c11ppAntecedent(tokens, i, line);
+                    const rel = ante ? c11ppRelativeParticiple(tokens, i) : null;
+                    if (rel) {
+                        const { p, inverted } = rel;
+                        const aux = tokens[rel.aux];
+                        const pp = tokens[p];
+                        const lemma = line[pp.end] !== "-" ? lemmaOfToken(pp) : "";
+                        let ok = !!lemma && (conj.getVtyp(lemma) || "")[3] === "t" && !NO_QUE_AGREEMENT.has(lemma) && !C10_NO_QUE.has(lemma);
+                        if (ok && inverted) {
+                            // Sujet inversé : groupe nominal après le participe, au nombre de l'auxiliaire.
+                            const g = c11ppGroup(tokens, p + 1, tokens.length);
+                            ok = !!g && g.number === C10_AVOIR[aux.lower];
+                        } else if (ok) {
+                            ok = c11ppFreeAfter(tokens, p + 1);
+                        }
+                        if (ok && !ante.all.some((n) => c10Agrees(pp, n.gender, n.number))) {
+                            const forms = formsFor(pp, ante.comma ? ante.candidates : [...ante.candidates].reverse());
+                            if (forms.length) {
+                                add(pp, pp.end, forms, `${MESSAGES.relative} « ${span(ante.group.s, ante.group.end)} »).`, "ppas_relative");
+                            }
+                        }
+                    }
+                }
+
+                // R2 bis. Relative « qui » + être : le participe s'accorde avec l'antécédent, cherché dans toute la
+                //     chaîne de compléments avant « qui » (P9 du tour 1 ne gardait qu'un nom possible) : « la
+                //     directrice de l'école qui est arrivé hier » → arrivée (les deux noms sont féminins
+                //     singuliers) ; « les dossiers de candidature des étudiants, qui ont été envoyé » → envoyés.
+                //     Antécédents : les noms de la chaîne dont le nombre va avec le verbe ; l'alerte ne vient que
+                //     s'ils ont tous le même genre et que le participe ne s'accorde avec aucun nom de la chaîne.
+                if (participle && !locution) {
+                    const group = c11ppEtreGroup(tokens, i) ?? c11ppCopulaGroup(tokens, i);
+                    let q = group ? group.v - 1 : -1;
+                    while (q > 0 && ["ne", "n'", "y", "en", "lui", "leur", "me", "m'", "te", "t'"].includes(text(q))) {
+                        q--;
+                    }
+                    const chain = group && group.number && text(q) === "qui" && q >= 2 && !c11ppReflexive(tokens, group.v) ? c11ppChainBefore(tokens, q) : null;
+                    const nouns = chain ? chain.group.nouns.filter((n) => n.number && (!n.bare || n.number === "p") && !c11ppLocution(tokens, n)) : [];
+                    const matching = nouns.filter((n) => n.number === group?.number && !C11PP_COLLECTIVE.has(tokens[n.k].lower) && !C11PP_COLLECTIVE.has(tokens[n.k].lower.replace(/s$/, "")) && !isAcronym(tokens[n.k]));
+                    const genders = new Set(matching.map((n) => n.gender));
+                    if (matching.length && genders.size === 1 && !nouns.some((n) => c10Agrees(token, n.gender, n.number))
+                        && !(chain.group.s > 0 && ["de", "d'"].includes(text(chain.group.s - 1)))) {
+                        const forms = c10Forms(token, matching[0].gender, group.number);
+                        if (forms.length) {
+                            add(token, token.end, forms, `Le participe s'accorde avec l'antécédent de « qui », « ${tokens[matching.at(-1).k].text} » : « ${forms[0]} ».`, "accord_attribut");
+                        }
+                    }
+                }
+
+                // R3. Avoir + participe accordé alors que rien ne peut être un complément direct placé avant
+                //     (le tour 1 couvrait le cas simple) : incise entre l'auxiliaire et le participe (« Notre
+                //     école a, elle aussi, connue une belle saison » → connu), « tout » ou « rien » complément
+                //     (« ils ont tout changés » → changé), participe qui est aussi un nom (« L'élue a assurée
+                //     que » → assuré), pronom complément indirect : « lui », « leur », ou « me », « te », « nous »,
+                //     « vous » quand le complément direct suit (« la mairie nous a concédée ce terrain » →
+                //     concédé). Épargne : « le », « la », « les », « en », « que » avant (« je les ai vues »,
+                //     « les lettres qu'il a écrites la semaine dernière »), complément de temps ou attribut après
+                //     (« il nous a nommés responsables », « il nous a prévenus la veille »), « a vue sur », « a
+                //     prise sur », question (« quelle chance nous avons eue »).
+                if (participle && !has(token, /:[GRD]/) && !C11PP_AVOIR_NOUNS.has(lower)) {
+                    const qEntries = morph(token).filter((m) => /:Q/.test(m));
+                    const agreed = qEntries.length > 0 && qEntries.every((m) => /:f|:[mfe]:p/.test(m)) && !qEntries.some((m) => /:m:[si]/.test(m));
+                    const lemma = agreed ? lemmaOf(qEntries[0]) : "";
+                    const base = lemma ? conj.getConj(lemma, ":Q", ":m:s") : null;
+                    let k = i - 1;
+                    for (let guard = 0; base && k >= 0 && guard < 5; guard++) {
+                        if (c11ppAdverb(tokens[k]) || ["tout", "rien", "tous", "toutes"].includes(text(k))) {
+                            k--;
+                        } else if (text(k) === "," && c11ppInciseStart(tokens, k + 1) > 0) {
+                            k = c11ppInciseStart(tokens, k + 1) - 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    const aux = base && base !== lower ? tokens[k] : null;
+                    if (aux && AVOIR_FORMS.has(aux.lower) && aux.lower !== "eut") {
+                        const PERSON = { je: ":1s", "j'": ":1s", tu: ":2s", il: ":3s", elle: ":3s", on: ":3s", nous: ":1p", vous: ":2p", ils: ":3p", elles: ":3p" };
+                        let c = k - 1;
+                        let ok = true;
+                        let objectClitic = false;
+                        while (c >= 0 && ok) {
+                            const w = text(c);
+                            if (["ne", "n'", "y", "lui", "leur"].includes(w)) {
+                                c--;
+                            } else if (["me", "m'", "te", "t'"].includes(w) || (["nous", "vous"].includes(w) && !has(aux, new RegExp(PERSON[w])))) {
+                                objectClitic = true;
+                                c--;
+                            } else if (["le", "la", "les", "l'", "en", "se", "s'"].includes(w)) {
+                                ok = false;
+                            } else {
+                                break;
+                            }
+                        }
+                        // Un pronom complément qui peut être direct (« elle m'a invitée ») : seulement si le complément
+                        // direct suit, groupe nominal qui n'est ni un complément de temps ni un superlatif.
+                        if (ok && objectClitic) {
+                            const after = tokens[i + 1];
+                            const object = after && C11PP_DETS[after.lower] && !["au", "aux", "du", "des"].includes(after.lower) ? c11ppGroup(tokens, i + 1, tokens.length) : null;
+                            ok = !!object && !isTimeComplement(tokens, i + 1) && !c11ppTimeLike(tokens[object.head])
+                                && !/^(?:plus|moins|mieux|meilleure?s?|premiers?|premières?|derniers?|dernières?|seule?s?|même|mêmes)$/.test(text(i + 2))
+                                && !C11PP_ATTRIBUTIVE.has(lemma);
+                        }
+                        const s0 = sentenceStart(i);
+                        const asked = tokens.slice(s0, k).some((t) => /^(?:quel|quelle|quels|quelles|combien|lequel|laquelle|lesquels|lesquelles)$/.test(t.lower)) || ["que", "qu'"].includes(text(s0));
+                        const relative = tokens.slice(s0, c + 1).some((t, n) => ["que", "qu'"].includes(t.lower) && !c10FiniteOnly(tokens[s0 + n - 1]));
+                        const before = tokens[c];
+                        let subject = false;
+                        if (ok && before && PERSON[before.lower]) {
+                            subject = (c === 0 || tokens[c - 1].punct || C11PP_OPENERS.has(text(c - 1))) && has(aux, new RegExp(PERSON[before.lower]));
+                        } else if (ok && before && before.lower === "qui") {
+                            subject = true;
+                        } else if (ok && before && !before.punct) {
+                            subject = !!c11ppSubject(tokens, k);
+                        }
+                        if (subject && !asked && !relative && !has(tokens[i + 1], /:Y/)) {
+                            add(token, token.end, base, `Avec avoir, sans complément direct placé avant, le participe reste invariable : « ${base} ».`, "ppas_avoir_invariable");
+                        }
+                    }
+                }
+
+                // R4. Pronominal, sujet que le tour 1 ne trouvait pas : sujet coordonné (« ma grand-mère et lui
+                //     s'étaient rencontré » → rencontrés ; « Paul et Marie se sont marié » → mariés, mariées),
+                //     sujet lu par c11ppSubject (incise, collectif seul : « L'équipe s'est réuni » → réunie) ;
+                //     « se rendre » + lieu (« une délégation s'est rendu sur place » → rendue), où « se » est
+                //     direct. Mêmes gardes que le tour 1 : verbes à complément indirect (« se sont parlé »,
+                //     « succédé », « plu »), complément direct ou infinitif après (« se sont rendu compte »,
+                //     « s'est fait couper », « s'est vu offrir »).
+                if (participle) {
+                    let k = i - 1;
+                    while (k >= 0 && (NEGATIONS.has(text(k)) || c11ppAdverb(tokens[k]))) {
+                        k--;
+                    }
+                    const number = C10_ETRE[text(k)];
+                    if (number && ["se", "s'"].includes(text(k - 1))) {
+                        let v = k - 1;
+                        if (["ne", "n'"].includes(text(v - 1))) {
+                            v--;
+                        }
+                        // Sujet coordonné : seulement un participe resté au singulier (voir R1).
+                        const subject = (number === "p" && !c10Agrees(token, null, "p") ? c11ppCoordinated(tokens, v) : null) ?? c11ppSubject(tokens, v);
+                        const lemma = lemmaOfToken(token);
+                        const vtyp = lemma ? conj.getVtyp(lemma) || "" : "";
+                        const quiet = !next || (next.punct && !/[:«"“]/.test(next.text)) || PREPOSITIONS.has(next.lower) || (isAdverb(next) && !has(next, /:[ND]/)) || isTimeComplement(tokens, i + 1);
+                        const place = C11PP_PLACE_REFLEXIVE.has(lemma) && ["à", "au", "aux", "sur", "chez", "en", "dans", "vers", "auprès"].includes(next?.lower) && !has(tokens[i + 2], /:Y/);
+                        const direct = (vtyp[5] === "p" || vtyp[3] === "t") && !INDIRECT_PRONOMINAL.has(lemma) && (!OFTEN_INDIRECT.has(lemma) || place);
+                        if (subject && subject.number === number && lemma && quiet && direct && !c10Agrees(token, subject.gender, number)) {
+                            const forms = c10Forms(token, subject.gender, number);
+                            if (forms.length) {
+                                add(token, token.end, forms, MESSAGES.accord, "ppas_pronominal");
+                            }
+                        }
+                    }
+                }
+
+                // R5. Sujet inversé après « que » + être : « Ils ont demandé que soit réalisé une étude » →
+                //     réalisée ; « Il faut que soient pris en compte les demandes » → prises. Le groupe qui suit
+                //     le participe (après « en compte », « en charge »…) est le sujet, au nombre du verbe.
+                if (["que", "qu'"].includes(lower) && C10_ETRE[text(i + 1)] && isParticiple(tokens[i + 2]) && /^\p{Ll}/u.test(tokens[i + 2].text)) {
+                    const pp = tokens[i + 2];
+                    // Compléments entre le participe et le sujet : « en compte », « au préalable », « dès lundi ».
+                    let s = i + 3;
+                    for (let guard = 0; guard < 3 && tokens[s]; guard++) {
+                        if (c11ppAdverb(tokens[s])) {
+                            s++;
+                        } else if (C10_PREPS.has(text(s)) && !["du", "des"].includes(text(s))) {
+                            const g = ["au", "aux"].includes(text(s)) ? c11ppGroup(tokens, s, tokens.length) : c11ppGroup(tokens, s + 1, tokens.length, true);
+                            if (!g) {
+                                break;
+                            }
+                            s = g.end;
+                        } else {
+                            break;
+                        }
+                    }
+                    const g = c11ppGroup(tokens, s, tokens.length);
+                    const number = C10_ETRE[text(i + 1)];
+                    if (g && g.number === number && !["et", "ou", "ni"].includes(text(g.end)) && !isTimeComplement(tokens, s) && !C11PP_COLLECTIVE.has(tokens[g.head].lower)
+                        && !c10Agrees(pp, g.gender, number)) {
+                        const forms = c10Forms(pp, g.gender, number);
+                        if (forms.length) {
+                            add(pp, pp.end, forms, `${MESSAGES.attribut} placé après lui, « ${span(g.s, g.head + 1)} » : « ${forms[0]} ».`, "accord_attribut");
+                        }
+                    }
+                }
+
+                // R6. Participe en incise ou en tête, qui se rapporte au sujet : « La démonstration de la nouvelle
+                //     application, prévu vendredi, est reportée » → prévue ; « Arrivé en retard, la directrice
+                //     s'est excusée » → arrivée. Le sujet est le groupe (ou le pronom « il », « elle »…) qui va
+                //     jusqu'au verbe conjugué ; l'alerte ne vient que si le participe ne s'accorde avec aucun de
+                //     ses noms. Épargne « vu », « passé », « excepté », « compris », « mis à part » prépositions
+                //     (« Vu la situation, … »), une incise qui contient un verbe conjugué.
+                const leading = i === sentenceStart(i) && isParticiple(token) && /^\p{Lu}\p{Ll}/u.test(token.text) && !has(token, /:[WDG]/);
+                if ((participle || leading) && !C11PP_PREPOSITION_PARTICIPLES.has(lower) && !C11PP_DETS[text(i + 1)] && !(lower === "mis" && text(i + 2) === "part")) {
+                    // En tête, il faut un complément avant la virgule : « Désolé, ils ne viendront pas » est une
+                    // ellipse (je suis désolé), « Arrivé en retard, … » une apposition.
+                    const opening = text(i - 1) === "," ? i - 1 : (leading && text(i + 1) !== "," ? i : -1);
+                    let close = i + 1;
+                    while (opening >= 0 && tokens[close] && close - i < 15 && !tokens[close].punct && !c10FiniteOnly(tokens[close]) && !AVOIR_FORMS.has(text(close)) && !BE_FORMS.has(text(close))) {
+                        close++;
+                    }
+                    if (opening >= 0 && text(close) === ",") {
+                        let subject = null;
+                        let v = -1;
+                        if (opening === i - 1) {
+                            // Incise entre le sujet et son verbe.
+                            v = close + 1;
+                            while (tokens[v] && ["ne", "n'", "y", "en", "me", "m'", "te", "t'", "se", "s'", "lui", "leur", "nous", "vous"].includes(text(v))) {
+                                v++;
+                            }
+                            subject = c11ppFiniteVerb(tokens[v]) ? c11ppSubject(tokens, v) : null;
+                        } else {
+                            // Participe en tête : le sujet suit la virgule.
+                            const pronoun = { il: { gender: "m", number: "s" }, elle: { gender: "f", number: "s" }, ils: { gender: "m", number: "p" }, elles: { gender: "f", number: "p" } }[text(close + 1)];
+                            const g = pronoun ? null : c11ppGroup(tokens, close + 1, tokens.length);
+                            v = pronoun ? close + 2 : g ? g.end : -1;
+                            while (v > 0 && tokens[v] && ["ne", "n'", "y", "en", "me", "m'", "te", "t'", "se", "s'", "lui", "leur", "nous", "vous"].includes(text(v))) {
+                                v++;
+                            }
+                            subject = v > 0 && c11ppFiniteVerb(tokens[v]) ? (pronoun ? { ...pronoun, nouns: [pronoun], s: close + 1, head: close + 1 } : g) : null;
+                        }
+                        const verbNumber = subject && v > 0 ? (has(tokens[v], /:V[^/]*:3p/) ? "p" : has(tokens[v], /:V[^/]*:3s/) ? "s" : null) : null;
+                        const candidates = subject ? subject.nouns.filter((n) => n.number && (!n.bare || n.number === "p") && !c11ppLocution(tokens, n)) : [];
+                        if (subject && subject.number === verbNumber && candidates.length && !candidates.some((n) => c10Agrees(token, n.gender, n.number))) {
+                            const forms = formsFor(token, candidates);
+                            if (forms.length) {
+                                add(token, token.end, forms, `Le participe se rapporte au sujet « ${span(subject.s, subject.head + 1)} » : « ${forms[0]} ».`, "accord_attribut");
+                            }
+                        }
+                    }
+                }
+
+                // R7. « ci-joint », « ci-inclus », « ci-annexé » placés après le nom s'accordent avec lui : « Vous
+                //     trouverez la copie de ma carte ci-joint » → ci-jointe. Devant le nom ou en tête (« Veuillez
+                //     trouver ci-joint la facture », « Ci-joint les documents »), ils restent invariables.
+                const ci = /^ci-(joint|inclus|annexé)(e?s?)$/.exec(lower.replace(/inclu(se?s?)$/, "inclus$1").replace(/^ci-incluss?$/, "ci-inclus"));
+                if (ci && i >= 2 && !tokens[i - 1].punct && (!next || next.punct)) {
+                    let group = null;
+                    for (let s = i - 1; s >= 0 && i - s <= 12 && !(tokens[s].punct && !/^[°/\\]$/.test(tokens[s].text)); s--) {
+                        if (C11PP_DETS[tokens[s].lower]) {
+                            const g = c11ppGroup(tokens, s, i);
+                            if (g && g.end === i && g.head >= 0) {
+                                group = g;
+                            }
+                        }
+                    }
+                    const candidates = group ? group.nouns.filter((n) => n.number && (!n.bare || n.number === "p") && !c11ppLocution(tokens, n)) : [];
+                    const stem = ci[1];
+                    const formOf = (g, n) => (stem === "inclus" ? { "m:s": "ci-inclus", "m:p": "ci-inclus", "f:s": "ci-incluse", "f:p": "ci-incluses" } : { "m:s": `ci-${stem}`, "f:s": `ci-${stem}e`, "m:p": `ci-${stem}s`, "f:p": `ci-${stem}es` })[`${g}:${n}`];
+                    const fits = (n) => (n.gender ? [n.gender] : ["m", "f"]).some((g) => formOf(g, n.number) === lower);
+                    if (candidates.length && !candidates.some(fits)) {
+                        const forms = [...new Set(candidates.flatMap((n) => (n.gender ? [n.gender] : ["m", "f"]).map((g) => formOf(g, n.number))))].filter((f) => f !== lower);
+                        if (forms.length) {
+                            add(token, token.end, forms, `Placé après le nom, « ci-joint » s'accorde avec lui : « ${forms[0]} ».`, "accord_attribut");
+                        }
+                    }
+                }
+
+                // R8. Participe épithète séparé de son nom par un nom propre, un sigle ou un numéro : « mes
+                //     fichiers Excel partagé » → partagés ; « Les serveurs Linux installé hier » → installés.
+                //     Grammalecte ne relie plus le participe au nom. Seulement un groupe simple (déterminant, nom,
+                //     nom propre), le participe suivi de la fin, d'une préposition, d'un adverbe ou d'un temps.
+                const after = tokens[i + 1];
+                if (participle && i >= 3 && /^(?:\p{Lu}|\d)/u.test(tokens[i - 1].text) && !tokens[i - 1].punct && !has(tokens[i - 1], /:[VG]/) && !C11PP_DETS[text(i - 1)]
+                    && (!after || after.punct || (PREPOSITIONS.has(after.lower) && !["de", "d'"].includes(after.lower)) || c11ppAdverb(after) || isTimeComplement(tokens, i + 1))) {
+                    for (let s = i - 2; s >= 0 && i - s <= 4; s--) {
+                        if (!C11PP_DETS[text(s)] || ["au", "aux", "du"].includes(text(s))) {
+                            continue;
+                        }
+                        const g = c11ppGroup(tokens, s, i);
+                        if (g && g.end === i && g.nouns.length === 1 && g.head === i - 2 && g.number && !c10Agrees(token, g.gender, g.number) && !(s > 0 && ["de", "d'"].includes(text(s - 1)))) {
+                            const forms = c10Forms(token, g.gender, g.number);
+                            if (forms.length) {
+                                add(token, token.end, forms, `Le participe se rapporte à « ${tokens[g.head].text} » : « ${forms[0]} ».`, "ppas_pluriel");
+                            }
+                        }
+                        break;
+                    }
+                }
+
+                // Vetos sur Grammalecte.
+                // V1. Participe après une chaîne de compléments, accordé avec un nom d'avant : « les frais de remise
+                //     en état évoqués » (frais), « la sortie de l'école en car prévue » (sortie). Grammalecte
+                //     l'accordait avec le dernier nom. Pas quand le dernier nom suit « de » (« un kilo de pommes
+                //     pourries ») : V3 du tour 1, étendu à toute la chaîne.
+                if (participle && i >= 3 && has(tokens[i - 1], /:N/) && !tokens[i - 1].punct) {
+                    let group = null;
+                    for (let s = i - 2; s >= 0 && i - s <= 14 && !(tokens[s].punct && !/^[°/\\]$/.test(tokens[s].text)); s--) {
+                        if (C11PP_DETS[tokens[s].lower]) {
+                            const g = c11ppGroup(tokens, s, i);
+                            if (g && g.end === i && g.nouns.length >= 2) {
+                                group = g;
+                            }
+                        }
+                    }
+                    const lastNoun = group ? group.nouns.at(-1) : null;
+                    if (lastNoun && lastNoun.k === i - 1 && !["de", "d'", "du", "des"].includes(lastNoun.link) && !c10Agrees(token, lastNoun.gender, lastNoun.number)
+                        && group.nouns.slice(0, -1).some((n) => !n.bare && n.number && c10Agrees(token, n.gender, n.number))) {
+                        vetoes.push({ start: tokens[i - 1].start, end: token.end, rule: /gn_/, inside: true });
+                    }
+                }
+                // V2. Attribut pluriel d'un sujet pluriel (coordonné, ou séparé du verbe par une incise : « Les
+                //     combats, eux, devienne vite répétitifs », « la rigueur et l'écoute des usagers était
+                //     indissociables ») : c'est le verbe qui est faux, pas l'attribut (V5 du tour 1, étendu).
+                if (C10_ETRE[lower] === "s" || (has(token, /:V[^/]*:3s/) && morph(token).some((m) => /:V/.test(m) && ["devenir", "rester", "sembler", "paraître", "demeurer"].includes(lemmaOf(m))))) {
+                    const e = c11ppSubjectEnd(tokens, i);
+                    const subject = c11ppCoordinated(tokens, e) ?? c11ppSubject(tokens, i);
+                    let a = i + 1;
+                    while (tokens[a] && c11ppAdverb(tokens[a])) {
+                        a++;
+                    }
+                    if (subject && subject.number === "p" && tokens[a] && has(tokens[a], /:[AQ]/) && c10Agrees(tokens[a], subject.gender, "p")) {
+                        vetoes.push({ start: tokens[a].start, end: tokens[a].end, rule: /ppas_être_accord_sing|gn_/ });
+                    }
+                }
+                // V3. « que » complétive (« Il a prévenu les enfants que nous avions gagné », « J'ai expliqué à mes
+                //     collègues que j'avais terminé »), mise en relief d'un complément prépositionnel (« C'est à ses
+                //     cousins qu'il a écrit »), ou participe suivi de « à », « de » + infinitif (« les dossiers que
+                //     j'ai eu à traiter ») : « que » n'est pas le complément direct du participe, invariable.
+                const rel = ["que", "qu'"].includes(lower) && i >= 2 ? c11ppRelativeParticiple(tokens, i) : null;
+                if (rel && !rel.inverted) {
+                    const p = rel.p;
+                    const pp = tokens[p];
+                    // Les règles d'accord des relatives d'Aria (R12, P8) ne connaissent pas ces cas (« Il a dit à sa
+                    // mère qu'il avait réussi » → réussie) : leur alerte est retirée avec celle de Grammalecte.
+                    const drop = () => {
+                        vetoes.push({ start: pp.start, end: pp.end, rule: /ppas/ });
+                        for (let n = currentResults.length - 1; n >= 0; n--) {
+                            if (currentResults[n].start === pp.start && /_ppas_relative$/.test(currentResults[n].rule)) {
+                                currentResults.splice(n, 1);
+                            }
+                        }
+                    };
+                    let d = i - 1;
+                    while (d > 0 && i - d <= 6 && !tokens[d].punct && !C11PP_DETS[text(d)]) {
+                        d--;
+                    }
+                    if (morph(pp).every((m) => !/:Q/.test(m) || /:Q[^/]*:m:[si]/.test(m))) {
+                        const completive = C11PP_DETS[text(d)] && c11ppCompletive(tokens, d);
+                        const infinitive = ["à", "de", "d'"].includes(text(p + 1)) && has(tokens[p + 2], /:Y/) && !(text(p + 2) === "partir" && ["de", "d'", "du", "des"].includes(text(p + 3)));
+                        // Mise en relief d'un complément prépositionnel : « C'est à ses cousins qu'il a écrit ».
+                        const prepositional = (PREPOSITIONS.has(text(d - 1)) ? d - 1 : ["au", "aux", "du", "des"].includes(text(d)) ? d : -1);
+                        const cleft = prepositional > 1 && BE_FORMS.has(text(prepositional - 1)) && ["c'", "ce"].includes(text(prepositional - 2));
+                        if (completive || infinitive || cleft) {
+                            drop();
+                        }
+                    }
+                    // V5. Après une préposition composée (« un appartement près de la gare qu'il a rénové », « un
+                    //     restaurant près des quais que mon frère a découvert »), l'antécédent peut être le nom
+                    //     d'avant : si le participe s'accorde avec lui et pas avec le plus proche, les alertes sont
+                    //     retirées.
+                    const de = ["de", "d'"].includes(text(d - 1)) ? d - 1 : ["du", "des"].includes(text(d)) ? d : -1;
+                    const link = de > 0 ? tokens[de - 1] : null;
+                    const compound = !!link && !link.punct && ((has(link, /:[WR]/) && !has(link, /:[VN]/)) || (has(link, /:N/) && !has(link, /:V/) && ["à", "en"].includes(text(de - 2))));
+                    const before = compound ? de - 1 - (["à", "en"].includes(text(de - 2)) && has(link, /:N/) ? 1 : 0) : -1;
+                    let earlier = null;
+                    for (let k = before - 1; before > 0 && k >= 0 && before - k <= 8 && !tokens[k].punct; k--) {
+                        const g = C11PP_DETS[text(k)] ? c11ppGroup(tokens, k, before) : null;
+                        if (g && g.end === before) {
+                            earlier = g;
+                            break;
+                        }
+                    }
+                    const near = C11PP_DETS[text(d)] ? c11ppGroup(tokens, d, text(i - 1) === "," ? i - 1 : i) : null;
+                    if (earlier && c10Agrees(pp, earlier.gender, earlier.number) && !(near && c10Agrees(pp, near.gender, near.number))) {
+                        drop();
+                    }
+                }
+                // V4. « avoir vue sur », « avoir prise sur » : noms, pas participes (« La maison a vue sur la mer »).
+                if (["vue", "prise"].includes(lower) && AVOIR_FORMS.has(text(i - 1)) && text(i + 1) === "sur") {
+                    vetoes.push({ start: token.start, end: token.end, rule: /ppas/ });
+                }
+            });
+        }
+
         function find(line, options = {}) {
             const tokens = tokenize(line);
             currentResults = null;
@@ -9759,6 +10752,7 @@ const Homophones = (() => {
             campagne11Accords(tokens, push, line);
             campagne11Conjugaison(tokens, push, line);
             campagne11Homophones(tokens, push, line);
+            campagne11Participes(tokens, push, line);
             if (options.formal) {
                 registerRules(tokens, push, (kind) => {
                     results.at(-1).kind = kind;
