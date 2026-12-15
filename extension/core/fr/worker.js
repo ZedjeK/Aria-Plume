@@ -570,7 +570,10 @@ const COMMON_MISSPELLINGS = { connection: "connexion", connections: "connexions"
     exemples: null, example: "exemple", examples: "exemples", independant: "indépendant", responsable: null, comfortable: "confortable",
     traffic: "trafic", litterature: "littérature", mariage: null, professionel: "professionnel", professionelle: "professionnelle",
     personnel: null, rationel: "rationnel", traditionel: "traditionnel", fonctionel: "fonctionnel", optionel: "optionnel",
-    adresser: null, hazard: "hasard", rythme: null, rhytme: "rythme", ryhtme: "rythme" };
+    adresser: null, hazard: "hasard", rythme: null, rhytme: "rythme", ryhtme: "rythme",
+    // « aujourd'hui » écrit de mémoire, sans l'apostrophe ni le h (campagne 11) : sans cette entrée, la
+    // suggestion la plus proche était « Haubourdin », et le mot passait pour un nom propre devant une virgule.
+    aujourdui: "aujourd'hui", aujourd: "aujourd'hui", ajourdhui: "aujourd'hui", aujourdhuit: "aujourd'hui", aujourdhuis: "aujourd'hui" };
 
 // Même faute d'usage pour toute une famille de mots : « rénumération », « rénumérer », « rénuméré »
 // → rémunération, rémunérer, rémunéré (« énumération » est à une lettre, mais ce n'est pas le sens).
