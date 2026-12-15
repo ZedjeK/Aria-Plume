@@ -1833,8 +1833,10 @@ const WISH_VERBS = new Set(["vouloir", "aimer", "souhaiter", "préférer", "dés
 const tensesOf = (morphs) => new Set(morphs.filter((m) => /:V/.test(m)).map((m) => /:(Ip|Iq|Is|If|K|Sp|Sq)(?=[:/]|$)/.exec(m)?.[1]).filter(Boolean));
 // Règles d'Aria qui choisissent elles-mêmes le temps (campagne 10 : « quel jour vous conviendrait ? »,
 // « je vous ferai parvenir dès réception ») : ni ce classement ni celui du futur et du conditionnel
-// ne changent leur ordre.
-const ARIA_TENSE_CHOSEN = /_(personne_complement|futur_repere)$/;
+// ne changent leur ordre. Campagne 11 : de même pour l'accord du verbe avec un sujet éloigné, qui ne
+// change que la personne et garde le temps écrit (« Les badges d'accès devrait arriver la semaine
+// prochaine » → devraient, pas « devront »).
+const ARIA_TENSE_CHOSEN = /_(personne_complement|futur_repere|accord_sujet_loin|accord_sujet_verbe)$/;
 function orderConjugation(line, grammar) {
     return grammar.map((match) => {
         const original = line.slice(match.start, match.end);
