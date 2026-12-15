@@ -880,7 +880,10 @@ const Homophones = (() => {
             if (!entries.length || all.some((m) => (!/:V/.test(m) && !/:N/.test(m)) || /:(Q|Y|P)(?=[:/]|$)/.test(m))) {
                 return null;
             }
-            return entries.sort((a, b) => TENSE_ORDER.indexOf(/:(Ip|Iq|Is|If|K|Sp)/.exec(a)[1]) - TENSE_ORDER.indexOf(/:(Ip|Iq|Is|If|K|Sp)/.exec(b)[1]))[0];
+            // Campagne 12 (accords) : d'abord le verbe dont c'est la forme régulière (« étaient » : être, pas la
+            // variante d'« étayer », qui faisait proposer « Le concert étaye »).
+            const irregular = (m) => (hasConj && conj.getConj(lemmaOf(m), `:${/:(Ip|Iq|Is|If|K|Sp)/.exec(m)[1]}`, `:${/:([123][sp])/.exec(m)?.[1] ?? "3s"}`) !== token.lower ? 1 : 0);
+            return entries.sort((a, b) => irregular(a) - irregular(b) || TENSE_ORDER.indexOf(/:(Ip|Iq|Is|If|K|Sp)/.exec(a)[1]) - TENSE_ORDER.indexOf(/:(Ip|Iq|Is|If|K|Sp)/.exec(b)[1]))[0];
         }
 
         function ruleSubjectVerb(tokens, i, push) {
