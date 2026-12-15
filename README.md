@@ -169,7 +169,13 @@ node tests/bench/run.mjs      # banc de mesure : corpus FR et EN, textes avec fa
 node tests/node/chemins.mjs   # le moteur dans un dossier « Héléna Bérani » (accents, espaces) ; moteur de traduction cassé puis réparé
 node tests/bench/robustesse.mjs   # cas limites : vide, énorme, emojis, code, URL, chemins, accents décomposés…
 node tests/bench/endurance.mjs --minutes 60   # phrases générées à la volée pendant une heure
+node tests/bench/serie.mjs tests/bench/textes-11a-fr.mjs -v   # une série de textes balisés, hors du banc
+node tests/bench/tatoeba.mjs fra_sentences.tsv 10 avant.jsonl  # fausses alertes sur un dixième de Tatoeba
+node tests/bench/tatoeba-diff.mjs avant.jsonl apres.jsonl     # alertes nouvelles et disparues entre deux passages
+node tests/bench/lenteur.mjs --div 10   # temps du correcteur sur des textes piégés
 ```
+
+`fra_sentences.tsv` vient de l'export de [Tatoeba](https://tatoeba.org/fr/downloads) (phrases en français, licence CC BY 2.0 FR) et n'est pas dans le dépôt.
 
 Node 22 ou plus récent. Aucune dépendance npm.
 
