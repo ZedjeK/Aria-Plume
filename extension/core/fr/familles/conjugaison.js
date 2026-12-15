@@ -1652,7 +1652,8 @@ Homophones.famille("conjugaison", (outils) => {
         const personsIn = (entry) => [...entry.matchAll(/:([123][sp])/g)].map((m) => m[1]);
         const tenseIn = (entry) => /:(Ip|Iq|Is|If|K|Sp)(?=[:/]|$)/.exec(entry)?.[1] ?? null;
         const finiteReadings = (t) => (t && !t.punct ? morph(t).filter((m) => /:V[^/]*:(Ip|Iq|Is|If|K|Sp)(?=[:/]|$)/.test(m)) : []);
-        const finiteOnly = (t) => !!t && !t.punct && finiteReadings(t).length > 0 && !has(t, /:[NAQGRWDY]/);
+        // (Ni interjection : « hélas » est aussi le passé simple de « héler ».)
+        const finiteOnly = (t) => !!t && !t.punct && finiteReadings(t).length > 0 && !has(t, /:[NAQGRWDYJ]/);
         const isAux = (t) => !!t && (BE_FORMS.has(t.lower) || AVOIR_FORMS.has(t.lower));
         const finiteHere = (t) => finiteOnly(t) || isAux(t);
 
@@ -1823,7 +1824,7 @@ Homophones.famille("conjugaison", (outils) => {
         function c12GroupPersonSound(i, s0) {
             const verb = tokens[i];
             const readings = finiteReadings(verb);
-            if (!readings.length || has(verb, /:[NAQYWGRD]/) || readings.some((m) => !/:(Iq|K)(?=[:/]|$)/.test(m) || personsIn(m).some((x) => !["1s", "2s"].includes(x)))) {
+            if (!readings.length || has(verb, /:[NAQYWGRDJ]/) || readings.some((m) => !/:(Iq|K)(?=[:/]|$)/.test(m) || personsIn(m).some((x) => !["1s", "2s"].includes(x)))) {
                 return;
             }
             // (« C'est moi qui les leur avais… » : après « qui », et des pronoms compléments, ce n'est pas un groupe nominal.)
@@ -1901,7 +1902,7 @@ Homophones.famille("conjugaison", (outils) => {
                 return;
             }
             const readings = finiteReadings(verb);
-            if (!readings.length || has(verb, /:[NAQYWGRD]/) || morph(verb).some((m) => personsIn(m).includes(person))) {
+            if (!readings.length || has(verb, /:[NAQYWGRDJ]/) || morph(verb).some((m) => personsIn(m).includes(person))) {
                 return;
             }
             const pool = readings.some((m) => /:V0/.test(m)) ? readings.filter((m) => /:V0/.test(m)) : readings;
@@ -2167,6 +2168,12 @@ Homophones.famille("conjugaison", (outils) => {
         function c12AvoirFinite(i, s0) {
             const token = tokens[i];
             const lower = token.lower;
+            // (Correctif d'intégration : « Je n'ai hélas trouvé que ceci » : un mot qui a aussi une autre lecture que
+            // verbale, interjection ou adverbe, ou que suit un participe, sépare l'auxiliaire de son participe ; ce
+            // n'est pas un verbe conjugué.)
+            if (morph(token).some((m) => !/:V/.test(m)) || isParticiple(tokens[i + 1])) {
+                return;
+            }
             if (["peut", "doit", "soit", "faut", "veut"].includes(lower) || text(i + 1) === "être" || token.text.includes("-")) {
                 return;
             }
@@ -2231,13 +2238,18 @@ Homophones.famille("conjugaison", (outils) => {
             const opener = h === s0 ? null : tokens[h - 1];
             // En tête de phrase, seulement quand une subordonnée suit (« Les enfants jouer dans le jardin pendant que
             // nous discutions ») : pas « Le client rappeler lundi, il est absent » (une note).
-            const subordinateAfter = tokens.slice(i + 1, sentenceEnd(i)).some((t) => ["que", "qu'", "quand", "lorsque", "lorsqu'", "parce", "pendant", "tandis", "comme", "si", "s'", "où", "qui", "dont", "puisque", "puisqu'"].includes(t.lower));
+            // (« si tard », « si vite » : « si » adverbe, suivi d'un adjectif ou d'un adverbe, n'ouvre pas de subordonnée.)
+            const subordinateAfter = tokens.slice(i + 1, sentenceEnd(i)).some((t, n) => ["que", "qu'", "quand", "lorsque", "lorsqu'", "parce", "pendant", "tandis", "comme", "si", "s'", "où", "qui", "dont", "puisque", "puisqu'"].includes(t.lower)
+                && !(t.lower === "si" && word(i + 2 + n) && (has(tokens[i + 2 + n], /:W/) || isPureAdjective(tokens[i + 2 + n])) && !SUBJECT_PERSON[text(i + 2 + n)] && !ALL_DETS.has(text(i + 2 + n))));
             const allowed = (!opener && subordinateAfter) || opener && ((opener.text === ",") || ["car", "mais", "comme"].includes(opener.lower) || (["que", "qu'"].includes(opener.lower) && ((C12CJ_FACT_BEFORE_QUE_VERBLESS.has(text(h - 2)) && !c12AdverbAfterVerb(h - 2)) || (word(h - 2) && morph(tokens[h - 2]).some((m) => /:V[^/]*:(Ip|Iq|Is|Q)/.test(m) && C11CJ_SAY.has(lemma(m)))))) || ["puisque", "puisqu'"].includes(opener.lower));
             // (« Le fait de pouvoir regarder » : le dernier mot du groupe est un infinitif qui appelle le suivant.)
             // (Un verbe qui appelle l'infinitif plus tôt dans la phrase peut le gouverner par-dessus une ellipse : « quand
             // pourra ton fils te presser sur son sein, mes yeux fixer tes yeux, ma main serrer ta main ».)
             const governed = tokens.slice(s0, h).some((t) => finiteHere(t) && morph({ text: t.text.split("-")[0], punct: false }).some((m) => /:V/.test(m) && (C12CJ_INF_GOVERNORS.has(lemma(m)) || C12CJ_CAUSATIVE.has(lemma(m)))));
-            const number = allowed && !governed && !has(tokens[e - 1], /:Y/) ? nounGroup(h, e) : null;
+            // (Correctif d'intégration : « Le voyant rentrer si tard, je le dis… » : un participe présent juste avant,
+            // voyant, entendant, regardant…, gouverne l'infinitif ; la proposition a son verbe.)
+            const presentParticiple = has(tokens[e - 1], /:V[^/]*:P(?=[:/]|$)/);
+            const number = allowed && !governed && !presentParticiple && !has(tokens[e - 1], /:Y/) ? nounGroup(h, e) : null;
             if (!number) {
                 return;
             }
@@ -2401,7 +2413,7 @@ Homophones.famille("conjugaison", (outils) => {
                 return;
             }
             const readings = finiteReadings(verb);
-            if (!readings.length || has(verb, /:[NAQYWGRD]/) || morph(verb).some((m) => m.includes(`:${person}`))) {
+            if (!readings.length || has(verb, /:[NAQYWGRDJ]/) || morph(verb).some((m) => m.includes(`:${person}`))) {
                 return;
             }
             // « Vous les ont rendues ? » : « vous » devant « le », « la », « les » et un verbe au pluriel est complément,
