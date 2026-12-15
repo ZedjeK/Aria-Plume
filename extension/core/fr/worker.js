@@ -601,6 +601,7 @@ function computeSpellSuggestions(word, context = {}) {
         scored = scoredEditCandidates(word, context)
             .map(([candidate, cost]) => [candidate, cost - (nativeRank.has(candidate) ? 0.15 - 0.02 * Math.min(nativeRank.get(candidate), 5) : 0)])
             .sort((a, b) => a[1] - b[1]);
+        c11spNoteEdit(word, context, scored);  // campagne 11 : pour la seconde passe (voir c11spBestEdit)
     }
     if (barbarism.confident) {
         // « faisez » → faites, sans « baisez » ni « taisez » ; sauf un simple accent oublié (« reparez » → réparez).
@@ -1282,7 +1283,10 @@ function addHomophones(line, grammar) {
     const found = all.filter((h) => !weak(h) || !grammar.some((e) => e.start < h.end && e.end > h.start));
     // Accords de la campagne 10 qui ont cédé la place à Grammalecte : ils serviront à classer ses
     // corrections regroupées (voir preferAriaAgreement).
-    const hints = [...(all.hints ?? []), ...all.filter((h) => h.prefer && !found.includes(h))];
+    // Campagne 11 : aussi le pluriel du nom et l'accord de l'attribut, quand Grammalecte regroupe les fautes
+    // d'une même chaîne (« Mes amie sont venu » : « amie sont venue » ou « amies sont venues » ; nos deux
+    // règles disent amies et venues).
+    const hints = [...(all.hints ?? []), ...all.filter((h) => (h.prefer || /_(pluriel_nom|accord_attribut)$/.test(h.rule)) && !found.includes(h))];
     if (found.length === 0) {
         return { grammar, extra: [], vetoes, hints };
     }
@@ -1439,6 +1443,150 @@ function imperativeOpening(before) {
     return morphs.some((m) => /:E:/.test(m)) && !morphs.some((m) => /:N/.test(m)) && !morphs.some((m) => WHERE_VERBS.has(m.slice(1, m.indexOf("/"))));
 }
 
+// Campagne 11 : homophone qui ne règle la phrase qu'avec la faute qui le suit. « Tu a oublier » : avec
+// « as », il reste « oublier » → oublié ; « Plusieurs coureurs son arrivé » : avec « sont », « arrivé » →
+// arrivés. La règle ci-dessous exigeait une phrase sans faute nouvelle, et jugeait la forme d'après ses
+// voisins tels qu'écrits (« as oublier », « sont partie » : jamais vus). Ici, on corrige aussi les fautes
+// d'accord sûres qui suivent l'homophone dans la phrase (une seule suggestion, ou au genre près ; deux
+// nouvelles au plus), on vérifie qu'il n'en reste pas d'autre, puis on compare au modèle de langue la
+// phrase ainsi corrigée et celle que donne la correction de Grammalecte (« Tu à oublier… » contre « Tu
+// as oublié… ») : la nôtre doit l'emporter nettement (d'un peu, si la nature des voisins appuie déjà la
+// forme). Ce qu'elle épargne :
+//   - un homophone sans lien avec la faute : la faute se corrige de la même façon avant et après
+//     (« un pique-nique et une tenue adapté » : « adapté » → adaptée dans les deux cas, « et » reste) ;
+//   - une correction de Grammalecte meilleure (« Ces livre son trop lourd » : « Ces livres » l'emporte
+//     sur « S'est livré »).
+// La forme passe après celles qui règlent tout d'un coup ; parmi les autres, celle que Grammalecte
+// proposait déjà (« C'est enfants sont adorable » → Ces, puis Ses).
+const C11SP_SWAP_PENALTY = 1000;
+const C11SP_SWAP_MARGIN = 2;
+function c11spSwapChain({ line, text, word, fix, delta, error, grammar, to, after, keyOf, byNature, own }) {
+    const fixEnd = word.start + fix.length;
+    // La faute est sur l'homophone, ou juste après lui (deux mots au plus) : c'est là qu'une faute en
+    // masque une autre ; ailleurs, on ne refait pas analyser la phrase. De même si l'homophone écrit est
+    // déjà bien entouré pour le modèle de langue et que rien n'appuie l'autre forme.
+    const gap = line.slice(word.end, error.start);
+    if ((!(error.start <= word.start && error.end >= word.end) && !(error.start >= word.end && !/[,;:.!?]/.test(gap) && gap.trim().split(/\s+/).filter(Boolean).length <= 2))
+        || (after === null && own?.attested)) {
+        return null;
+    }
+    after ??= gc_engine.parse(text, "FR", false, null, false).map((e) => ({ rule: e.sRuleId, start: e.nStart, end: e.nEnd, suggestions: e.aSuggestions || [] }));
+    const shift = (pos) => (pos >= word.end ? pos + delta : pos);
+    const before = new Set(grammar.map((e) => keyOf(e, shift(e.start) - e.start)));
+    const errorKey = keyOf(error, shift(error.start) - error.start);
+    if (after.some((e) => keyOf(e) === errorKey || (e.start < fixEnd && e.end > word.start))) {
+        return null;
+    }
+    const sure = (e) => e.suggestions.length > 0 && e.suggestions[0] !== "" && e.suggestions.every((sugg) => c11spGenderOnly(sugg, e.suggestions[0]));
+    const fresh = after.filter((e) => !before.has(keyOf(e)));
+    // Fautes liées à l'homophone : nouvelles, ou déjà là mais juste après lui (« as oublier »).
+    const linked = (e) => fresh.includes(e) || (!/[,;:.!?]/.test(text.slice(fixEnd, e.start)) && text.slice(fixEnd, e.start).trim().split(/\s+/).filter(Boolean).length <= 2);
+    // Accord d'un verbe, d'un participe ou d'un adjectif seulement : pas d'un nom, que l'homophone ferait
+    // changer de genre ou de nombre (« Ces technicienne manquent » : « C'est technicien » n'a pas de sens).
+    const agreeing = (e) => {
+        const morphs = spellChecker.getMorph(text.slice(e.start, e.end).toLowerCase());
+        const adjective = morphs.some((m) => /:A/.test(m)) && !morphs.some((m) => /:N/.test(m));
+        return /ppas/.test(e.rule) ? adjective || morphs.some((m) => /:Q/.test(m)) : morphs.some((m) => /:[QYV]/.test(m));
+    };
+    const chain = after.filter((e) => e.start >= fixEnd && e.end <= to + delta && /ppas|conj|infi/.test(e.rule) && sure(e) && linked(e) && agreeing(e));
+    if (!chain.length || fresh.length > 2 || !fresh.every((e) => chain.includes(e))) {
+        return null;
+    }
+    // Homophone sans lien avec la faute : si la faute n'est pas sur lui, il doit changer la façon de la
+    // corriger, elle (« coureurs son arrivé » : avec « sont », « arrivé » → arrivés et non plus arrivée).
+    // Écartés : rien de nouveau sur le mot fautif (« Mathilde et Bastien s'est rencontrés » : « et » →
+    // est ne change rien à « rencontrés » ; « trois chatons, sevré et propres » : « est » fait apparaître
+    // une faute ailleurs, sur « propres »), ou la même correction (« un pique-nique et une tenue adapté »).
+    const ownFix = error.suggestions.find((sugg) => sugg !== "");
+    const covers = error.start <= word.start && error.end >= word.end;
+    if (!covers && !chain.some((e) => fresh.includes(e) && e.start < shift(error.end) && shift(error.start) < e.end && e.suggestions[0] !== ownFix)) {
+        return null;
+    }
+    let corrected = text;
+    for (const e of [...chain].sort((a, b) => b.start - a.start)) {
+        corrected = corrected.slice(0, e.start) + e.suggestions[0] + corrected.slice(e.end);
+    }
+    if (fresh.length && gc_engine.parse(corrected, "FR", false, null, false).length > after.length - chain.length) {
+        return null;
+    }
+    // La phrase corrigée par nous contre celle que donne la correction de Grammalecte, et, si la faute
+    // est sur l'homophone, contre celle où il reste tel quel (« qui lui a prêter » : « lui a prêté »
+    // l'emporte sur « lui as prêté ») ; des deux côtés, les fautes qui étaient déjà là sont corrigées de
+    // la même façon.
+    const [from] = sentenceBounds(line, word.start, word.end);
+    const old = chain.filter((e) => before.has(keyOf(e))).map((e) => ({ start: e.start - delta, end: e.end - delta, text: e.suggestions[0] }));
+    const edited = (edits) => {
+        let out = line;
+        let last = Infinity;
+        for (const edit of [...edits].sort((a, b) => b.start - a.start)) {
+            if (edit.end <= last) {
+                out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+                last = edit.start;
+            }
+        }
+        return self.AriaNgrammes.score("fr", "", out.slice(from), "");
+    };
+    const rivals = [edited(ownFix === undefined ? old : [...old, { start: error.start, end: error.end, text: ownFix }])];
+    if (covers) {
+        rivals.push(edited(old));
+    }
+    const gain = self.AriaNgrammes.score("fr", "", corrected.slice(from), "") - Math.max(...rivals);
+    if (!(gain >= C11SP_SWAP_MARGIN || (byNature && gain > 0))) {
+        return null;
+    }
+    // Forme que Grammalecte proposait déjà pour ce mot : en tête, dans son ordre.
+    const rank = covers ? error.suggestions.findIndex((sugg) => sugg.toLowerCase() === fix.toLowerCase()) : -1;
+    return { fix, remaining: new Set(after.map((e) => keyOf(e))), delta, value: gain + (rank >= 0 ? 100 - 10 * rank : 0) - C11SP_SWAP_PENALTY };
+}
+
+// Campagne 11 : homophone qui règle à lui seul la faute d'un voisin. Deux garde-fous, au modèle de langue
+// sur toute la phrase (gain renvoyé, ou null si la forme est écartée) :
+//   - la faute du voisin avait sa propre correction, sûre : la phrase avec elle doit être moins
+//     probable que la phrase avec l'homophone (« s'est installer à Grenoble » : « s'est installé »
+//     l'emporte sur « c'est installer », qui ne faisait que masquer la faute) ;
+//   - Grammalecte ne proposait rien (« Elle part s'en grand enthousiasme » : « grand » n'est pas un
+//     verbe) : le gain doit être net (C11SP_SWAP_MARGIN), à vérifier par l'appelant.
+function c11spSwapAlone(line, text, word, error) {
+    const [from] = sentenceBounds(line, word.start, word.end);
+    const ownFix = error.suggestions.find((sugg) => sugg !== "");
+    const covers = error.start <= word.start && error.end >= word.end;
+    if (covers || (ownFix !== undefined && !error.suggestions.every((sugg) => c11spGenderOnly(sugg, ownFix)))) {
+        return 0;  // la faute est sur l'homophone, ou sa correction n'est pas sûre : la règle d'avant décide
+    }
+    const theirs = ownFix === undefined ? line : line.slice(0, error.start) + ownFix + line.slice(error.end);
+    const gain = self.AriaNgrammes.score("fr", "", text.slice(from), "") - self.AriaNgrammes.score("fr", "", theirs.slice(from), "");
+    return ownFix !== undefined && gain <= 0 ? null : gain;
+}
+
+// Campagne 11 : « a » est-il le seul verbe conjugué de sa proposition ? Alors il ne peut pas devenir
+// « à » (« la brocante de l'école a attirer un monde fou » : la faute est « attirer », que « à » masquait).
+// Un nom après un déterminant ne compte pas (« un monde », « ce matin »).
+const C11SP_CLAUSE_OPEN = new Set(["que", "qu'", "quand", "lorsque", "lorsqu'", "si", "comme", "combien", "où", "qui", "dont", "parce", "puisque", "puisqu'", "car", "mais", "et", "ou"]);
+function c11spOnlyVerb(line, word) {
+    const tokens = Homophones.tokenize(line);
+    const k = tokens.findIndex((t) => t.start === word.start);
+    if (k < 0) {
+        return false;
+    }
+    const stop = (t) => (t.punct && /[.!?…;:,()«»"“”]/.test(t.text)) || C11SP_CLAUSE_OPEN.has(t.lower);
+    let a = k;
+    while (a > 0 && !stop(tokens[a - 1])) {
+        a--;
+    }
+    let b = k;
+    while (b + 1 < tokens.length && !stop(tokens[b + 1])) {
+        b++;
+    }
+    for (let j = a; j <= b; j++) {
+        const morph = j === k || tokens[j].punct ? [] : spellChecker.getMorph(tokens[j].lower);
+        const noun = j > 0 && C11SP_DETS.has(tokens[j - 1].lower) && morph.some((m) => /:[NA]/.test(m));
+        if (!noun && morph.some((m) => C11SP_FINITE.test(m))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Campagne 11 : sauf sur un mot qu'une règle d'Aria juge juste (veto « _voisin », voir campagne11Precision :
 // « Mamie a adorer les photos » : « a » est l'auxiliaire, la faute est sur l'infinitif).
 function swapHomophones(line, grammar, vetoes = []) {
@@ -1482,20 +1630,37 @@ function swapHomophones(line, grammar, vetoes = []) {
             const fixes = [];
             for (const form of forms) {
                 const fix = matchCase(word.text, form);
+                // Campagne 11 : « a » → « à » ne doit pas laisser la proposition sans verbe (voir c11spOnlyVerb).
+                if (/^a$/i.test(word.text) && form === "à" && c11spOnlyVerb(line, word)) {
+                    continue;
+                }
                 const fits = self.AriaNgrammes.fit("fr", line.slice(0, word.start), fix, line.slice(word.end));
                 const byWords = own && fits && !fits.edge && fits.attested && !own.attested && fits.value > own.value;
                 const byNature = hints.some((h) => h.start === word.start && h.end === word.end && h.suggestion.toLowerCase() === fix.toLowerCase());
-                if (!byWords && !byNature) {
-                    continue;
-                }
                 const text = line.slice(0, word.start) + fix + line.slice(word.end);
                 const delta = fix.length - (word.end - word.start);
-                const after = gc_engine.parse(text, "FR", false, null, false).map((e) => ({ rule: e.sRuleId, start: e.nStart, end: e.nEnd }));
-                const before = new Set(grammar.map((e) => keyOf(e, e.start >= word.end ? delta : 0)));
-                const errorKey = keyOf(error, error.start >= word.end ? delta : 0);
-                const touchesFix = (e) => e.start < word.start + fix.length && e.end > word.start;
-                if (!after.some((e) => keyOf(e) === errorKey || !before.has(keyOf(e)) || touchesFix(e))) {
-                    fixes.push({ fix, remaining: new Set(after.map((e) => keyOf(e))), delta, value: byNature ? 100 : fits.value - own.value });
+                let after = null;
+                // Campagne 11 : sans l'appui du modèle de langue, la forme peut encore passer si Grammalecte
+                // ne proposait rien pour sa faute (voir c11spSwapAlone).
+                const bare = !byWords && !byNature && !error.suggestions.some((sugg) => sugg !== "");
+                if (byWords || byNature || bare) {
+                    after = gc_engine.parse(text, "FR", false, null, false).map((e) => ({ rule: e.sRuleId, start: e.nStart, end: e.nEnd, suggestions: e.aSuggestions || [] }));
+                    const before = new Set(grammar.map((e) => keyOf(e, e.start >= word.end ? delta : 0)));
+                    const errorKey = keyOf(error, error.start >= word.end ? delta : 0);
+                    const touchesFix = (e) => e.start < word.start + fix.length && e.end > word.start;
+                    if (!after.some((e) => keyOf(e) === errorKey || !before.has(keyOf(e)) || touchesFix(e))) {
+                        const gain = c11spSwapAlone(line, text, word, error);
+                        if (gain === null || (bare && gain < C11SP_SWAP_MARGIN)) {
+                            continue;
+                        }
+                        fixes.push({ fix, remaining: new Set(after.map((e) => keyOf(e))), delta, value: bare ? gain - C11SP_SWAP_PENALTY / 2 : byNature ? 100 : fits.value - own.value });
+                        continue;
+                    }
+                }
+                // Campagne 11 : l'homophone ne règle la phrase qu'avec la faute qui le suit (voir c11spSwapChain).
+                const chained = c11spSwapChain({ line, text, word, fix, delta, error, grammar, to, after, keyOf, byNature, own });
+                if (chained) {
+                    fixes.push(chained);
                 }
             }
             fixes.sort((a, b) => b.value - a.value);
@@ -2110,6 +2275,29 @@ function contextRerank(line, start, end, suggestions) {
 const FIT_BUDGET = 40;
 let fitBudget = FIT_BUDGET;
 const fitCache = new Map();
+// Fautes de grammaire d'une phrase qui comptent pour juger une suggestion (conjugaison, accords,
+// confusions), pas le style (« pleut dehors » : pléonasme) ni la typographie, ni le trait d'union de
+// l'impératif que le texte a oublié (« Depêche toi » → Dépêche, pas Dépêché).
+function fitErrors(variant) {
+    if (!fitCache.has(variant)) {
+        if (fitCache.size > 500) {
+            fitCache.clear();
+        }
+        fitCache.set(variant, gc_engine.parse(variant, "FR", false, null, false)
+            .filter((e) => /conj|gn_|ppas|conf_|infi|vmode|imp_|sgpl/.test(e.sRuleId) && !/pleo|typo|esp|apos|maj|nbsp|redon|imp_union/.test(e.sRuleId))
+            .map((e) => ({ rule: e.sRuleId, start: e.nStart, end: e.nEnd, suggestions: (e.aSuggestions || []).filter((sugg) => sugg !== "") })));
+    }
+    return fitCache.get(variant);
+}
+// Campagne 11 : fautes enchaînées. Le mot mal écrit en cache souvent une autre, que seule la bonne
+// suggestion fait voir :
+//   - sur le mot lui-même, un accord sûr (« Les dossié » → dossier, que Grammalecte met au pluriel ;
+//     « j'ai commender » → commander, puis commandé) : la suggestion prend cette forme accordée ;
+//   - sur un mot qui le suit, une faute nouvelle à correction sûre (« Nous avont prit » : avec « avons »,
+//     « prit » → pris apparaît) : c'est une faute de plus dans le texte, pas un défaut de la suggestion,
+//     qu'on ne lui compte pas (sinon « avant », qui ne fait rien voir, passait devant).
+// Pas la conjugaison du mot lui-même (« Il pleuvais » : « pleurais » → pleurait ne vaut pas pleuvait).
+const c11spSureList = (list) => list.length > 0 && list.every((sugg) => c11spGenderOnly(sugg, list[0]));
 function fitInSentence(line, start, end, suggestions) {
     if (suggestions.length < 2 || fitBudget <= 0) {
         return suggestions;
@@ -2119,30 +2307,36 @@ function fitInSentence(line, start, end, suggestions) {
     line = line.slice(from, to);
     start -= from;
     end -= from;
+    // Position d'une faute par rapport au mot : avant lui, ou après sa fin.
+    const keyOf = (e, wordEnd) => (e.end <= start ? `${e.rule}|${e.start}|${e.end}` : `${e.rule}|+${e.start - wordEnd}|+${e.end - wordEnd}`);
+    const written = new Set(fitErrors(line).map((e) => keyOf(e, end)));
     const top = suggestions.slice(0, 4);
-    const counts = top.map((suggestion) => {
-        const variant = line.slice(0, start) + suggestion + line.slice(end);
-        if (!fitCache.has(variant)) {
-            if (fitCache.size > 500) {
-                fitCache.clear();
-            }
-            // Seules les fautes de grammaire comptent (conjugaison, accords, confusions), pas le style
-            // (« pleut dehors » : pléonasme) ni la typographie, ni le trait d'union de l'impératif que
-            // le texte a oublié (« Depêche toi » → Dépêche, pas Dépêché).
-            const near = gc_engine.parse(variant, "FR", false, null, false)
-                .filter((e) => /conj|gn_|ppas|conf_|infi|vmode|imp_|sgpl/.test(e.sRuleId) && !/pleo|typo|esp|apos|maj|nbsp|redon|imp_union/.test(e.sRuleId))
-                .filter((e) => e.nEnd > start - 25 && e.nStart < start + suggestion.length + 25).length;
-            fitCache.set(variant, near);
+    const tried = top.map((suggestion) => {
+        let form = suggestion;
+        let errors = fitErrors(line.slice(0, start) + suggestion + line.slice(end));
+        const own = errors.find((e) => e.start === start && e.end === start + suggestion.length && /gn_|ppas|sgpl/.test(e.rule) && c11spSureList(e.suggestions) && !/\s/.test(e.suggestions[0]));
+        // Seulement le nombre (« dossier » → dossiers) ou le participe d'un infinitif (« commander » →
+        // commandé), et pas quand la suggestion ne fait qu'ajouter des accents au mot écrit : ses lettres
+        // sont celles qu'on a tapées (« laissees » → laissées, que Grammalecte voudrait au masculin).
+        const plural = (a, b) => b === `${a}s` || b === `${a}x` || a === `${b}s` || a === `${b}x`;
+        const inflects = own && (plural(suggestion.toLowerCase(), own.suggestions[0].toLowerCase()) || (/ppas/.test(own.rule) && /er$/.test(suggestion) && /é$/.test(own.suggestions[0])))
+            && stripAccents(suggestion.toLowerCase()) !== stripAccents(line.slice(start, end).toLowerCase());
+        if (inflects && spellChecker.isValid(own.suggestions[0])) {
+            form = own.suggestions[0];
+            errors = fitErrors(line.slice(0, start) + form + line.slice(end));
         }
-        return fitCache.get(variant);
+        const wordEnd = start + form.length;
+        const count = errors.filter((e) => e.end > start - 25 && e.start < wordEnd + 25)
+            .filter((e) => e.start < wordEnd || !c11spSureList(e.suggestions) || written.has(keyOf(e, wordEnd))).length;
+        return { form, count };
     });
-    if (new Set(counts).size < 2) {
+    if (new Set(tried.map((t) => t.count)).size < 2 && tried.every((t, k) => t.form === top[k])) {
         return suggestions;
     }
-    const ranked = top.map((suggestion, index) => ({ suggestion, index, errors: counts[index] }))
-        .sort((a, b) => a.errors - b.errors || a.index - b.index)
-        .map((x) => x.suggestion);
-    return [...ranked, ...suggestions.slice(4)];
+    const ranked = tried.map((t, index) => ({ ...t, index }))
+        .sort((a, b) => a.count - b.count || a.index - b.index)
+        .map((x) => x.form);
+    return [...new Set([...ranked, ...suggestions.slice(4)])];
 }
 
 // Groupe « (déterminant) nom adjectif » mal accordé : Grammalecte propose parfois de changer le
@@ -2432,9 +2626,428 @@ function voilaWithoutAccent(line) {
     }));
 }
 
+// Campagne 11 : phrase sans verbe conjugué, où le sujet est suivi de « à » et d'un infinitif en -er
+// (« Le chien à manger tout le gâteau. », « Paul à trouver la solution hier. ») : il faut « a mangé ».
+// Les deux fautes se masquent l'une l'autre : « à manger » est juste à lui seul, si bien que ni
+// Grammalecte ni nos règles ne voient qu'il manque le verbe. On essaie « a » : Grammalecte doit alors
+// demander le participe (une seule suggestion), la phrase ainsi corrigée ne doit avoir aucune faute de
+// plus que celle d'origine, et le modèle de langue doit la préférer nettement. Seul « à » est signalé
+// ici ; le participe vient de la seconde passe (chainedErrors). Ce qu'elle épargne :
+//   - un verbe conjugué dans la proposition (« La salle à manger donne sur le jardin ») ;
+//   - un sujet pluriel (« Des papiers à signer avant demain » : « a » ne s'accorde pas) ;
+//   - les tournures figées que le modèle de langue connaît (« Une machine à laver le linge »).
+const C11SP_VERBLESS = /(?:^|[\s'’])à\s+\p{L}+er(?![\p{L}'’-])/iu;
+const C11SP_SUBJECT_DETS = new Set(["le", "la", "l'", "un", "une", "mon", "ton", "son", "ma", "ta", "sa", "notre", "votre", "leur", "ce", "cet", "cette"]);
+const C11SP_CLAUSE_END = new Set(["que", "qu'", "quand", "lorsque", "lorsqu'", "si", "comme", "où", "qui", "dont", "parce", "puisque", "puisqu'", "car", "mais", "et", "ou", "pendant", "avant", "après"]);
+const C11SP_FINITE = /:V[^/]*:(Ip|Iq|Is|If|K|Sp|Sq|E)(?=[:/]|$)/;
+const C11SP_DETS = new Set([...C11SP_SUBJECT_DETS, "les", "des", "du", "mes", "tes", "ses", "nos", "vos", "leurs", "ces", "au", "aux"]);
+const C11SP_VERBLESS_MARGIN = 3;
+function c11spVerbless(line) {
+    if (!C11SP_VERBLESS.test(line) || !loadNgrams()) {
+        return [];
+    }
+    const found = [];
+    const tokens = Homophones.tokenize(line);
+    const morphs = (t) => (t && !t.punct ? spellChecker.getMorph(t.lower) : []);
+    for (let i = 0; i < tokens.length; i++) {
+        if (i > 0 && !(tokens[i - 1].punct && /[.!?…]/.test(tokens[i - 1].text))) {
+            continue;  // début de phrase seulement
+        }
+        let k = i;
+        const noun = morphs(tokens[k + 1]).filter((m) => /:N/.test(m));
+        if (C11SP_SUBJECT_DETS.has(tokens[k].lower) && noun.length && noun.some((m) => /:[si](?=[:/]|$)/.test(m))) {
+            k += 2;  // « Le chien », « Ma voisine »
+        } else if (/^\p{Lu}\p{Ll}+$/u.test(tokens[k].text) && (!morphs(tokens[k]).length || morphs(tokens[k]).every((m) => /:M/.test(m)))) {
+            k += 1;  // « Paul »
+        } else {
+            continue;
+        }
+        const verb = tokens[k + 1];
+        if (tokens[k]?.lower !== "à" || !verb || !/er$/.test(verb.lower) || !morphs(verb).some((m) => /:Y/.test(m))) {
+            continue;
+        }
+        let j = k + 2;
+        let finite = false;
+        while (j < tokens.length && !(tokens[j].punct && /[.!?…;:,]/.test(tokens[j].text)) && !C11SP_CLAUSE_END.has(tokens[j].lower)) {
+            // Un nom après un déterminant n'est pas un verbe (« son sac dans le bus », « mes plantes »).
+            const named = C11SP_DETS.has(tokens[j - 1].lower) && morphs(tokens[j]).some((m) => /:[NA]/.test(m));
+            finite ||= !named && morphs(tokens[j]).some((m) => C11SP_FINITE.test(m));
+            j++;
+        }
+        if (finite) {
+            continue;
+        }
+        const [from, to] = sentenceBounds(line, tokens[k].start, tokens[k].end);
+        const sentence = line.slice(from, to);
+        const at = tokens[k].start - from;
+        const swapped = `${sentence.slice(0, at)}a${sentence.slice(at + 1)}`;
+        const errors = gc_engine.parse(swapped, "FR", false, null, false);
+        const participle = errors.find((e) => e.nStart === verb.start - from && e.nEnd === verb.end - from && /ppas|infi/.test(e.sRuleId) && (e.aSuggestions || []).length === 1);
+        if (!participle) {
+            continue;
+        }
+        const corrected = swapped.slice(0, participle.nStart) + participle.aSuggestions[0] + swapped.slice(participle.nEnd);
+        if (gc_engine.parse(corrected, "FR", false, null, false).length > gc_engine.parse(sentence, "FR", false, null, false).length) {
+            continue;
+        }
+        if (self.AriaNgrammes.score("fr", "", corrected, "") - self.AriaNgrammes.score("fr", "", sentence, "") < C11SP_VERBLESS_MARGIN) {
+            continue;
+        }
+        found.push({
+            start: tokens[k].start,
+            end: tokens[k].end,
+            kind: "grammaire",
+            detail: "homophone",
+            message: "La phrase n'a pas de verbe : ici, il faut le verbe avoir, « a » (le chien a mangé), pas la préposition « à ».",
+            suggestions: ["a"],
+            rule: "aria_homophone_sans_verbe",
+        });
+    }
+    return found;
+}
+
+// Analyse d'une ligne (un paragraphe) : Grammalecte, règles d'Aria, majuscule, orthographe.
+// Positions dans la ligne. Sans `spelling`, seulement la grammaire (seconde passe, voir plus bas).
+function analyzeLine(line, previous, technical, spelling = true) {
+    const matches = [];
+    const grammar = dropFamiliarAvoirEte(gc_engine.parse(line, "FR", false, null, false)).map((err) => ({
+        start: err.nStart,
+        end: err.nEnd,
+        kind: grammalecteKind(err),
+        detail: /^g\d__neg_/.test(err.sRuleId) ? "français soigné" : err.sType,
+        message: err.sMessage,
+        suggestions: (err.aSuggestions || []).map((sugg) => followCase(line.slice(err.nStart, err.nEnd), sugg)),
+        rule: err.sRuleId,
+    // Campagne 11 : une remarque dont toutes les corrections redonnent le texte tel quel (« en faire à
+    // sa tête » → « à sa tête », « ne pas le vouloir » → « vouloir ») ne signale rien.
+    })).filter((e) => !(e.suggestions.length && e.suggestions.every((sugg) => sugg === line.slice(e.start, e.end))));
+    const { grammar: independent, extra: aria, vetoes, hints } = addHomophones(line, participleAfterNoun(line, orderParticiples(line, resolveAOrInfinitive(line, vetoPretPres(line, grammar)))));
+    const extra = orderFutureConditional(line, orderConjugation(line, aria));
+    // Campagne 11 : un passage regroupé par Grammalecte qui chevauche une correction d'Aria
+    // (« Les tarif de l'électricité augmente » : « tarif… augmente » regroupés, et « augmente » →
+    // augmentent par Aria) n'était plus signalé du tout ; on garde ses fautes d'origine hors de ce chevauchement.
+    const touchesExtra = (m) => extra.some((h) => m.start < h.end && m.end > h.start);
+    // Seconde passe (sans `spelling`) : ni homophones voisins, ni regroupement des fautes liées, qui
+    // coûtent des réanalyses et ne changent pas quelles fautes nouvelles apparaissent.
+    const grouped = preferAriaAgreement(line, preferNounGender(line, orderSubjunctive(line, orderFutureConditional(line, orderConjugation(line, orderParticiples(line, (spelling ? groupLinkedErrors(line, dropDependents(line, swapHomophones(line, independent, vetoes))) : independent).flatMap((m) => (!touchesExtra(m) ? [m] : (C11SP_PARTS.get(m) ?? []).filter((p) => !touchesExtra(p))))))))), hints);
+    // Les suggestions suivent l'apostrophe du texte : droite ('), sauf si le texte n'emploie que la courbe (’).
+    const apostrophe = line.includes("’") && !line.includes("'") ? "’" : "'";
+    const withApostrophe = (list) => list.map((sugg) => sugg.replace(/['’]/g, apostrophe));
+    for (const match of [...grouped, ...extra]) {
+        matches.push({ ...match, suggestions: withApostrophe(match.suggestions) });
+    }
+    for (const verbless of c11spVerbless(line)) {
+        if (!matches.some((m) => m.start < verbless.end && verbless.start < m.end)) {
+            matches.push(verbless);
+        }
+    }
+    if (!spelling) {
+        return { matches, vetoes };
+    }
+    const capital = capitalAtStart(line, previous);
+    if (capital) {
+        const covering = matches.filter((m) => m.start <= capital.start && m.end > capital.start && m.rule !== "spelling");
+        if (covering.length) {
+            // Une autre faute sur le premier mot (« personnes ne… ») : sa correction prend la majuscule.
+            for (const m of covering) {
+                m.suggestions = m.suggestions.map((sugg) => (sugg ? sugg[0].toUpperCase() + sugg.slice(1) : sugg));
+            }
+        } else {
+            matches.push({ ...capital });
+        }
+    }
+    const commands = commandSpans(line);
+    for (const err of spellChecker.parseParagraph(line)) {
+        if (capital && err.nStart === capital.start && spellChecker.isValid(capital.suggestions[0])) {
+            continue;  // « ok » au début : c'est la majuscule qui manque (Ok), pas l'orthographe
+        }
+        const lower = err.sValue.toLowerCase();
+        if (IT_WORDS.has(lower) || TOOL_NAMES.has(lower) || FAMILIAR_WORDS.has(lower)) {
+            continue;  // jargon informatique courant (switch, backup, firewall…), outils, mots familiers (placo)
+        }
+        const before = line.slice(0, err.nStart);
+        const context = spellingContext(before);
+        if (technical && toolName(err.sValue, context)) {
+            continue;  // nom d'outil inconnu dans un passage technique (« sur web-prod-03, nginx refusait »)
+        }
+        if (IDENTIFIER.test(err.sValue) || commands.some(([from, to]) => from <= err.nStart && err.nEnd <= to)) {
+            continue;  // identifiant (DisplayName), ligne de commande (« systemctl restart mariadb »)
+        }
+        if (likelyProperNoun(err.sValue, before, context, line.slice(err.nEnd))) {
+            continue;  // nom propre ou marque inconnue (Elegoo, Captur), prénom sujet en tête de phrase (Ziri)
+        }
+        if (c11prSpared(err.sValue, line, err.nStart, err.nEnd)) {
+            continue;  // campagne 11 : nom de langue, préfixe savant, interjection, lettre seule, mot cité
+        }
+        matches.push({
+            start: err.nStart,
+            end: err.nEnd,
+            kind: "orthographe",
+            detail: "spelling",
+            message: "Mot absent du dictionnaire.",
+            suggestions: withApostrophe(fitInSentence(line, err.nStart, err.nEnd, contextRerank(line, err.nStart, err.nEnd, spellSuggestions(err.sValue, context)))),
+            rule: "spelling",
+        });
+    }
+    for (const voila of voilaWithoutAccent(line)) {
+        if (!matches.some((m) => m.start < voila.end && voila.start < m.end)) {
+            matches.push({ ...voila });
+        }
+    }
+    return { matches, vetoes };
+}
+
+// --- Seconde passe : fautes enchaînées (campagne 11) ---
+// Une faute en masque souvent une autre : Grammalecte et nos règles analysent une phrase fausse et
+// ratent l'accord qui dépend du mot faux (« Les filles se son maquillé » : avec « son », pas de verbe
+// être, donc pas d'accord à faire ; « Toutes les facture doit être payé » : « payé » s'accorde avec
+// un sujet qu'on ne voit qu'une fois « factures doivent » corrigé). Pour chaque phrase qui a au moins
+// une faute sûre, on applique la première correction de chacune, on refait analyser la phrase
+// corrigée, et on ajoute les fautes NOUVELLES qui y apparaissent, ramenées aux positions du texte.
+// Garde-fous :
+//   - seules les fautes sûres sont appliquées (voir c11spSureFix) : une correction douteuse ferait
+//     apparaître des fautes qui n'existent pas (« Ces dernier jour » → « Ce dernier jour ont » → a) ;
+//   - une faute nouvelle ne doit chevaucher ni une correction appliquée ni une alerte déjà là, et doit
+//     se trouver à deux mots au plus d'une correction appliquée (C11SP_NEAR : une faute en masque une
+//     autre tout près d'elle) ;
+//   - une phrase sans faute n'est jamais réanalysée : rien ne s'y ajoute ;
+//   - au plus C11SP_BUDGET phrases réanalysées par appel (comme FIT_BUDGET), C11SP_ROUNDS fois chacune
+//     (une faute trouvée à la deuxième analyse peut à son tour en révéler une autre).
+// La même réanalyse départage deux corrections voisines qui se contredisent et retire la faute qui ne
+// tenait qu'à sa voisine (voir plus bas, « dropped »).
+// Mesuré les 14 et 15/12/2026 sur Tatoeba (73 324 phrases, pas de 10, décalages 0 et 5) : aucune
+// alerte nouvelle ; coût : une analyse de plus par phrase fautive (environ +25 % de réanalyses par
+// Grammalecte sur des textes fautifs, rien sur les phrases justes).
+const C11SP_BUDGET = 12;
+const C11SP_ROUNDS = 2;
+let c11spBudget = C11SP_BUDGET;
+// Passages regroupés par groupLinkedErrors → fautes d'origine (voir analyzeLine).
+const C11SP_PARTS = new WeakMap();
+// Fautes qu'une autre peut masquer : accords (participe, groupe nominal), confusions d'homophones,
+// infinitif ou participe, et toutes les règles d'Aria (dont l'accord du verbe avec son sujet). Pas le
+// mode (« aimé qu'elle veut » → veuille : Grammalecte se trompe aussi sur la phrase juste), ni l'élision
+// ou les majuscules, ni la conjugaison selon Grammalecte (mesuré le 15/12/2026 : sa seule addition au
+// banc était une fausse alerte, et elle n'apportait rien aux séries de travail).
+const C11SP_CHAINED = /ppas|gn_|sgpl|conf_|infi|^aria_/;
+const C11SP_NEAR = 2;
+
+// Deux formes qui ne diffèrent que par le genre (« allés », « allées ») : la suite de la phrase s'analyse
+// de la même façon avec l'une ou l'autre.
+const c11spBareForm = (word) => word.toLowerCase().replace(/[sx]$/, "").replace(/e$/, "");
+const c11spPlural = (word) => /[sx]$/i.test(word);
+function c11spGenderOnly(a, b) {
+    const wa = a.trim().split(/\s+/);
+    const wb = b.trim().split(/\s+/);
+    return wa.length === wb.length && wa.every((w, k) => w === wb[k] || (c11spBareForm(w) === c11spBareForm(wb[k]) && c11spPlural(w) === c11spPlural(wb[k])));
+}
+
+// Meilleure retouche d'un mot mal écrit, si elle devance nettement la suivante (C11SP_EDIT_GAP), sinon
+// null. Notée au calcul des suggestions (computeSpellSuggestions) ; recalculée si elle a été oubliée.
+const C11SP_EDIT_GAP = 0.4;
+const c11spEditCache = new Map();
+const c11spEditKey = (word, context) => `${word}|${context.person ?? ""}|${context.infinitive ? "Y" : ""}|${context.notFinite ? "N" : ""}|${context.gerund ? "P" : ""}|${context.number ?? ""}`;
+function c11spNoteEdit(word, context, scored) {
+    if (c11spEditCache.size >= SUGGESTION_CACHE_MAX) {
+        c11spEditCache.delete(c11spEditCache.keys().next().value);
+    }
+    c11spEditCache.set(c11spEditKey(word, context), scored.length && (scored.length === 1 || scored[1][1] - scored[0][1] >= C11SP_EDIT_GAP) ? scored[0][0] : null);
+}
+function c11spBestEdit(word, context) {
+    const key = c11spEditKey(word, context);
+    if (!c11spEditCache.has(key)) {
+        if (word.length > 25 || editCandidatesBudget <= 0) {
+            return null;  // même garde-fou que computeSpellSuggestions (texte anglais vérifié en français…)
+        }
+        editCandidatesBudget--;
+        c11spNoteEdit(word, context, scoredEditCandidates(word, context));
+    }
+    return c11spEditCache.get(key);
+}
+
+// Correction qu'on peut appliquer sans risque pour réanalyser la phrase, ou null :
+//   - règles d'Aria (homophones, accords, conjugaison) : leur première suggestion ;
+//   - Grammalecte : une seule suggestion, ou des suggestions qui ne diffèrent que par le genre ;
+//   - orthographe : un mot proche (trois retouches au plus, pas coupé en deux), seule suggestion, seul
+//     accent possible (« recu » → reçu), ou retouche nettement moins coûteuse que les autres
+//     (« avont » → avons), éventuellement accordée par fitInSentence (« commender » → commandé).
+// Pas la typographie ni le style, ni la majuscule de début de phrase.
+function c11spSureFix(line, m) {
+    const first = m.suggestions[0];
+    if (!first || !["grammaire", "orthographe"].includes(m.kind) || m.rule === "aria_majuscule_debut") {
+        return null;
+    }
+    const word = line.slice(m.start, m.end);
+    if (m.rule === "spelling") {
+        // Pas un mot coupé en deux (« hylémorphisme » → « hylé morphisme ») ni un mot lointain : le mot
+        // inconnu est alors plus souvent un mot rare ou un nom propre qu'une faute.
+        const accentOnly = (sugg) => stripAccents(sugg.toLowerCase()) === stripAccents(word.toLowerCase());
+        const near = !/\s/.test(first) && levenshtein(stripAccents(first.toLowerCase()), stripAccents(word.toLowerCase())) <= 3;
+        // Mot à majuscule (« Ahed » → Ahmed) ou suggestion de nom propre (« googlé » → Google) : un nom
+        // qu'on ne connaît pas, pas une faute ; seul l'accent oublié reste sûr (« Etat » → État).
+        const named = (/^\p{Lu}/u.test(word) || /^\p{Lu}/u.test(first)) && !accentOnly(first);
+        if (!near || named) {
+            return null;
+        }
+        if (m.suggestions.length === 1 || (accentOnly(first) && !m.suggestions.slice(1).some(accentOnly))) {
+            return first;
+        }
+        // Retouche nettement moins coûteuse que toutes les autres (« avont » → avons, « recu » → reçu),
+        // éventuellement accordée par fitInSentence (« commender » → commander → commandé).
+        const best = c11spBestEdit(word, spellingContext(line.slice(0, m.start)));
+        const lemmas = (w) => new Set(spellChecker.getMorph(w.toLowerCase()).map((morph) => morph.slice(1, morph.indexOf("/"))));
+        const same = best && (best.toLowerCase() === first.toLowerCase() || [...lemmas(first)].some((lemma) => lemmas(best).has(lemma)));
+        return same ? first : null;
+    }
+    if (m.rule.startsWith("aria_")) {
+        return first;
+    }
+    return m.suggestions.every((sugg) => c11spGenderOnly(sugg, first)) ? first : null;
+}
+
+function chainedErrors(line, found, technical) {
+    const added = [];
+    const dropped = new Set();
+    const bounds = new Map();
+    for (const m of found) {
+        const [from, to] = sentenceBounds(line, m.start, m.end);
+        bounds.set(from, to);
+    }
+    const overlaps = (a, b) => a.start < b.end && b.start < a.end;
+    const close = (a, b, words = 1) => {
+        const gap = line.slice(Math.min(a.end, b.end), Math.max(a.start, b.start));
+        return !/[,;:.!?]/.test(gap) && gap.trim().split(/\s+/).filter(Boolean).length <= words;
+    };
+    const ownGrammar = (m) => m.kind === "grammaire" && !m.rule.startsWith("aria_");
+    for (const [from, to] of bounds) {
+        const inSentence = (m) => m.start >= from && m.end <= to;
+        // Phrase corrigée par une liste de corrections, et correspondance des positions (shifts).
+        const apply = (list) => {
+            let text = "";
+            let cursor = from;
+            const shifts = [];
+            for (const f of list) {
+                text += line.slice(cursor, f.start);
+                shifts.push({ start: f.start, end: f.end, from: text.length, to: text.length + f.text.length, f });
+                text += f.text;
+                cursor = f.end;
+            }
+            return { text: text + line.slice(cursor, to), shifts };
+        };
+        let applied = "";
+        for (let round = 0; round < C11SP_ROUNDS && c11spBudget > 0; round++) {
+            const candidates = [...found, ...added].filter((m) => inSentence(m) && !dropped.has(m))
+                .map((m) => ({ start: m.start, end: m.end, text: c11spSureFix(line, m), spelling: m.rule === "spelling", m })).filter((f) => f.text !== null);
+            // Deux corrections sûres qui se chevauchent sans dire la même chose : aucune n'est sûre.
+            const same = (f, g) => f.start === g.start && f.end === g.end && f.text === g.text;
+            const fixes = candidates.filter((f, k) => !candidates.some((g) => overlaps(f, g) && !same(f, g)) && candidates.findIndex((g) => same(f, g)) === k)
+                .sort((a, b) => a.start - b.start);
+            const key = fixes.map((f) => `${f.start}:${f.end}:${f.text}`).join("|");
+            if (!fixes.length || key === applied) {
+                break;  // rien de (nouveau) à appliquer
+            }
+            applied = key;
+            const { text: fixed, shifts } = apply(fixes);
+            c11spBudget--;
+            const back = (pos) => {
+                let last = null;
+                for (const s of shifts) {
+                    if (s.to <= pos) {
+                        last = s;
+                    }
+                }
+                return last ? last.end + pos - last.to : from + pos;
+            };
+            const forward = (pos) => pos - from + shifts.filter((s) => s.end <= pos).reduce((sum, s) => sum + (s.to - s.from) - (s.end - s.start), 0);
+            const again = analyzeLine(fixed, null, technical, false).matches;
+            let progress = false;
+            if (round === 0) {
+                // Deux corrections sûres voisines qui se contredisent (« nous a envoyer » : « a » → à et
+                // « envoyer » → envoyé ; « nous à envoyé » est encore faux) : le modèle de langue préfère
+                // nettement la phrase avec une seule des deux à la phrase avec les deux. On garde celle-là, si
+                // Grammalecte ne trouve plus rien ni autour d'elle ni à la place de l'autre (« nous a envoyé »),
+                // et on retire l'autre, si elle vient de Grammalecte (pas « Mathilde et Bastien s'est
+                // rencontrés » : sans « sont », « s'est » reste faux). Deux corrections qui vont ensemble (« Les enfant sont partit »)
+                // donnent au contraire la phrase la plus probable une fois appliquées toutes les deux.
+                const scoreOf = (list) => self.AriaNgrammes.score("fr", "", apply(list).text, "");
+                // Position du texte d'origine dans une phrase corrigée (hors des morceaux remplacés).
+                const inVersion = (version, pos) => pos - from + version.shifts.filter((s) => s.end <= pos).reduce((sum, s) => sum + (s.to - s.from) - (s.end - s.start), 0);
+                const both = fixes.length > 1 && loadNgrams() ? scoreOf(fixes) : null;
+                for (const f of both === null ? [] : fixes) {
+                    for (const g of fixes) {
+                        if (f.start >= g.start || !close(f, g, 2) || dropped.has(f.m) || dropped.has(g.m)) {
+                            continue;
+                        }
+                        // « a » → à quand « a » est le seul verbe de la proposition (« la brocante a attirer un
+                        // monde fou ») : c'est l'autre correction, le participe, qui est la bonne.
+                        const toA = [f, g].find((x) => /^a$/i.test(line.slice(x.start, x.end)) && x.text.toLowerCase() === "à");
+                        if (toA && ownGrammar(toA.m) && c11spOnlyVerb(line, toA)) {
+                            dropped.add(toA.m);
+                            progress = true;
+                            continue;
+                        }
+                        const versions = [f, g].map((left) => {
+                            const kept = left === f ? g : f;
+                            const version = apply(fixes.filter((x) => x !== left));
+                            const at = version.shifts.find((x) => x.f === kept);
+                            return { left, version, at, score: scoreOf(fixes.filter((x) => x !== left)) };
+                        }).sort((x, y) => y.score - x.score);
+                        const [best, other] = versions;
+                        if (best.score - both < C11SP_SWAP_MARGIN || best.score < other.score || !ownGrammar(best.left.m)
+                            || gc_engine.parse(best.version.text, "FR", false, null, false).some((e) => (e.nStart < best.at.to && best.at.from < e.nEnd)
+                                || (e.nStart < inVersion(best.version, best.left.end) && inVersion(best.version, best.left.start) < e.nEnd))) {
+                            continue;
+                        }
+                        dropped.add(best.left.m);
+                        progress = true;
+                    }
+                }
+                // Faute qui ne tenait qu'à sa voisine (« Mes voisin on encore fait la fête » : « encore » → est
+                // encore, parce que « on » serait le pronom) : sans correction sûre à elle, collée à une
+                // correction sûre, et absente de la phrase corrigée. On la retire. Pas une règle d'Aria.
+                for (const e of found) {
+                    if (inSentence(e) && ownGrammar(e) && !dropped.has(e) && c11spSureFix(line, e) === null && !fixes.some((f) => overlaps(f, e))
+                        && fixes.some((f) => close(f, e)) && !again.some((m) => m.start < forward(e.end) && forward(e.start) < m.end)) {
+                        dropped.add(e);
+                    }
+                }
+                if (progress) {
+                    continue;  // corrections à revoir sans celle qu'on a retirée
+                }
+            }
+            for (const m of again) {
+                if (m.kind !== "grammaire" || !C11SP_CHAINED.test(m.rule) || shifts.some((s) => m.start < s.to && s.from < m.end)) {
+                    continue;
+                }
+                const start = back(m.start);
+                const end = back(m.end);
+                const written = line.slice(start, end);
+                const suggestions = m.suggestions.filter((sugg) => sugg !== "" && sugg !== written);
+                // Mot à majuscule au milieu de la phrase (« des nouveau-nés Scorpion ») : un nom propre.
+                const named = /^\p{Lu}/u.test(written) && /\p{L}/u.test(line.slice(from, start));
+                // Accord d'un mot placé avant un mot corrigé en orthographe (« de la muscu » → musc, puis
+                // « la » → le) : la retouche a pu changer le genre ou le nombre ; seule la suite compte.
+                const before = fixes.some((f) => f.spelling && f.start >= end && !/[,;:.!?]/.test(line.slice(end, f.start)));
+                // Une faute en masque une autre tout près d'elle : à deux mots au plus d'une correction appliquée.
+                const near = fixes.some((f) => close(f, { start, end }, C11SP_NEAR));
+                if (!suggestions.length || named || before || !near || [...found, ...added].some((k) => !dropped.has(k) && k.start < end && start < k.end)) {
+                    continue;
+                }
+                const moved = { ...m, start, end, suggestions };
+                added.push(moved);
+                progress = true;
+            }
+            if (!progress) {
+                break;
+            }
+        }
+    }
+    return { added, dropped };
+}
+
 function check(text, formal = false, repetitionDistance = 0) {
     setFormal(formal);
     fitBudget = FIT_BUDGET;
+    c11spBudget = C11SP_BUDGET;
     const start = performance.now();
     const matches = [];
     // Passages qu'une règle d'Aria juge justes (« Seul toi peux ») : le modèle de langue n'y propose rien.
@@ -2445,77 +3058,11 @@ function check(text, formal = false, repetitionDistance = 0) {
     let previous = null;
     for (const line of text.split("\n")) {
         if (line.trim() !== "") {
-            const grammar = dropFamiliarAvoirEte(gc_engine.parse(line, "FR", false, null, false)).map((err) => ({
-                start: err.nStart,
-                end: err.nEnd,
-                kind: grammalecteKind(err),
-                detail: /^g\d__neg_/.test(err.sRuleId) ? "français soigné" : err.sType,
-                message: err.sMessage,
-                suggestions: (err.aSuggestions || []).map((sugg) => followCase(line.slice(err.nStart, err.nEnd), sugg)),
-                rule: err.sRuleId,
-            // Campagne 11 : une remarque dont toutes les corrections redonnent le texte tel quel (« en faire à
-            // sa tête » → « à sa tête », « ne pas le vouloir » → « vouloir ») ne signale rien.
-            })).filter((e) => !(e.suggestions.length && e.suggestions.every((sugg) => sugg === line.slice(e.start, e.end))));
-            const { grammar: independent, extra: aria, vetoes, hints } = addHomophones(line, participleAfterNoun(line, orderParticiples(line, resolveAOrInfinitive(line, vetoPretPres(line, grammar)))));
-            const extra = orderFutureConditional(line, orderConjugation(line, aria));
+            const { matches: found, vetoes } = analyzeLine(line, previous, technical);
+            // Campagne 11 : fautes qu'on ne voit qu'une fois les autres corrigées (seconde passe).
+            const { added, dropped } = chainedErrors(line, found, technical);
             vetoed.push(...vetoes.map((v) => ({ start: offset + v.start, end: offset + v.end })));
-            const grouped = preferAriaAgreement(line, preferNounGender(line, orderSubjunctive(line, orderFutureConditional(line, orderConjugation(line, orderParticiples(line, groupLinkedErrors(line, dropDependents(line, swapHomophones(line, independent, vetoes))).filter((m) => !extra.some((h) => m.start < h.end && m.end > h.start))))))), hints);
-            // Les suggestions suivent l'apostrophe du texte : droite ('), sauf si le texte n'emploie que la courbe (’).
-            const apostrophe = line.includes("’") && !line.includes("'") ? "’" : "'";
-            const withApostrophe = (list) => list.map((sugg) => sugg.replace(/['’]/g, apostrophe));
-            for (const match of [...grouped, ...extra]) {
-                matches.push({ ...match, suggestions: withApostrophe(match.suggestions), start: offset + match.start, end: offset + match.end });
-            }
-            const capital = capitalAtStart(line, previous);
-            if (capital) {
-                const covering = matches.filter((m) => m.start <= offset + capital.start && m.end > offset + capital.start && m.rule !== "spelling");
-                if (covering.length) {
-                    // Une autre faute sur le premier mot (« personnes ne… ») : sa correction prend la majuscule.
-                    for (const m of covering) {
-                        m.suggestions = m.suggestions.map((sugg) => (sugg ? sugg[0].toUpperCase() + sugg.slice(1) : sugg));
-                    }
-                } else {
-                    matches.push({ ...capital, start: offset + capital.start, end: offset + capital.end });
-                }
-            }
-            const commands = commandSpans(line);
-            for (const err of spellChecker.parseParagraph(line)) {
-                if (capital && err.nStart === capital.start && spellChecker.isValid(capital.suggestions[0])) {
-                    continue;  // « ok » au début : c'est la majuscule qui manque (Ok), pas l'orthographe
-                }
-                const lower = err.sValue.toLowerCase();
-                if (IT_WORDS.has(lower) || TOOL_NAMES.has(lower) || FAMILIAR_WORDS.has(lower)) {
-                    continue;  // jargon informatique courant (switch, backup, firewall…), outils, mots familiers (placo)
-                }
-                const before = line.slice(0, err.nStart);
-                const context = spellingContext(before);
-                if (technical && toolName(err.sValue, context)) {
-                    continue;  // nom d'outil inconnu dans un passage technique (« sur web-prod-03, nginx refusait »)
-                }
-                if (IDENTIFIER.test(err.sValue) || commands.some(([from, to]) => from <= err.nStart && err.nEnd <= to)) {
-                    continue;  // identifiant (DisplayName), ligne de commande (« systemctl restart mariadb »)
-                }
-                if (likelyProperNoun(err.sValue, before, context, line.slice(err.nEnd))) {
-                    continue;  // nom propre ou marque inconnue (Elegoo, Captur), prénom sujet en tête de phrase (Ziri)
-                }
-                if (c11prSpared(err.sValue, line, err.nStart, err.nEnd)) {
-                    continue;  // campagne 11 : nom de langue, préfixe savant, interjection, lettre seule, mot cité
-                }
-                matches.push({
-                    start: offset + err.nStart,
-                    end: offset + err.nEnd,
-                    kind: "orthographe",
-                    detail: "spelling",
-                    message: "Mot absent du dictionnaire.",
-                    suggestions: withApostrophe(fitInSentence(line, err.nStart, err.nEnd, contextRerank(line, err.nStart, err.nEnd, spellSuggestions(err.sValue, context)))),
-                    rule: "spelling",
-                });
-            }
-            for (const voila of voilaWithoutAccent(line)) {
-                if (!matches.some((m) => m.start < offset + voila.end && offset + voila.start < m.end)) {
-                    matches.push({ ...voila, start: offset + voila.start, end: offset + voila.end });
-                }
-            }
+            matches.push(...[...found.filter((m) => !dropped.has(m)), ...added].map((m) => ({ ...m, start: offset + m.start, end: offset + m.end })));
         }
         offset += line.length + 1;
         if (line.trim() !== "") {
