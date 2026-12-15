@@ -1436,7 +1436,9 @@ function imperativeOpening(before) {
     return morphs.some((m) => /:E:/.test(m)) && !morphs.some((m) => /:N/.test(m)) && !morphs.some((m) => WHERE_VERBS.has(m.slice(1, m.indexOf("/"))));
 }
 
-function swapHomophones(line, grammar) {
+// Campagne 11 : sauf sur un mot qu'une règle d'Aria juge juste (veto « _voisin », voir campagne11Precision :
+// « Mamie a adorer les photos » : « a » est l'auxiliaire, la faute est sur l'infinitif).
+function swapHomophones(line, grammar, vetoes = []) {
     const candidates = grammar.filter((e) => SWAP_RULES.test(e.rule) && !/pleo|typo|esp|apos|maj|nbsp|redon/.test(e.rule));
     if (candidates.length === 0 || grammar.length > MAX_SWAP_ERRORS || !loadNgrams()) {
         return grammar;
@@ -1466,6 +1468,9 @@ function swapHomophones(line, grammar) {
         const around = words.filter((w, k) => k >= first - SWAP_WINDOW && k <= last + 1 && w.start >= from && w.end <= to);
         let chosen = null;
         for (const word of around) {
+            if (vetoes.some((v) => v.rule?.test("aria_homophone_voisin") && v.start <= word.start && word.end <= v.end)) {
+                continue;
+            }
             const own = self.AriaNgrammes.fit("fr", line.slice(0, word.start), word.text, line.slice(word.end));
             const forms = SWAPS.get(word.text.toLowerCase().replace("’", "'"));
             if (!forms) {
@@ -1617,7 +1622,9 @@ const TOOL_NAMES = new Set(["nginx", "certbot", "systemd", "systemctl", "journal
 
 // Mots familiers d'usage courant, absents du dictionnaire : « le placo », « tu es dispo ? », « l'aprèm ».
 const FAMILIAR_WORDS = new Set(["placo", "placos", "placoplâtre", "dispo", "dispos", "exam", "exams", "aprèm", "aprèms", "aprem", "aprems", "réu",
-    "réus", "covoit", "brico", "dej", "déj", "rdv"]);
+    "réus", "covoit", "brico", "dej", "déj", "rdv",
+    // Campagne 11 : « la muscu », « du déo », « une douche rapidos », « Nan, merci », « Ok, ça marche », « les devs ».
+    "muscu", "déo", "déos", "rapidos", "calmos", "alcolo", "alcolos", "plastoc", "nan", "ok", "dev", "devs"]);
 
 // Passage technique : nom de machine (web-prod-03), chemin, adresse IP, option de commande, fichier de
 // configuration, adresse web, code entre accents graves, version, sigle d'informatique.
@@ -1746,8 +1753,12 @@ const OPENS_BEFORE_NOUN = /:W|:G:[UCJDR]|:[YJAE](?=[:/]|$)/;
 // Écris), un pronom proche (« Ell a mangé » → Elle, « Quelqun a appelé » → Quelqu'un), ou un mot
 // courant tout proche qui peut ouvrir la phrase (« Pouquoi est-il parti ? » → Pourquoi). Un nom
 // propre proche ne compte pas : « Yanni » n'est pas une faute pour Yann, ni « Marika » pour Mariko.
+// Campagne 11 : de même devant une virgule ou un deux-points (« Ziri, reste à la maison »,
+// « Tatoeba : … ») ; là, n'importe quel mot courant tout proche fait soupçonner une faute, nom compris
+// (« Bonjoru, … » → Bonjour, « Résolutoin : … » → Résolution). Et un prénom connu qui ne diffère que
+// par les accents est une autre graphie, pas une faute (« Felix ira avec elle », « Leon était là »).
 function startingName(word, context, after) {
-    const position = subjectPosition(after);
+    const position = subjectPosition(after) ?? (/^\s*[,:]/.test(after) ? "pause" : null);
     if (!position || COMMON_MISSPELLINGS[word.toLowerCase()] || barbarismSuggestions(word).confident) {
         return false;
     }
@@ -1763,9 +1774,25 @@ function startingName(word, context, after) {
     let scored = null;
     return !spellSuggestions(word, context).slice(0, 3).some((candidate) => {
         const low = candidate.toLowerCase();
-        const variant = spellChecker.getMorph(candidate).some((m) => /:M/.test(m)) && nameVariant(word, candidate);  // « Matéo » et non Mateo
+        const morphs = spellChecker.getMorph(candidate);
+        const firstName = morphs.length > 0 && morphs.every((m) => /:M1/.test(m));  // « Felix » et Félix (campagne 11)
+        const variant = (morphs.some((m) => /:M/.test(m)) && nameVariant(word, candidate)) || firstName;  // « Matéo » et non Mateo
         if ((plain(candidate) === plain(word) && !variant) || (standaloneSubject(candidate) && near(low))) {
             return true;
+        }
+        if (position === "pause") {
+            // Un mot du dictionnaire (pas un nom propre) à une faute de frappe simple, quelle que soit sa
+            // fréquence (« bonjour » est rare dans la table des fréquences), ou une faute d'oreille courante
+            // (« Apparament » → Apparemment) ; « Ziri » → Zizi n'en est pas une.
+            // (« Appelez-moi » compte ; « Le cornu », deux mots, non : « Lecornu, c'est… » est un nom ; un passé
+            // simple seul non plus : « Tanina, ta fille… » n'est pas une faute pour « Tanna ».) L'apostrophe et
+            // les accents ne comptent pas : « Aujourdui » → Aujourd'hui.
+            const rareTense = morphs.length > 0 && morphs.every((m) => /:V[^/]*:(?:Is|Sq)/.test(m) && !/:(?:Ip|Iq|If|K|Sp|E|Y|Q)(?=[:/]|$)/.test(m));
+            if (candidate.includes(" ") || rareTense || (morphs.length > 0 && morphs.every((m) => /:M/.test(m)))) {
+                return false;
+            }
+            scored ??= new Map(scoredEditCandidates(word, context));
+            return c11prTypoCost(plain(word), plain(candidate)) <= 0.9 || (scored.get(low) ?? Infinity) <= 0.9;
         }
         if (commonness(low) < 0.6 || !spellChecker.getMorph(low).some((m) => opens.test(m))) {
             return false;
@@ -1776,10 +1803,12 @@ function startingName(word, context, after) {
 }
 
 // Autre graphie d'un prénom plutôt que faute : l'accent que le texte a mis exprès (« Matéo » et non
-// Mateo), une consonne simple ou double (« Matéo » et non Mattéo).
+// Mateo), une consonne simple ou double (« Matéo » et non Mattéo). Campagne 11 : pas un accent déplacé,
+// qui retire au nom l'un des siens (« Nöel » pour Noël).
 function nameVariant(word, name) {
     if (word.length === name.length && stripAccents(word) === stripAccents(name)) {
-        return [...word].some((letter, i) => letter !== stripAccent(letter) && name[i] !== letter);
+        return [...word].some((letter, i) => letter !== stripAccent(letter) && name[i] !== letter)
+            && [...name].every((letter, i) => letter === stripAccent(letter) || word[i] === letter);
     }
     const single = (text) => text.toLowerCase().replace(/(\p{L})\1/gu, "$1");
     return single(word) === single(name) && spellChecker.getMorph(name).some((m) => /:M1/.test(m));
@@ -1801,7 +1830,9 @@ function likelyProperNoun(word, before, context, after = "") {
     }
     const limit = word.length >= 8 ? 2 : 1;
     const close = spellSuggestions(word, context).slice(0, 3)
-        .filter((c) => spellChecker.getMorph(c).some((m) => /:M/.test(m)) && damerau(c.toLowerCase(), word.toLowerCase(), limit) <= limit && !nameVariant(word, c));
+        .filter((c) => spellChecker.getMorph(c).some((m) => /:M/.test(m)) && !nameVariant(word, c) && c11prNameTypo(word, c)
+            // (campagne 11 : un accent déplacé compte pour une seule retouche, « Nöel » → Noël)
+            && (damerau(c.toLowerCase(), word.toLowerCase(), limit) <= limit || stripAccents(c.toLowerCase()) === stripAccents(word.toLowerCase())));
     if (!close.length) {
         return true;
     }
@@ -1813,6 +1844,163 @@ function likelyProperNoun(word, before, context, after = "") {
     }
     const inList = afterNoun || /\p{Lu}[\p{L}'’-]*(?:\s*,|\s+(?:et|ou))\s+$/u.test(before) || /^(?:\s*,|\s+(?:et|ou))\s+\p{Lu}/u.test(after);
     return inList && !close.some((c) => self.AriaFrequences?.known(c) && commonness(c) >= 0.65);
+}
+
+// Campagne 11 (précision) : un nom propre proche ne fait soupçonner une faute que s'il s'agit d'un nom
+// de lieu ou de famille (pas d'un prénom : « Layla » n'est pas une faute pour Leyla, ni « Marika » pour
+// Maria, ni « Willi » pour Will ; les prénoms varient trop), et seulement à un accent près
+// (« Montreal » → Montréal, « Nimes » → Nîmes) ou par une faute de frappe simple (lettre oubliée,
+// doublée, inversée, voisine) sur un nom très courant (« Marseile », « Toulous », « Parris »).
+// « Taza » n'est pas une faute pour Gaza, ni « Tichy » pour Vichy, ni « Hilton » pour Milton. Un prénom
+// très courant compte seulement s'il est écrit comme il se prononce (« Je m'appelle Laurant » → Laurent).
+function c11prNameTypo(word, name) {
+    const morphs = spellChecker.getMorph(name);
+    const cost = c11prTypoCost(word.toLowerCase(), name.toLowerCase());
+    const famous = !!self.AriaFrequences?.known(name) && commonness(name) >= 0.6;
+    if (morphs.some((m) => /:M[P2]/.test(m))) {
+        return cost <= ACCENT_ONLY_COST || (cost <= 0.8 && famous);
+    }
+    // Un accent faux sur un nom qui est aussi un mot ordinaire reste une faute (« les marchés de Nöel » → Noël).
+    if (cost <= ACCENT_ONLY_COST && morphs.some((m) => /:[NA]/.test(m) && !/:M/.test(m))) {
+        return true;
+    }
+    return morphs.some((m) => /:M1/.test(m)) && famous && cost <= 0.5;
+}
+
+// Coût d'une faute de frappe simple qui mène de a à b (mêmes coûts que scoredEditCandidates, sans
+// la fréquence des mots) ; Infinity au-delà d'une retouche.
+function c11prTypoCost(a, b) {
+    if (stripAccents(a) === stripAccents(b)) {
+        return a === b ? 0 : ACCENT_ONLY_COST;
+    }
+    // Graphie d'un même son (« Laurant » → Laurent, « Apparament » → Apparemment).
+    for (const [from, to] of SOUND_SWAPS) {
+        for (let at = a.indexOf(from); at !== -1; at = a.indexOf(from, at + 1)) {
+            if (a.slice(0, at) + to + a.slice(at + from.length) === b) {
+                return at === 0 || at + from.length === a.length ? 0.8 : 0.4;
+            }
+        }
+    }
+    const first = (i) => (i === 0 ? 0.3 : 0);
+    if (a.length === b.length) {
+        const diff = [...a].map((letter, i) => (letter !== b[i] ? i : -1)).filter((i) => i >= 0);
+        if (diff.length === 1) {
+            return substitutionCost(a[diff[0]], b[diff[0]]) + first(diff[0]);
+        }
+        const [i, j] = diff;
+        return diff.length === 2 && j === i + 1 && a[i] === b[j] && a[j] === b[i] ? 0.7 + first(i) : Infinity;
+    }
+    if (Math.abs(a.length - b.length) !== 1) {
+        return Infinity;
+    }
+    const [long, short] = a.length > b.length ? [a, b] : [b, a];
+    let i = 0;
+    while (i < short.length && long[i] === short[i]) {
+        i++;
+    }
+    if (long.slice(i + 1) !== short.slice(i)) {
+        return Infinity;
+    }
+    return (long[i] === long[i - 1] || long[i] === long[i + 1] ? 0.6 : 0.75) + first(i);
+}
+
+// Campagne 11 (précision) : mots absents du dictionnaire qui ne sont pas des fautes.
+// Noms de langues que le dictionnaire ignore (« Je parle le tamazight », « le toki pona », « le klingon »).
+const C11PR_LANGUAGES = new Set(["tamazight", "amazigh", "amazighe", "amazighs", "amazighes", "tamajaq", "tamasheq", "tachelhit", "tarifit", "lojban",
+    "klingon", "kotava", "láadan", "novial", "quenya", "sindarin", "dothraki", "kurmandji", "kurmanji", "sorani", "kannada", "bachkir",
+    "tchouvache", "oudmourte", "komi", "carélien", "dari", "soundanais", "samoan", "aymara", "bélarusse", "shanghaïen"]);
+// Préfixes savants qui forment des mots à la demande (« autodissolution », « métacognitif »,
+// « cognitivo-sémantique », « cyber-physiques ») : du plus long au plus court.
+const C11PR_PREFIXES = ["anthropo", "pseudo", "crypto", "hyper", "infra", "inter", "intra", "macro", "micro", "multi", "neuro", "proto", "psycho", "radio",
+    "socio", "supra", "trans", "ultra", "contre", "extra", "super", "cyber", "pragma", "anti", "auto", "hypo", "info", "méga", "méta", "mini", "maxi", "mono",
+    "nano", "para", "péri", "post", "poly", "semi", "sémio", "télé", "géo", "éco", "bio", "néo", "dés", "sur", "pré", "dé", "ré"].sort((a, b) => b.length - a.length);
+// Suffixes savants qui s'échangent dans une même famille de mots (-logue, -logie ; -isme, -iste).
+const C11PR_SUFFIX_FAMILIES = [["logues", ["logie", "logies"]], ["logue", ["logie", "logique"]], ["logie", ["logue", "logique"]], ["ismes", ["iste", "istes"]],
+    ["isme", ["iste", "istes", "ique"]], ["istes", ["isme"]], ["iste", ["isme"]]];
+// Particules des noms arabes ou berbères, liées par un trait d'union (« la mosquée al-Aqsa », « Djalâl ad-Dîn »).
+const C11PR_NAME_PARTICLE = /^(?:al|el|ad|ed|ar|as|ach|ash|at|az|an|ibn|ben|bin|bou|abou|abu|ould|aït|ait|ath|beni)-\p{Lu}/u;
+
+function c11prKnownPart(part) {
+    return spellChecker.isValid(part) || spellChecker.isValid(part.toLowerCase());
+}
+
+function c11prSpared(word, line, start, end) {
+    const lower = word.toLowerCase();
+    const before = line.slice(0, start);
+    const after = line.slice(end);
+    // Faute connue (« rénumération » → rémunération, « faisez » → faites) : jamais épargnée.
+    if (COMMON_MISSPELLINGS[lower] || COMMON_MISSPELLED_STEMS.some(([wrong]) => lower.startsWith(wrong)) || barbarismSuggestions(word).confident) {
+        return false;
+    }
+    // Nom de langue (« le tamazight », « Je parle kurmandji », « Le toki pona est une langue construite »).
+    if (C11PR_LANGUAGES.has(lower) || (lower === "toki" && /^\s+pona\b/iu.test(after)) || (lower === "pona" && /\btoki\s+$/iu.test(before))) {
+        return true;
+    }
+    // Lettre seule hors du fil du texte : alphabet énuméré (« a, b, c, ç, d »), « la lettre ß ».
+    // « Á l'heure » (lettre suivie d'un mot) reste une faute.
+    if ([...word].length === 1 && !/^\s+\p{L}/u.test(after)) {
+        return true;
+    }
+    // Interjection aux lettres répétées (« Ohhh ! », « Aah », « Pfff… », « Arrgghh ! ») : la même, une fois
+    // les répétitions réduites, est une interjection du dictionnaire (oh, ah, pff, argh).
+    if (/(\p{L})\1/u.test(lower)) {
+        const forms = [lower.replace(/(\p{L})\1+/gu, "$1"), lower.replace(/(\p{L})\1{2,}/gu, "$1$1")];
+        if (forms.some((form) => spellChecker.getMorph(form).some((m) => /:J/.test(m)))) {
+            return true;
+        }
+    }
+    if (word.includes("-")) {
+        // « al-Aqsa », « ad-Dîn », « Aït-Ouabane ».
+        if (C11PR_NAME_PARTICLE.test(word)) {
+            return true;
+        }
+        // Composé savant : un préfixe ou un élément en -o, puis des mots du dictionnaire
+        // (« cognitivo-sémantique », « socio-écologique », « intra-actif », « ischio-jambiers »).
+        // « tout-à-l'heure », « porte-feuille » restent soulignés : aucun préfixe.
+        const parts = word.split("-");
+        const combining = (part) => C11PR_PREFIXES.includes(part.toLowerCase()) || /^\p{Ll}{3,}o$/u.test(part);
+        if (parts.length >= 2 && parts.every(Boolean) && c11prKnownPart(parts.at(-1)) && parts.slice(0, -1).some(combining)
+            && parts.slice(0, -1).every((part) => combining(part) || c11prKnownPart(part))) {
+            return true;
+        }
+        return false;
+    }
+    // Préfixe savant soudé à un mot du dictionnaire (« autodissolution », « métamatériaux », « réanticipe »),
+    // quand aucune faute de frappe simple n'explique le mot : « réprendre » (→ reprendre), « révenir » restent.
+    const prefix = C11PR_PREFIXES.find((p) => lower.startsWith(p) && lower.length - p.length >= 4 && spellChecker.isValid(lower.slice(p.length)));
+    if (prefix && !nearWord(word)) {
+        return true;
+    }
+    // Dérivé savant d'un mot du dictionnaire, de la même famille (« néonatologue » ← néonatologie,
+    // « apidologue » ← apidologie, « fiabilisme » ← fiabiliste), qu'aucune faute de frappe simple n'explique.
+    const family = C11PR_SUFFIX_FAMILIES.find(([suffix]) => lower.endsWith(suffix) && lower.length - suffix.length >= 4);
+    if (family && family[1].some((other) => spellChecker.isValid(lower.slice(0, -family[0].length) + other)) && !nearWord(word)) {
+        return true;
+    }
+    // Mot seul entre guillemets, qu'aucune faute de frappe simple n'explique, et qu'on présente comme un mot
+    // cité : nom à majuscule, lettres étrangères, ou « le mot … », « … signifie » (« le mot « sword » »,
+    // « « gol » signifie “vide” », « « Sverige » »). « Il m'a répondu « dacord » » reste souligné.
+    if (/[«"“]\s*$/u.test(before) && /^\s*[»"”]/u.test(after) && !nearWord(word)) {
+        const named = /^\p{Lu}/u.test(word) || /[^a-zàâäçéèêëîïôöùûüÿœæ'’-]/u.test(lower);
+        const cited = /(?<!\p{L})(?:mot|mots|terme|nom|expression|verbe|substantif|adjectif|préfixe|suffixe|appelle|appelons|appellent|appelait|nommé|nommée|baptisé)(?!\p{L})(?:\s+[\p{L}-]+){0,2}\s*[«"“]\s*$/iu.test(before)
+            || /^\s*[»"”]\s*,?\s*(?:signifie|signifiant|veut dire|voulant dire|se dit|désigne)(?!\p{L})/iu.test(after);
+        if (named || cited) {
+            return true;
+        }
+    }
+    // Citation en langue étrangère (« heute Morgen », « bobby pin ») : au moins deux mots inconnus du
+    // dictionnaire, plus de la moitié de la citation. Même règle que names.js, mais comptée sur le
+    // dictionnaire : les noms propres épargnés plus haut ne font plus tomber le compte sous deux.
+    const open = Math.max(before.lastIndexOf("«"), before.lastIndexOf("“"), before.lastIndexOf("\""));
+    const close = open >= 0 ? line.slice(open + 1).search(/[»”"]/u) : -1;
+    if (open >= 0 && close >= 0 && open + 1 + close >= end) {
+        const words = line.slice(open + 1, open + 1 + close).match(/\p{L}[\p{L}'’-]*/gu) ?? [];
+        const unknown = words.filter((w) => !c11prKnownPart(w)).length;
+        if (unknown >= 2 && unknown * 2 > words.length) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // « Tu pourrai m'appeler ? », « Je serait là demain », « Je vous saurez gré » : Grammalecte corrige la
@@ -2260,11 +2448,13 @@ function check(text, formal = false, repetitionDistance = 0) {
                 message: err.sMessage,
                 suggestions: (err.aSuggestions || []).map((sugg) => followCase(line.slice(err.nStart, err.nEnd), sugg)),
                 rule: err.sRuleId,
-            }));
+            // Campagne 11 : une remarque dont toutes les corrections redonnent le texte tel quel (« en faire à
+            // sa tête » → « à sa tête », « ne pas le vouloir » → « vouloir ») ne signale rien.
+            })).filter((e) => !(e.suggestions.length && e.suggestions.every((sugg) => sugg === line.slice(e.start, e.end))));
             const { grammar: independent, extra: aria, vetoes, hints } = addHomophones(line, participleAfterNoun(line, orderParticiples(line, resolveAOrInfinitive(line, vetoPretPres(line, grammar)))));
             const extra = orderFutureConditional(line, orderConjugation(line, aria));
             vetoed.push(...vetoes.map((v) => ({ start: offset + v.start, end: offset + v.end })));
-            const grouped = preferAriaAgreement(line, preferNounGender(line, orderSubjunctive(line, orderFutureConditional(line, orderConjugation(line, orderParticiples(line, groupLinkedErrors(line, dropDependents(line, swapHomophones(line, independent))).filter((m) => !extra.some((h) => m.start < h.end && m.end > h.start))))))), hints);
+            const grouped = preferAriaAgreement(line, preferNounGender(line, orderSubjunctive(line, orderFutureConditional(line, orderConjugation(line, orderParticiples(line, groupLinkedErrors(line, dropDependents(line, swapHomophones(line, independent, vetoes))).filter((m) => !extra.some((h) => m.start < h.end && m.end > h.start))))))), hints);
             // Les suggestions suivent l'apostrophe du texte : droite ('), sauf si le texte n'emploie que la courbe (’).
             const apostrophe = line.includes("’") && !line.includes("'") ? "’" : "'";
             const withApostrophe = (list) => list.map((sugg) => sugg.replace(/['’]/g, apostrophe));
@@ -2302,6 +2492,9 @@ function check(text, formal = false, repetitionDistance = 0) {
                 }
                 if (likelyProperNoun(err.sValue, before, context, line.slice(err.nEnd))) {
                     continue;  // nom propre ou marque inconnue (Elegoo, Captur), prénom sujet en tête de phrase (Ziri)
+                }
+                if (c11prSpared(err.sValue, line, err.nStart, err.nEnd)) {
+                    continue;  // campagne 11 : nom de langue, préfixe savant, interjection, lettre seule, mot cité
                 }
                 matches.push({
                     start: offset + err.nStart,
