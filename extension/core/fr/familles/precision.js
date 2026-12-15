@@ -590,6 +590,14 @@ Homophones.famille("precision", (outils) => {
                 }
                 if (count >= 2 && linked && text(last - 1) === "et") {
                     veto(token, /^g\w*__gn_/, tokens[last].end);
+                    // Et le pluriel du nom que proposent les règles d'Aria sur ce passage (« troisième » →
+                    // troisièmes) : elles se taisaient tant que Grammalecte y signalait déjà quelque chose.
+                    for (let n = outils.currentResults.length - 1; n >= 0; n--) {
+                        const r = outils.currentResults[n];
+                        if (r.start >= token.start && r.end <= tokens[last].end && /_pluriel_nom$/.test(r.rule)) {
+                            outils.currentResults.splice(n, 1);
+                        }
+                    }
                 }
             }
 
