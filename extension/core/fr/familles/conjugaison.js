@@ -642,13 +642,12 @@ Homophones.famille("conjugaison", (outils) => {
                 // (« il est temps que », « il est très important que » ; pas « c'est ce temps qu'on croit avoir ».)
                 trigger ||= C10_SUBJ_ADJ.has(prev.lower) && (ETRE_FINITE.has(text(i - 2))
                     || (ETRE_FINITE.has(text(i - 3)) && ["très", "vraiment", "plus", "si", "bien", "grand", "absolument", "pas", "trop", "assez", "particulièrement", "tout"].includes(text(i - 2))));
-                // Campagne 12 : sentiment ou jugement sur un fait, qui appelle aussi le subjonctif : « je doute qu'il
-                // puisse », « il suffit que tu viennes », « je m'étonne qu'il soit », « je suis content que tu sois
-                // venu », « en attendant qu'il revienne ». Pas après une comparaison (« plus heureux que tu ne crois »),
-                // ni « je ne doute pas que » (l'indicatif y est admis : vu en t, qui vaut alors « pas »).
-                // (« se douter que » veut dire soupçonner : l'indicatif, « je me doute bien que vous avez trouvé ».)
-                trigger ||= verbMorph.some((m) => C12CJ_SUBJ_VERBS.has(lemmaOf(m)) && !(lemmaOf(m) === "douter" && ["me", "m'", "te", "t'", "se", "s'", "nous", "vous"].includes(text(t - 1)))) && !["sans", "nul", "aucun", "aucune"].includes(text(t - 1))
-                    && !PREPOSITIONS.has(text(t - 1)) && !["d'", "du"].includes(text(t - 1)) && !ALL_DETS.has(text(t - 1));
+                // Campagne 12 : sentiment ou jugement sur un fait, qui appelle aussi le subjonctif : « il suffit que tu
+                // viennes », « je m'étonne qu'il soit », « qu'importe que vous le croyiez », « je suis content que tu
+                // sois venu », « en attendant qu'il revienne ». Pas après une comparaison (« plus heureux que tu ne
+                // crois »). (« douter » est retiré au correctif d'intégration : l'indicatif y reste admis quand le fait est
+                // tenu pour réel, « qui doute que l'Amérique est un lieu où tout est possible ».)
+                trigger ||= verbMorph.some((m) => C12CJ_SUBJ_VERBS.has(lemmaOf(m))) && !PREPOSITIONS.has(text(t - 1)) && !["d'", "du"].includes(text(t - 1)) && !ALL_DETS.has(text(t - 1));
                 trigger ||= prev.lower === "attendant" && text(i - 2) === "en";
                 trigger ||= C12CJ_EMOTION_ADJ.has(prev.lower) && !restrictive && (ETRE_FINITE.has(text(i - 2)) || ["être", "été"].includes(text(i - 2))
                     || ((ETRE_FINITE.has(text(i - 3)) || ["être", "été"].includes(text(i - 3))) && ["très", "vraiment", "bien", "pas", "assez", "tout", "sincèrement", "profondément"].includes(text(i - 2))));
@@ -977,7 +976,7 @@ Homophones.famille("conjugaison", (outils) => {
     // (Pas « s'assurer que », qui appelle le subjonctif : « elle s'assure que sa famille ait… ».)
     // Campagne 12 : aussi les verbes qui constatent ou apprennent un fait (« je sais qu'il peut », « je vois que tu
     // es là », « cela montre qu'il a raison »).
-    const C11CJ_INDICATIVE_GOVERNORS = new Set(["espérer", "penser", "croire", "affirmer", "constater", "garantir", "certifier", "savoir", "voir", "remarquer", "apprendre", "trouver", "montrer", "prouver", "apercevoir", "deviner"]);
+    const C11CJ_INDICATIVE_GOVERNORS = new Set(["espérer", "penser", "croire", "affirmer", "constater", "garantir", "certifier", "savoir", "voir", "remarquer", "apprendre", "trouver", "montrer", "prouver", "deviner"]);
 
     const C11CJ_SAY = new Set(["dire", "promettre", "jurer", "assurer", "annoncer", "écrire", "expliquer", "affirmer", "prévenir", "confirmer", "penser", "croire", "savoir", "espérer", "imaginer", "garantir", "certifier", "déclarer", "indiquer", "préciser", "répondre", "répéter", "estimer", "juger", "prévoir"]);
 
@@ -1257,9 +1256,11 @@ Homophones.famille("conjugaison", (outils) => {
                 }
                 const ne = ["ne", "n'"].includes(text(n));
                 // (Un verbe à l'impératif, en tête de phrase, exprime un souhait : « Espérons que ce soit temporaire ».)
-                const governor = word(g) && !has(tokens[g], /:N/) && g > s0 ? morph(tokens[g]).filter((m) => /:V[^/]*:(Ip|Iq|If|K|Is)/.test(m)).map(lemma) : [];
+                // (Campagne 12, correctif d'intégration : un verbe qui a déjà son complément direct, « Celui qui l'aperçoit,
+                // qu'il nous le dise », ne gouverne pas le « que » qui suit.)
+                const governor = word(g) && !has(tokens[g], /:N/) && g > s0 && !["le", "la", "les", "l'"].includes(text(g - 1)) ? morph(tokens[g]).filter((m) => /:V[^/]*:(Ip|Iq|If|K|Is)/.test(m)).map(lemma) : [];
                 // (Campagne 12 : aussi « il est clair, évident, vrai que ».)
-                const sure = /^(?:sûre?s?|certaine?s?|convaincue?s?|persuadée?s?|clair|évident|vrai|manifeste|indéniable|incontestable)$/.test(text(g)) && ETRE_FINITE.has(text(g - 1)) && !["ne", "n'"].includes(text(g - 2));
+                const sure = /^(?:sûre?s?|certaine?s?|convaincue?s?|persuadée?s?|clair|vrai|manifeste|indéniable|incontestable)$/.test(text(g)) && ETRE_FINITE.has(text(g - 1)) && !["ne", "n'"].includes(text(g - 2));
                 if (v && !v.punct && /^\p{Ll}/u.test(v.text)) {
                     // (« ailles » : aussi « ailler », verbe rare, au présent ; on garde la lecture d'« aller ».)
                     const sp = morph(v).find((m) => /:V[^/]*:Sp/.test(m) && !/:(Ip|Iq|If|K|Is)/.test(m)) ?? morph(v).find((m) => /:V[^/]*:Sp/.test(m));
@@ -1611,10 +1612,14 @@ Homophones.famille("conjugaison", (outils) => {
     const C12CJ_FACT_BEFORE_QUE_VERBLESS = new Set(["parce", "pendant", "tandis", "alors"]);
     // Mots qui ouvrent une proposition (son sujet vient juste après).
     const C12CJ_HEADS = new Set(["que", "qu'", "qui", "dont", "où", "si", "s'", "quand", "lorsque", "lorsqu'", "puisque", "puisqu'", "comme", "car", "mais", "puis", "et", "ou", "donc", "or", "ni"]);
-    // Verbes de sentiment ou de jugement qui appellent le subjonctif (« je doute qu'il puisse »), en plus de ceux
+    // Verbes de sentiment ou de jugement qui appellent le subjonctif (« il suffit que tu viennes »), en plus de ceux
     // de la campagne 10 ; et adjectifs de sentiment après « être » (« je suis content que tu sois venu »).
-    const C12CJ_SUBJ_VERBS = new Set(["douter", "suffire", "mériter", "tolérer", "supporter", "apprécier", "réjouir", "étonner", "importer"]);
+    const C12CJ_SUBJ_VERBS = new Set(["suffire", "mériter", "tolérer", "supporter", "apprécier", "réjouir", "étonner", "importer"]);
     const C12CJ_EMOTION_ADJ = new Set(["content", "contente", "contents", "contentes", "heureux", "heureuse", "heureuses", "ravi", "ravie", "ravis", "ravies", "désolé", "désolée", "désolés", "désolées", "triste", "tristes", "fier", "fière", "fiers", "fières", "surpris", "surprise", "surprises", "étonné", "étonnée", "étonnés", "étonnées", "déçu", "déçue", "déçus", "déçues", "fâché", "fâchée", "fâchés", "fâchées", "navré", "navrée", "navrés", "navrées", "soulagé", "soulagée", "soulagés", "soulagées", "furieux", "furieuse", "furieuses", "choqué", "choquée", "choqués", "choquées", "enchanté", "enchantée", "enchantés", "enchantées", "honteux", "honteuse", "honteuses"]);
+    // Mots de comparaison avant « que » (« Personne d'autre que vous », « plus grand que nous »).
+    const C12CJ_COMPARATIVES = new Set(["autre", "autres", "plus", "moins", "aussi", "autant", "mieux", "pire", "même", "mêmes", "tel", "telle", "tels", "telles", "davantage", "plutôt", "meilleur", "meilleure", "meilleurs", "meilleures", "moindre", "si", "tant"]);
+    // Verbes de mouvement suivis d'un infinitif de but (« il est venu enchanter », « elle part chercher »).
+    const C12CJ_MOTION = new Set(["aller", "venir", "partir", "courir", "monter", "descendre", "rentrer", "sortir", "passer", "retourner", "revenir", "accourir", "filer", "envoyer"]);
     const C12CJ_TENSES = ["Ip", "If", "K", "Iq", "Is", "Sp"];
 
     function campagne12Conjugaison(tokens, push, line) {
@@ -1829,7 +1834,9 @@ Homophones.famille("conjugaison", (outils) => {
             }
             // (« C'est moi qui les leur avais… » : après « qui », et des pronoms compléments, ce n'est pas un groupe nominal.)
             const h = clauseHeadAt(i);
-            const number = CLITICS.has(text(i - 1)) || text(h - 1) === "qui" ? null : nounGroup(h, i);
+            // (Correctif d'intégration : « Si un jour tu partais » : « un jour » est un complément de temps, et le sujet
+            // est le pronom juste avant le verbe.)
+            const number = CLITICS.has(text(i - 1)) || SUBJECT_PERSON[text(i - 1)] || text(h - 1) === "qui" || isTimeComplement(tokens, h) ? null : nounGroup(h, i);
             if (!number || new Set(readings.map(lemma)).size !== 1 || new Set(readings.map(tenseIn)).size !== 1) {
                 return;
             }
@@ -1986,7 +1993,7 @@ Homophones.famille("conjugaison", (outils) => {
                     return false;
                 }
                 k++;
-                while (k < e && word(k) && has(tokens[k], /:[AQ]/) && !has(tokens[k], /:V[^/]*:(Ip|Iq|Is|If|K)/)) {
+                while (k < e && word(k) && !SUBJECT_PERSON[text(k)] && has(tokens[k], /:[AQ]/) && !has(tokens[k], /:V[^/]*:(Ip|Iq|Is|If|K)/)) {
                     k++;
                 }
                 return true;
@@ -2241,11 +2248,13 @@ Homophones.famille("conjugaison", (outils) => {
             // (« si tard », « si vite » : « si » adverbe, suivi d'un adjectif ou d'un adverbe, n'ouvre pas de subordonnée.)
             const subordinateAfter = tokens.slice(i + 1, sentenceEnd(i)).some((t, n) => ["que", "qu'", "quand", "lorsque", "lorsqu'", "parce", "pendant", "tandis", "comme", "si", "s'", "où", "qui", "dont", "puisque", "puisqu'"].includes(t.lower)
                 && !(t.lower === "si" && word(i + 2 + n) && (has(tokens[i + 2 + n], /:W/) || isPureAdjective(tokens[i + 2 + n])) && !SUBJECT_PERSON[text(i + 2 + n)] && !ALL_DETS.has(text(i + 2 + n))));
-            const allowed = (!opener && subordinateAfter) || opener && ((opener.text === ",") || ["car", "mais", "comme"].includes(opener.lower) || (["que", "qu'"].includes(opener.lower) && ((C12CJ_FACT_BEFORE_QUE_VERBLESS.has(text(h - 2)) && !c12AdverbAfterVerb(h - 2)) || (word(h - 2) && morph(tokens[h - 2]).some((m) => /:V[^/]*:(Ip|Iq|Is|Q)/.test(m) && C11CJ_SAY.has(lemma(m)))))) || ["puisque", "puisqu'"].includes(opener.lower));
+            const allowed = (!opener && subordinateAfter) || opener && ((opener.text === ",") || ["car", "mais"].includes(opener.lower) || (["que", "qu'"].includes(opener.lower) && ((C12CJ_FACT_BEFORE_QUE_VERBLESS.has(text(h - 2)) && !c12AdverbAfterVerb(h - 2)) || (word(h - 2) && morph(tokens[h - 2]).some((m) => /:V[^/]*:(Ip|Iq|Is|Q)/.test(m) && C11CJ_SAY.has(lemma(m)))))) || ["puisque", "puisqu'"].includes(opener.lower));
             // (« Le fait de pouvoir regarder » : le dernier mot du groupe est un infinitif qui appelle le suivant.)
             // (Un verbe qui appelle l'infinitif plus tôt dans la phrase peut le gouverner par-dessus une ellipse : « quand
             // pourra ton fils te presser sur son sein, mes yeux fixer tes yeux, ma main serrer ta main ».)
-            const governed = tokens.slice(s0, h).some((t) => finiteHere(t) && morph({ text: t.text.split("-")[0], punct: false }).some((m) => /:V/.test(m) && (C12CJ_INF_GOVERNORS.has(lemma(m)) || C12CJ_CAUSATIVE.has(lemma(m)))));
+            // (Correctif d'intégration : aussi un participe ou un infinitif de ces verbes, et les verbes de mouvement qui
+            // annoncent un but, « est venu comme une fée magique enchanter mon univers ».)
+            const governed = tokens.slice(s0, h).some((t) => !t.punct && morph({ text: t.text.split("-")[0], punct: false }).some((m) => /:V[^/]*:(Ip|Iq|Is|If|K|Sp|Q|Y)/.test(m) && (C12CJ_INF_GOVERNORS.has(lemma(m)) || C12CJ_CAUSATIVE.has(lemma(m)) || C12CJ_MOTION.has(lemma(m)))));
             // (Correctif d'intégration : « Le voyant rentrer si tard, je le dis… » : un participe présent juste avant,
             // voyant, entendant, regardant…, gouverne l'infinitif ; la proposition a son verbe.)
             const presentParticiple = has(tokens[e - 1], /:V[^/]*:P(?=[:/]|$)/);
@@ -2303,6 +2312,12 @@ Homophones.famille("conjugaison", (outils) => {
                 if (text(j) !== "," || j === g - 1) {
                     return;
                 }
+                // (Correctif d'intégration : une incise qui a son verbe doit s'ouvrir sur une conjonction, « lorsque vous
+                // aurez un moment » ; sinon c'est une autre proposition : « Vous savez, vous ne recevez pas votre salaire de
+                // moi, vous le recevez du client ».)
+                if (tokens.slice(j + 1, g).some((t) => finiteHere(t)) && !C12CJ_HEADS.has(text(j + 1)) && !SUBORDINATE_STARTS.has(text(j + 1)) && !["lorsque", "lorsqu'", "dès", "pendant", "tant", "avant", "après"].includes(text(j + 1))) {
+                    return;
+                }
                 g = j - 1;
                 incise = true;
                 while (g > s0 && C10_MODAL_ADVERBS.has(text(g))) {
@@ -2331,7 +2346,9 @@ Homophones.famille("conjugaison", (outils) => {
             if (text(i - 1) === "vous" && tokens.slice(g + 1, i - 1).some((t) => ["lui", "leur", "elle", "eux", "elles"].includes(t.lower))) {
                 return;
             }
-            if (text(i - 1) === "vous") {
+            // (« vous » en tête des pronoms, « vous le recevez », est peut-être le sujet : mêmes garde-fous.)
+            const vousFirst = tokens.slice(k + 1, i).find((t) => !["ne", "n'"].includes(t.lower))?.lower === "vous";
+            if (text(i - 1) === "vous" || vousFirst) {
                 const complement = word(i + 1) && (ALL_DETS.has(text(i + 1)) || PREPOSITIONS.has(text(i + 1)) || /^\p{Lu}/u.test(tokens[i + 1].text));
                 if (govSecond || C12CJ_CLAUSE_VERBS.has(token.lower) || !complement) {
                     return;
@@ -2380,6 +2397,16 @@ Homophones.famille("conjugaison", (outils) => {
             // « Que vous en semble ? » : « que » interrogatif en tête de phrase. « Nous » avec une majuscule au
             // milieu d'une phrase : poésie ou citation.
             if (!kind || (prev?.lower === "que" && i - 1 === s0) || (i > s0 && /^\p{Lu}/u.test(token.text) && !/^[«"“]$/.test(prev.text))) {
+                return;
+            }
+            // Comparaison (correctif d'intégration) : « Les gens comme vous ne devraient pas », « Quelqu'un comme vous
+            // peut », « Personne d'autre que vous ne sait » : « comme » après un nom ou un pronom, « que » après autre,
+            // plus, moins, aussi… comparent ; le sujet est avant. « comme » ne garde son sens de conjonction qu'en tête
+            // de proposition ou après un verbe (« comme vous le savez », « faites comme vous voulez »).
+            const twoBefore = tokens[i - 2];
+            const comparison = (prev?.lower === "comme" && !!twoBefore && !twoBefore.punct && !has(twoBefore, /:V/) && !C12CJ_HEADS.has(twoBefore.lower) && !C12CJ_COORD.has(twoBefore.lower))
+                || (prev?.lower === "que" && tokens.slice(Math.max(s0, i - 5), i - 1).some((t) => C12CJ_COMPARATIVES.has(t.lower)));
+            if (comparison) {
                 return;
             }
             // « que » relatif (après un nom, « ce », un pronom), « où », « dont », « comme » : le sujet peut
@@ -2438,7 +2465,11 @@ Homophones.famille("conjugaison", (outils) => {
                 // Un verbe avant, à la même personne, peut avoir le même sujet (« Il entre, nous salue ») ; un sujet
                 // sans verbe encore peut être celui de la suite (« Le médecin, après examen, vous prescrira »).
                 const own = new Set(readings.flatMap(personsIn));
+                // (Seuls les verbes d'une subordonnée en tête, avant sa virgule, sont mis à part : « Quand notre repas fut
+                // terminé, les Mégalocéphales nous poussèrent… et nous conduisirent » garde « poussèrent ».)
                 const leading = SUBORDINATE_STARTS.has(text(s0)) && tokens.slice(s0, i).filter((t) => t.text === ",").length === 1;
+                const leadingEnd = leading ? tokens.findIndex((t, n) => n >= s0 && t.text === ",") : -1;
+                let anyVerb = false;
                 let segment = s0;
                 let pending = false;
                 let shared = false;
@@ -2456,10 +2487,16 @@ Homophones.famille("conjugaison", (outils) => {
                     // vous penche ».)
                     if (finiteHere(t) || (finiteReadings(t).length && !(has(t, /:N/) && (ALL_DETS.has(text(j - 1)) || PREPOSITIONS.has(text(j - 1)) || ["d'", "au", "aux"].includes(text(j - 1)))))) {
                         pending = false;
-                        shared ||= !leading && finiteReadings(t).concat(isAux(t) ? morph(t) : []).some((m) => personsIn(m).some((x) => own.has(x)));
+                        anyVerb ||= j > leadingEnd;
+                        shared ||= j > leadingEnd && finiteReadings(t).concat(isAux(t) ? morph(t) : []).some((m) => personsIn(m).some((x) => own.has(x)));
                     }
                 }
                 if (pending || (shared && !avoirAlone)) {
+                    return;
+                }
+                // Après « et », « mais », « ou » : avec un verbe avant, « nous » ou « vous » est le plus souvent le
+                // complément du verbe coordonné, qui a le même sujet (correctif d'intégration).
+                if (kind === "coord" && anyVerb) {
                     return;
                 }
             }
