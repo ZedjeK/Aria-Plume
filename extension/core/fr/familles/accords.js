@@ -1995,6 +1995,13 @@ Homophones.famille("accords", (outils) => {
             // sur… »), l'adjectif va avec ce nom : les noms placés plus haut ne comptent plus.
             // Coordonné à un adjectif accordé avec ce nom (« une voiture rapide et silencieux »), de même.
             const coordinated = n !== i - 1;
+            // (Dernier correctif : nom mis en apposition derrière un autre nom du même groupe, « leurs empreintes
+            // carbones respectives » : quand le premier nom peut porter l'adjectif, on s'abstient.)
+            for (let k = group.det + 1; k < n; k++) {
+                if (has(tokens[k], /:N/) && !C10_PRENOMINAL.test(text(k)) && carries(k)) {
+                    return;
+                }
+            }
             if (coordinated && number === "s" && adjNumber(w) === "p") {
                 return;  // « les crimes de ce régime raciste et colonialistes »
             }
@@ -2090,6 +2097,11 @@ Homophones.famille("accords", (outils) => {
             // (« mon », « ton », « son » se mettent aussi devant un mot féminin qui commence par une voyelle :
             // « mon ancienne professeur ».)
             const dg = ["mon", "ton", "son"].includes(det.lower) && a && startsSoft(a) ? null : C12AC_DET_GENDER[det.lower];
+            // (Dernier correctif : un adverbe entre le déterminant et l'adjectif, « Une pas assez constante pensée »,
+            // « une très belle maison » : on s'abstient.)
+            if (a && !a.punct && ((C10_ADVERBS.has(a.lower) && a.lower !== "un") || has(a, /:G:X/) || (isAdverb(a) && !has(a, /:[NA]/)) || c10MentAdverb(a))) {
+                return;
+            }
             // (« l'un », « quelqu'un » : un seul mot.)
             const glued = i > 0 && tokens[i - 1].end === det.start && !["d'", "qu'", "jusqu'", "lorsqu'", "puisqu'"].includes(text(i - 1));
             if (!dg || !lowerWord(a) || glued || text(i - 1) === "l'" || /^quelqu/.test(text(i - 1)) || isAcronym(det) || /['’]/.test(a.text) || /^['’]/.test(line.slice(a.end, a.end + 1))
