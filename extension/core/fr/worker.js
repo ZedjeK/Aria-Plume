@@ -2333,8 +2333,9 @@ const tensesOf = (morphs) => new Set(morphs.filter((m) => /:V/.test(m)).map((m) 
 // « je vous ferai parvenir dès réception ») : ni ce classement ni celui du futur et du conditionnel
 // ne changent leur ordre. Campagne 11 : de même pour l'accord du verbe avec un sujet éloigné, qui ne
 // change que la personne et garde le temps écrit (« Les badges d'accès devrait arriver la semaine
-// prochaine » → devraient, pas « devront »).
-const ARIA_TENSE_CHOSEN = /_(personne_complement|futur_repere|accord_sujet_loin|accord_sujet_verbe)$/;
+// prochaine » → devraient, pas « devront »). Campagne 12 (conjugaison) : toute règle dont le nom finit par
+// « _temps_choisi » (« Elle m'a dit qu'elle viendrais plus tard » → viendrait, pas « viendra »).
+const ARIA_TENSE_CHOSEN = /_(personne_complement|futur_repere|accord_sujet_loin|accord_sujet_verbe|temps_choisi)$/;
 function orderConjugation(line, grammar) {
     return grammar.map((match) => {
         const original = line.slice(match.start, match.end);
