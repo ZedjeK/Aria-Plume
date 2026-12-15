@@ -7506,8 +7506,10 @@ const Homophones = (() => {
                         const indicativeToo = sp && morph(v).some((m) => /:V[^/]*:(Ip|Iq|If|K|Is)/.test(m) && lemma(m) === lemma(sp));
                         if (sp && !indicativeToo && !has(v, /:[NAQ]/) && !negation && !ne && (sure || governor.some((l) => C11CJ_INDICATIVE_GOVERNORS.has(l)))) {
                             const person = sp.includes(after.person) ? after.person : personOf(sp);
-                            const future = conj.getConj(lemma(sp), ":If", `:${person}`);
-                            const present = conj.getConj(lemma(sp), ":Ip", `:${person}`);
+                            // Verbe principal au passé (« j'espérais que ce soit ») : conditionnel et imparfait.
+                            const past = morph(tokens[g]).some((m) => /:V[^/]*:(Iq|Is)/.test(m)) && !morph(tokens[g]).some((m) => /:V[^/]*:Ip/.test(m));
+                            const future = conj.getConj(lemma(sp), past ? ":K" : ":If", `:${person}`);
+                            const present = conj.getConj(lemma(sp), past ? ":Iq" : ":Ip", `:${person}`);
                             const hope = governor.includes("espérer") && !["bien", "mieux"].includes(text(after.verb + 1));
                             const forms = (hope ? [future, present] : [present, future]).filter(Boolean);
                             if (forms.length && !after.elided) {
