@@ -2028,12 +2028,12 @@ Homophones.famille("homophones", (outils) => {
             }
             const feminine = ["la", "cette", "ma", "ta", "sa", "une"].includes(next.lower) || (["l'", "notre", "votre", "leur"].includes(next.lower) && nounGender(nounAfter.text) === "f");
             const form = feminine ? "toute" : "tout";
-            // Place du déterminant : en tête de phrase, après une préposition, « que », « comme »… : « tous » n'y
-            // reprend rien. Après une préposition, « tous » peut être le pronom (« pour tous une carte », « à tous
-            // une bonne année ») : pas devant « un », « une ». Après une virgule, il peut reprendre un pluriel
-            // (« ils avaient tous le même bagage, tous le dessein de vaincre »).
+            // Place du déterminant : en tête de phrase, après « que », « comme »… : « tous » n'y reprend rien. Après
+            // une virgule, il peut reprendre un pluriel (« ils avaient tous le même bagage, tous le dessein de
+            // vaincre »). Après une préposition, « tous » est le plus souvent le pronom (« Nous offrons à tous la
+            // possibilité de… », « pour tous une carte ») : seulement « tous le monde », « tous ce que… ».
             const s0 = sentenceStart(i);
-            if (prev && PREPOSITIONS.has(prev.lower) && ["un", "une"].includes(next.lower)) {
+            if (prev && PREPOSITIONS.has(prev.lower) && !(next.lower === "le" && text(i + 2) === "monde") && !ceQue) {
                 return;
             }
             const determinerPlace = opening(i) || PREPOSITIONS.has(prev.lower) || ["que", "qu'", "comme", "et", "ou", "mais", "si"].includes(prev.lower);
@@ -2281,7 +2281,9 @@ Homophones.famille("homophones", (outils) => {
                 const doubtfulA = tokens[v].lower === "a" && !(["un", "une", "des", "du"].includes(text(v + 1)) || has(tokens[v + 1], /:Q/) || pureAdverb(tokens[v + 1]) || ["raison", "tort", "faim", "soif", "peur", "besoin", "envie", "honte", "mal", "été", "lieu", "un", "une", "deux", "trois", "beaucoup", "plus", "rien", "tout", "toujours"].includes(text(v + 1)));
                 // Une faute déjà signalée entre le verbe et « est » (« espérer mes la vérité est… ») : la proposition est mal lue.
                 const flagged = outils.currentResults.some((r) => r.start >= tokens[v].start && r.start < tokens[i].start);
-                return v < i - 1 && !parallel && !doubtfulA && !flagged && !tokens.slice(v + 1, i).some((t) => t.lower === "est") && !sayVerb(v);
+                // (« Ça y est la fête est finie » : « ça y est » est une locution, pas le verbe d'une proposition.)
+                const locution = tokens[v].lower === "est" && text(v - 1) === "y" && ["ça", "ca", "cela"].includes(text(v - 2));
+                return v < i - 1 && !parallel && !doubtfulA && !flagged && !locution && !tokens.slice(v + 1, i).some((t) => t.lower === "est") && !sayVerb(v);
             };
             // (Un pronom démonstratif en tête, « celle don il est question est… », appelle une relative, même mal écrite.)
             if ((b < 0 || tokens[b].punct || COORDINATORS.has(tokens[b].lower)) && !["celui", "celle", "ceux", "celles"].includes(text(b + 1)) && !(text(b + 1) === "ce" && !noun(tokens[b + 2], null))) {
@@ -2511,53 +2513,82 @@ Homophones.famille("homophones", (outils) => {
         }
 
         // Règle 3 : « s'était » / « s'est » sans sujet possible → « c'était » / « c'est ».
+        // Là où aucun sujet n'a de place : en tête de phrase, après une conjonction de subordination (« si »,
+        // « comme », « que » après un verbe), après un adverbe qui ouvre la phrase (« Hier s'était… »). Le
+        // sujet d'un verbe pronominal peut être loin, au-delà d'une incise, d'une énumération ou d'une
+        // proposition coordonnée (« Le directeur, furieux, s'était levé », « Il a essayé mais s'était
+        // trompé ») : après une virgule ou un mot de liaison, seulement si la phrase n'a aucun participe.
         function setaitCetait(i) {
             const prev = tokens[i - 1];
             const verb = tokens[i + 1];
             const fix = `c'${verb.text}`;
             const message = "Un verbe pronominal a un sujet devant lui (il s'était trompé) ; ici, il n'y en a pas : c'est « c'est », « c'était » (= cela est, cela était).";
-            // Ce qui suit, après les adverbes : un participe rend « s'était » possible.
+            // Ce qui suit, après les adverbes (« s'était bien passé », « s'est vite levé ») : un participe rend
+            // « s'était » possible.
             let k = i + 2;
-            while (k < i + 6 && (pureAdverb(tokens[k]) || ["pas", "plus", "jamais", "point", "guère", "tout", "même"].includes(text(k))) && !has(tokens[k], /:Q/)) {
+            while (k < i + 6 && (pureAdverb(tokens[k]) || ["pas", "plus", "jamais", "point", "guère", "tout", "même", "bien", "mal", "vite", "déjà", "toujours", "encore", "très", "beaucoup", "juste"].includes(text(k))) && !has(tokens[k], /:Q/)) {
                 k++;
             }
             const following = tokens[k];
             const participle = !!following && !following.punct && has(following, /:Q/);
-            // Rien qui puisse suivre un verbe pronominal : déterminant, pronom tonique, ponctuation, infinitif
-            // (« La conscience, s'est savoir… »), préposition, adjectif qui n'est pas un participe.
-            const notPronominal = !participle && (!following || following.punct || ALL_DETS.has(following.lower) || ["moi", "toi", "lui", "elle", "nous", "vous", "eux", "elles", "ça", "cela", "ceci", "ce", "ici", "là", "hier", "que", "qu'", "comme", "pour", "à", "au", "dans", "en", "chez", "avec", "sans", "grâce", "du", "de", "d'", "quelque", "quoi", "ainsi", "pile", "pis", "dommage", "bien", "mieux", "pire", "juste"].includes(following.lower)
-                || infinitiveOnly(following) || /^\d/.test(following.text) || (has(following, /:A/) && !has(following, /:[QV]/)) || (name(following) && k > 0));
-            // Sans sujet possible : en tête de phrase, après une conjonction (« que » après un verbe, « si »,
-            // « comme »…), ou après un adverbe en tête (« Hier s'était… »).
-            let noSubject = (opening(i) && /^S/.test(tokens[i].text)) || (prev && ["si", "comme", "quand", "lorsque", "lorsqu'", "puisque", "puisqu'", "quoique", "car"].includes(prev.lower));
-            if (!noSubject && prev && ["que", "qu'"].includes(prev.lower)) {
+            // Rien qui puisse suivre un verbe pronominal : ponctuation, déterminant, pronom tonique, infinitif
+            // (« Voyager, s'est découvrir »), adjectif qui n'est pas un participe.
+            const notPronominal = !participle && (!following || following.punct || ALL_DETS.has(following.lower) || ["moi", "toi", "lui", "elle", "nous", "vous", "eux", "elles", "ça", "cela", "ceci", "ce", "ici", "là", "hier", "que", "qu'", "comme", "pour", "quoi", "ainsi", "dommage", "mieux", "pire"].includes(following.lower)
+                || infinitiveOnly(following) || /^\d/.test(following.text) || (has(following, /:A/) && !has(following, /:[QV]/)));
+            // Participe suivi d'un groupe nominal : le sujet peut être inversé (« Quand s'est terminée la
+            // guerre », « Hier s'était tenue la réunion ») ; sinon, sans sujet, c'est « c'était fini ».
+            let a = k + 1;
+            while (a < k + 3 && pureAdverb(tokens[a])) {
+                a++;
+            }
+            const invertedSubject = participle && (ALL_DETS.has(text(a)) || name(tokens[a]) || C12HO_PERSON[text(a)]);
+            if (opening(i) && /^S/.test(tokens[i].text)) {
+                add(tokens[i], verb.end, fix, message, "cetait");
+                return;
+            }
+            if (!prev || (prev.punct && prev.text !== ",") || invertedSubject) {
+                return;
+            }
+            // Conjonction de subordination, qui demande un sujet après elle (« car » nom après un déterminant :
+            // « Le car s'est précipité » ; « si » note de musique, de même).
+            const conjunction = ["si", "comme", "quand", "lorsque", "lorsqu'", "puisque", "puisqu'", "quoique", "car"].includes(prev.lower) && !ALL_DETS.has(text(i - 2));
+            let noSubject = conjunction;
+            if (!noSubject && ["que", "qu'"].includes(prev.lower)) {
                 const before = tokens[i - 2];
                 // « que » conjonction : après un verbe, « parce », « bien »… ; après « ce » ou un nom, c'est un
-                // relatif, qui admet le sujet inversé (« ce que s'était promis Paul ») : il faut alors rien de pronominal après.
+                // relatif, qui admet le sujet inversé (« ce que s'était promis Paul ») : il faut alors que rien de
+                // pronominal ne suive.
                 noSubject = !!before && !before.punct && (has(before, /:V/) || /est-ce$/.test(before.lower) || ["parce", "bien", "alors", "sûr", "sûre", "certain", "certaine", "vrai", "dommage", "pendant", "après", "avant", "fait", "tellement", "si", "aussi", "plus", "moins", "tel", "telle", "puisque", "car", "certainement", "peut-être", "heureusement"].includes(before.lower)) && !noun(before, null) && before.lower !== "ce";
                 if (!noSubject && notPronominal && (before?.lower === "ce" || noun(before, null))) {
                     noSubject = true;
                 }
             }
-            if (!noSubject && prev && pureAdverb(prev) && opening(i - 1) && !["ainsi", "aussi", "alors", "puis", "ensuite", "enfin", "là"].includes(prev.lower)) {
+            if (!noSubject && pureAdverb(prev) && opening(i - 1) && !["ainsi", "aussi", "alors", "puis", "ensuite", "enfin", "là"].includes(prev.lower)) {
                 noSubject = true;
             }
-            // Après une virgule ou un mot de liaison, le sujet peut être plus haut (« Le directeur, furieux,
-            // s'était levé », « Il a essayé mais s'était trompé ») : il faut que rien de pronominal ne suive,
-            // ou que le sujet d'avant soit à la 1re ou 2e personne (« J'ai lu un article…, s'était captivant »).
-            if (!noSubject && prev && (prev.text === "," || ["mais", "et", "ou", "donc", "puis", "qui"].includes(prev.lower))) {
-                const s0 = sentenceStart(i);
-                const firstSubject = tokens.slice(s0, i).find((t) => C12HO_PERSON[t.lower]);
-                // La virgule ferme une incise (« Mon fils, qui vivait chez nous, s'est installer… ») : le sujet est
-                // avant elle, et l'infinitif est un participe mal écrit.
-                let c = i - 2;
-                while (c > s0 && tokens[c].text !== ",") {
-                    c--;
+            // Après une virgule ou un mot de liaison, le sujet peut être plus haut, au-delà d'une incise, d'une
+            // énumération ou d'une proposition coordonnée (« Le stage, malgré tout, s'est bien passé », « Il a
+            // crié et s'est de nouveau enfui »). Or un verbe pronominal à un temps composé a toujours son
+            // participe : on ne parle que si la suite de la phrase n'en a aucun, que rien de verbal ne suit, et
+            // qu'aucun mot n'y est inconnu (« Le problème, s'est que personne ne répond », « Bref, s'était une
+            // super fête »). Un infinitif juste après est un participe mal écrit (« Mon fils, qui vivait chez
+            // nous, s'est installer »), sauf si la phrase s'ouvre sur un infinitif seul (« Voyager, s'est
+            // découvrir le monde »).
+            if (!noSubject && verb.lower !== "étaient" && (prev.text === "," || ["mais", "et", "ou", "donc", "puis"].includes(prev.lower)) && following && !following.punct) {
+                // Le participe est cherché jusqu'à la fin de la phrase (« s'est à nouveau, et pour de bon, retiré ») ;
+                // un verbe, jusqu'à la fin de la proposition ou au premier mot qui en ouvre une autre.
+                const end = sentenceEnd(i);
+                let r = i + 2;
+                while (r < end && !tokens[r].punct && !["que", "qu'", "qui", "dont", "où", "comme", "quand", "si", "lorsque", "lorsqu'"].includes(text(r))) {
+                    r++;
                 }
-                const incise = prev.text === "," && c > s0 && ["qui", "que", "qu'", "dont", "où", "lequel", "laquelle"].includes(text(c + 1));
-                noSubject = (notPronominal && !(incise && has(following, /:Y/))) || (prev.text === "," && !!firstSubject && /^[12]/.test(C12HO_PERSON[firstSubject.lower]) && tokens[s0] === firstSubject);
+                const participleLater = tokens.slice(i + 2, end).some((t) => !t.punct && (has(t, /:Q/) || morph(t).length === 0));
+                const verbLater = tokens.slice(i + 2, r).some((t, n) => verbHere(i + 2 + n));
+                const topicInfinitive = prev.text === "," && i - 2 === sentenceStart(i) && infinitiveOnly(tokens[i - 2]);
+                const verbal = has(following, /:V/) && !(topicInfinitive && infinitiveOnly(following));
+                noSubject = !participleLater && !verbLater && !verbal;
             }
-            if (noSubject && (!participle || opening(i) || prev?.lower !== "qui")) {
+            if (noSubject) {
                 add(tokens[i], verb.end, fix, message, "cetait");
             }
         }
