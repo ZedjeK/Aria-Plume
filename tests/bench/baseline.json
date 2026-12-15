@@ -15,7 +15,7 @@
     "grammalecte": {
         "sentences": 14160,
         "outsideZone": 11,
-        "inZone": 488
+        "inZone": 561
     },
     "wordnet": {
         "sentences": 47478,
@@ -70,20 +70,20 @@
         "oneClick": 82
     },
     "textes4": {
-        "found": 348,
-        "fixed": 346,
-        "firstRank": 345,
+        "found": 349,
+        "fixed": 347,
+        "firstRank": 346,
         "total": 378,
         "falseAlerts": 4,
-        "oneClick": 395
+        "oneClick": 396
     },
     "controle4": {
         "found": 191,
-        "fixed": 183,
-        "firstRank": 181,
+        "fixed": 184,
+        "firstRank": 182,
         "total": 217,
         "falseAlerts": 6,
-        "oneClick": 221
+        "oneClick": 222
     },
     "traduction": {
         "ok": 284,
@@ -121,19 +121,19 @@
     },
     "textes5": {
         "found": 576,
-        "fixed": 574,
-        "firstRank": 573,
+        "fixed": 575,
+        "firstRank": 575,
         "total": 600,
-        "falseAlerts": 3,
-        "oneClick": 750
+        "falseAlerts": 2,
+        "oneClick": 752
     },
     "controle5": {
-        "found": 311,
-        "fixed": 298,
-        "firstRank": 290,
+        "found": 313,
+        "fixed": 300,
+        "firstRank": 292,
         "total": 368,
         "falseAlerts": 10,
-        "oneClick": 409
+        "oneClick": 411
     },
     "traduction2": {
         "ok": 672,
@@ -148,36 +148,36 @@
         "chrf": 72.1
     },
     "textes6": {
-        "found": 92,
-        "fixed": 92,
-        "firstRank": 91,
+        "found": 94,
+        "fixed": 94,
+        "firstRank": 93,
         "total": 100,
-        "falseAlerts": 2,
-        "oneClick": 310
+        "falseAlerts": 1,
+        "oneClick": 312
     },
     "controle6": {
         "found": 53,
         "fixed": 51,
         "firstRank": 51,
         "total": 60,
-        "falseAlerts": 11,
-        "oneClick": 182
+        "falseAlerts": 9,
+        "oneClick": 184
     },
     "textes7": {
         "found": 294,
         "fixed": 293,
         "firstRank": 288,
         "total": 300,
-        "falseAlerts": 3,
-        "oneClick": 387
+        "falseAlerts": 2,
+        "oneClick": 388
     },
     "controle7": {
-        "found": 133,
-        "fixed": 129,
-        "firstRank": 126,
+        "found": 134,
+        "fixed": 131,
+        "firstRank": 128,
         "total": 160,
-        "falseAlerts": 2,
-        "oneClick": 187
+        "falseAlerts": 1,
+        "oneClick": 189
     },
     "textes8": {
         "found": 276,
@@ -224,7 +224,7 @@
         "chrf": 75.3
     },
     "textes10": {
-        "found": 604,
+        "found": 605,
         "fixed": 601,
         "firstRank": 601,
         "total": 622,
@@ -232,11 +232,27 @@
         "oneClick": 318
     },
     "controle10": {
-        "found": 328,
-        "fixed": 321,
-        "firstRank": 312,
+        "found": 337,
+        "fixed": 330,
+        "firstRank": 322,
         "total": 419,
-        "falseAlerts": 37,
-        "oneClick": 155
+        "falseAlerts": 34,
+        "oneClick": 162
+    },
+    "textes11": {
+        "found": 743,
+        "fixed": 736,
+        "firstRank": 728,
+        "total": 777,
+        "falseAlerts": 4,
+        "oneClick": 436
+    },
+    "controle11": {
+        "found": 441,
+        "fixed": 426,
+        "firstRank": 416,
+        "total": 553,
+        "falseAlerts": 25,
+        "oneClick": 169
     }
 }
