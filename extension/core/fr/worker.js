@@ -300,6 +300,25 @@ const AFTER_DETERMINER = /(?:^|[\s(«"])(?:le|la|les|un|une|des|du|ce|cet|cette|
 const AFTER_AUXILIARY = /(?:^|\s)(?:suis|es|est|sommes|êtes|sont|étais|était|étions|étiez|étaient|serai|seras|sera|serons|serez|seront|serais|serait|seraient|ai|as|a|avons|avez|ont|avais|avait|avaient|aura|aurait|auraient)\s+(?:(?:très|trop|assez|vraiment|bien|déjà|pas|plus|jamais|toujours|souvent|encore)\s+)?$/iu;
 const BEFORE_INFINITIVE = /(?:^|[\s'’])(?:de|d['’]|à|peux|peut|pouvons|pouvez|peuvent|pouvait|pouvaient|pourrait|pourrais|pourraient|dois|doit|devons|devez|doivent|devait|devaient|devrait|devrais|devraient|veux|veut|voulons|voulez|veulent|voulait|voudrait|voudrais|vais|vas|va|allons|allez|vont|allait|faut|faudra|faudrait|fallait|pour|sans|savoir|aller|vouloir|pouvoir|devoir|faire|laisser)\s*(?:(?:le|la|les|l['’]|lui|leur|me|te|se|nous|vous|y|en|m['’]|t['’]|s['’])\s*)?$/iu;
 const NOUN_SUBJECT = /(?:^|[.!?;,]\s*|^\s*)(le|la|un|une|ce|cet|cette|mon|ton|son|ma|ta|sa|notre|votre|leur|les|des|ces|mes|tes|ses|nos|vos|leurs)\s+[\p{L}-]+(?:\s+[\p{L}-]+)?\s+$|(?:^|[.!?;,]\s*)l['’][\p{L}-]+(?:\s+[\p{L}-]+)?\s+$/iu;
+// Campagne 11 : le même sujet après un mot qui ouvre une proposition (« Si la commande renvoit une
+// erreur » → renvoie ; « dont la carte vous », « quand le client nous ») : un déterminant et un nom
+// (vérifié dans le dictionnaire), éventuellement un pronom complément.
+const C11CJ_NOUN_SUBJECT = /(?:^|[\s,;:(])(?:si|que|qu['’]|quand|lorsque|lorsqu['’]|puisque|puisqu['’]|comme|dont|où)\s*(le|la|un|une|ce|cet|cette|mon|ton|son|ma|ta|sa|notre|votre|leur|les|ces|mes|tes|ses|nos|vos|leurs)\s+(\p{L}+)\s+(?:(?:nous|vous|lui|leur|me|te|se|y|en)\s+|[mts]['’]\s*)?$/iu;
+
+// Campagne 11 : le modèle de langue ne fait pas passer devant une forme qui n'est pas à la personne du
+// sujet quand la première l'était (« Un technicien vous appelera » : appellera, pas « vous appeler »).
+// Seulement entre deux formes du même verbe : entre un verbe et un nom, le modèle tranche (« La
+// nouvelle procédrue » → procédure, pas procède).
+function c11cjKeepPerson(context, ranked, reranked) {
+    if (!context.person || reranked[0] === ranked[0] || !ranked[0]) {
+        return reranked;
+    }
+    const atPerson = (word) => c11cjMorph(word).some((m) => /:V[^/]*:(Ip|Iq|Is|If|K|Sp|Sq)/.test(m) && m.includes(context.person));
+    const lemmas = (word) => new Set(c11cjMorph(word).filter((m) => /:V/.test(m)).map((m) => m.slice(1, m.indexOf("/"))));
+    // (L'infinitif seulement : c'est lui que les paires de mots attirent après « vous », « nous ».)
+    const sameVerb = [...lemmas(ranked[0])].some((l) => lemmas(reranked[0]).has(l)) && c11cjMorph(reranked[0]).every((m) => /:V[^/]*:Y/.test(m));
+    return sameVerb && atPerson(ranked[0]) && !atPerson(reranked[0]) ? ranked : reranked;
+}
 
 function spellingContext(before) {
     if (/(?:^|\s)mises?\s+à\s+$/iu.test(before)) {
@@ -323,12 +342,15 @@ function spellingContext(before) {
     if (AFTER_AUXILIARY.test(before)) {
         return { notFinite: true };
     }
-    const subject = NOUN_SUBJECT.exec(before);
-    if (subject) {
+    const subject = NOUN_SUBJECT.exec(before) ?? C11CJ_NOUN_SUBJECT.exec(c11cjTail(before));
+    if (subject && (subject.length === 2 || c11cjMorph(subject[2]).some((m) => /:N/.test(m)))) {
         return { person: /^(les|des|ces|mes|tes|ses|nos|vos|leurs)$/i.test(subject[1] ?? "") ? ":3p" : ":3s" };
     }
-    // Prénom en tête de phrase : « Jeanne fermat les volets ».
-    if (/(?:^|[.!?]\s+)\p{Lu}\p{Ll}{2,}\s+$/u.test(before) && !/(?:^|[.!?]\s+)(?:Hier|Demain|Aujourd'hui|Ensuite|Puis|Alors|Mais|Donc|Enfin|Soudain|Parfois|Souvent|Toujours|Pourtant|Ici|Là|Bonjour|Salut|Merci|Bref)\s+$/u.test(before)) {
+    // Prénom en tête de phrase : « Jeanne fermat les volets » (campagne 11 : aussi avec un pronom
+    // complément, « Paul vous appelera demain » → appellera).
+    const clitic = /(?:(?:^|\s)(?:nous|vous|lui|leur|me|te)\s+|\s[mt]['’])$/iu.exec(c11cjTail(before));
+    const name = clitic && expectedPerson(before) === null ? `${before.slice(0, before.length - clitic[0].length)} ` : before;
+    if (/(?:^|[.!?]\s+)\p{Lu}\p{Ll}{2,}\s+$/u.test(name) && !/(?:^|[.!?]\s+)(?:Hier|Demain|Aujourd'hui|Ensuite|Puis|Alors|Mais|Donc|Enfin|Soudain|Parfois|Souvent|Toujours|Pourtant|Ici|Là|Bonjour|Salut|Merci|Bref)\s+$/u.test(name)) {
         return { person: ":3s" };
     }
     return {};
@@ -340,8 +362,56 @@ const SUBJECT_PERSON = { "j'": ":1s", je: ":1s", tu: ":2s", il: ":3s", elle: ":3
 const BEFORE_VERB = /(?:^|[\s(«"'’])(j['’]|je|tu|il|elle|on|nous|vous|ils|elles)(?:\s+|(?<=['’]))(?:(?:ne\s+|n['’]))?(?:(?:me|te|se|le|la|les|lui|leur|y|en|nous|vous)\s+|[mtsl]['’])?$/iu;
 
 function expectedPerson(before) {
-    const subject = BEFORE_VERB.exec(before)?.[1]?.toLowerCase().replace("’", "'");
+    const found = BEFORE_VERB.exec(before);
+    const subject = found?.[1]?.toLowerCase().replace("’", "'");
+    // Campagne 11 : « nous », « vous » complément ne donnent pas la personne (« Un technicien vous appelera »).
+    if ((subject === "nous" || subject === "vous") && c11cjObjectPronoun(before.slice(0, found.index + found[0].toLowerCase().indexOf(subject)))) {
+        return null;
+    }
     return subject ? SUBJECT_PERSON[subject] : null;
+}
+
+// Campagne 11 (conjugaison) : « nous » ou « vous » seul devant le verbe, juste après un nom, un prénom,
+// un verbe ou une préposition, est complément (« Un technicien vous appelera », « je vais vous appeler »,
+// « pour vous aider », « la date qui vous conviendra ») : le verbe n'est pas à sa personne. Après une
+// conjonction, un adverbe ou la ponctuation, il reste sujet (« quand vous pensez », « Demain vous
+// partez ») ; après « qui », seulement si « qui » reprend « nous » ou « vous » (« c'est vous qui vous trompez »).
+// Fin d'un texte (au plus 120 caractères, à partir d'un début de mot) : une ligne peut faire 40 Ko, et
+// ces motifs, essayés pour chaque faute, ne regardent que les derniers mots avant elle.
+function c11cjTail(text, size = 120) {
+    return text.length <= size ? text : text.slice(-size).replace(/^\S*/, "");
+}
+const C11CJ_DETERMINERS = new Set(["le", "la", "l'", "les", "un", "une", "des", "du", "ce", "cet", "cette", "ces", "mon", "ton", "son", "ma", "ta", "sa", "mes", "tes", "ses", "notre", "votre", "nos", "vos", "leur", "leurs", "chaque", "aucun", "aucune", "plusieurs", "quelques", "certains", "certaines"]);
+const C11CJ_PREPOSITIONS = new Set(["à", "de", "d'", "pour", "par", "sans", "avec", "chez", "contre", "envers", "entre", "vers", "sur", "sous", "après", "avant", "selon", "malgré"]);
+function c11cjObjectPronoun(head) {
+    const words = c11cjTail(head).replace(/’/g, "'").match(/\p{L}+(?:-\p{L}+)*'?|[^\s\p{L}]/gu) ?? [];
+    const last = words.at(-1);
+    if (!last || !/^\p{L}/u.test(last)) {
+        return false;
+    }
+    const lower = last.toLowerCase();
+    if (lower === "qui") {
+        return !!words.at(-2) && !["nous", "vous"].includes(words.at(-2).toLowerCase());
+    }
+    if (C11CJ_PREPOSITIONS.has(lower)) {
+        return true;
+    }
+    // Prénom connu (« Paul vous appelera ») ou inconnu (« Anatole vous rappellera ») : complément.
+    const named = /^\p{Lu}/u.test(last) ? spellChecker.getMorph(last) : [];
+    if (named.some((m) => /:M/.test(m))) {
+        return true;
+    }
+    const morphs = spellChecker.getMorph(lower);
+    if (!morphs.length) {
+        return /^\p{Lu}/u.test(last) && !named.length;
+    }
+    if (morphs.some((m) => /:[GWJ]/.test(m)) || SUBJECT_PERSON[lower]) {
+        return false;
+    }
+    // Un nom seulement dans un groupe nominal (« Un technicien vous », « le directeur de l'agence nous ») ;
+    // « Bonjour vous allez bien ? » : « vous » reste sujet.
+    const determined = words.slice(-3, -1).some((w) => C11CJ_DETERMINERS.has(w.toLowerCase()));
+    return morphs.some((m) => (/:N/.test(m) && determined) || /:V[^/]*:(Ip|Iq|Is|If|K|Sp|Sq|Y)/.test(m));
 }
 
 function matchCase(original, candidate) {
@@ -1436,6 +1506,51 @@ function imperativeOpening(before) {
     return morphs.some((m) => /:E:/.test(m)) && !morphs.some((m) => /:N/.test(m)) && !morphs.some((m) => WHERE_VERBS.has(m.slice(1, m.indexOf("/"))));
 }
 
+// Campagne 11 : « a » / « à » et « s'est » / « c'est » devant un infinitif ou un participe. Grammalecte
+// signale l'infinitif après l'auxiliaire (« la brocante de l'école a attirer un monde fou » → attiré) ;
+// changer l'auxiliaire en « à » le fait taire, mais la proposition n'a plus de verbe : on ne le fait pas.
+// Et quand la faute est l'infinitif écrit pour le participe (« s'est installer » → installé), c'est ce
+// mot qu'on corrige, pas l'auxiliaire voisin (« c'est installer »). Épargne « J'ai une maison a vendre »
+// (« ai » reste le verbe de la proposition : « à vendre »).
+const C11CJ_AUX_SWAP = new Set(["a", "as", "est", "ont", "sont", "s'est", "m'est", "t'est"]);
+const C11CJ_CLAUSE_BREAK = /[,;:.!?()«»"]|(?:^|\s)(?:qui|que|qu['’]|dont|où|combien|si|quand|lorsque|lorsqu['’]|puisque|puisqu['’]|comme|parce|car|mais|puis)(?=\s|$)/giu;
+const C11CJ_ER_TWIN = /(?:er|é|ée|és|ées)$/i;
+function c11cjSwapLosesVerb(line, word, fix, error) {
+    const own = word.text.toLowerCase().replace("’", "'");
+    const flagged = line.slice(error.start, error.end);
+    if (!C11CJ_AUX_SWAP.has(own) || error.start < word.end || !/^\p{L}+$/u.test(flagged) || !C11CJ_ER_TWIN.test(flagged)
+        || line.slice(word.end, error.start).trim().split(/\s+/).filter(Boolean).length > 2) {
+        return false;
+    }
+    const stem = flagged.toLowerCase().replace(C11CJ_ER_TWIN, "");
+    if (!error.suggestions.some((s) => s.toLowerCase() !== flagged.toLowerCase() && C11CJ_ER_TWIN.test(s) && s.toLowerCase().replace(C11CJ_ER_TWIN, "") === stem)) {
+        return false;
+    }
+    const swapped = fix.toLowerCase().replace("’", "'");
+    if (["c'est", "ces", "ses"].includes(swapped)) {
+        return true;
+    }
+    if (c11cjMorph(swapped).some((m) => /:V[^/]*:(Ip|Iq|Is|If|K|Sp|Sq)/.test(m))) {
+        return false;
+    }
+    const [from, to] = sentenceBounds(line, word.start, word.end);
+    let a = from;
+    let b = to;
+    for (const found of line.slice(from, to).matchAll(C11CJ_CLAUSE_BREAK)) {
+        const at = from + found.index;
+        if (at + found[0].length <= word.start) {
+            a = at + found[0].length;
+        } else if (at >= word.end && b === to) {
+            b = at;
+        }
+    }
+    const others = `${line.slice(a, word.start)} ${line.slice(word.end, b)}`.match(/\p{L}+/gu) ?? [];
+    return !others.some((w) => {
+        const morphs = c11cjMorph(w);
+        return C11CJ_AUX_FORMS.has(w.toLowerCase()) || (morphs.some((m) => /:V[^/]*:(Ip|Iq|Is|If|K|Sp|Sq|E)/.test(m)) && !morphs.some((m) => !/:V/.test(m)));
+    });
+}
+
 function swapHomophones(line, grammar) {
     const candidates = grammar.filter((e) => SWAP_RULES.test(e.rule) && !/pleo|typo|esp|apos|maj|nbsp|redon/.test(e.rule));
     if (candidates.length === 0 || grammar.length > MAX_SWAP_ERRORS || !loadNgrams()) {
@@ -1474,6 +1589,9 @@ function swapHomophones(line, grammar) {
             const fixes = [];
             for (const form of forms) {
                 const fix = matchCase(word.text, form);
+                if (c11cjSwapLosesVerb(line, word, fix, error)) {
+                    continue;
+                }
                 const fits = self.AriaNgrammes.fit("fr", line.slice(0, word.start), fix, line.slice(word.end));
                 const byWords = own && fits && !fits.edge && fits.attested && !own.attested && fits.value > own.value;
                 const byNature = hints.some((h) => h.start === word.start && h.end === word.end && h.suggestion.toLowerCase() === fix.toLowerCase());
@@ -1819,7 +1937,10 @@ function likelyProperNoun(word, before, context, after = "") {
 // personne mais hésite entre futur et conditionnel. On met en tête celui que la phrase appelle :
 // conditionnel dans une question, dans « saurais gré » et avec les verbes de politesse (je voudrais,
 // tu devrais) ; futur avec un repère de temps à venir (demain, la semaine prochaine…).
-const FUTURE_MARKERS = /(?:^|[\s'’])(demain|bientôt|prochaine?s?|plus tard|tout à l'heure|ce soir|cette semaine|dans (?:une|un|deux|trois|quatre|cinq|dix|quelques|\d+)|dès que|quand|lorsque|lorsqu)(?=[\s,.!?;:]|$)/iu;
+// Campagne 11 : aussi « par avance », « d'avance », « désormais », et une heure (« vers 19 h », « à 8 h 30 ») :
+// « Je serait là vers 19 h, garde-moi une place » → serai ; « l'attention que vous porterais à ma demande »,
+// avec « je vous remercie par avance » → porterez.
+const FUTURE_MARKERS = /(?:^|[\s'’])(demain|bientôt|prochaine?s?|plus tard|tout à l'heure|ce soir|cette semaine|dans (?:une|un|deux|trois|quatre|cinq|dix|quelques|\d+)|dès que|quand|lorsque|lorsqu|par avance|d['’]avance|désormais|dorénavant|(?:à|vers|dès|avant)\s+\d{1,2}\s*h(?:\s*\d{2})?)(?=[\s,.!?;:]|$)/iu;
 const PAST_THEN_QUE = /(?:^|\s)(?:pensais|pensait|pensions|pensaient|croyais|croyait|croyions|savais|savait|disais|disait|espérais|espérait|imaginais|imaginait|(?:ai|as|a|avais|avait)\s+(?:dit|pensé|cru|su|promis|annoncé|juré))\s+qu/iu;
 const POLITE_VERBS = new Set(["pouvoir", "vouloir", "devoir", "aimer", "souhaiter", "préférer", "falloir", "désirer"]);
 // Souhait ou désir : conditionnel même avec un repère futur (« il souhaiterait vous voir la semaine prochaine »).
@@ -1868,10 +1989,16 @@ function orderConjugation(line, grammar) {
         }
         const contextTense = [...contextTenses].sort((a, b) => b[1] - a[1])[0]?.[0];
         const afterAuxiliary = AFTER_AUXILIARY.test(line.slice(0, match.start));
+        // Campagne 11 : un pronom sujet juste avant (« quand vous pensé avoir fini » → pensez, pas penser) :
+        // la forme conjuguée à sa personne passe devant tout le reste.
+        const person = expectedPerson(before);
         const score = (suggestion) => {
             const morphs = spellChecker.getMorph(suggestion.toLowerCase());
             const tenses = tensesOf(morphs);
             let value = 0;
+            if (person && morphs.some((m) => /:V[^/]*:(Ip|Iq|Is|If|K|Sp|Sq)/.test(m) && m.includes(person))) {
+                value -= 1.5;
+            }
             if (ownTenses.size && [...tenses].some((t) => ownTenses.has(t))) {
                 value -= 1;
             } else if (!ownTenses.size && contextTense && tenses.has(contextTense)) {
@@ -2080,7 +2207,8 @@ function dropFamiliarAvoirEte(errors) {
 
 // « Il faut que tu ais confiance » : Grammalecte propose « as » avant « aies ». Dans une proposition
 // au subjonctif (il faut que, bien que, avant que, pour que…), le subjonctif passe devant.
-const SUBJUNCTIVE_BEFORE = /(?:^|[\s,])(?:il\s+)?(?:faut|faudrait|fallait|faudra|pour|avant|afin|sans|bien|pourvu|veux|voudrais|voulait|veut|souhaite|souhaiterais|aimerais|préfère|exige|demande|attends|doute|crains|quoique|condition|peur|crainte|important|nécessaire|possible|essentiel|dommage|normal)\s+qu(?:e\s+|['’])\s*(?:\S+\s+){0,2}$/iu;
+// (Campagne 11 : aussi « il est donc impossible qu'il ai été » → ait, « je m'étonne que », « en attendant que »…)
+const SUBJUNCTIVE_BEFORE = /(?:^|[\s,])(?:il\s+)?(?:faut|faudrait|fallait|faudra|pour|avant|afin|sans|bien|pourvu|veux|voudrais|voulait|veut|souhaite|souhaiterais|aimerais|préfère|exige|demande|attends|doute|crains|quoique|condition|peur|crainte|important|nécessaire|possible|essentiel|dommage|normal|impossible|improbable|étonne|étonnant|surprenant|regrette|content|contente|heureux|heureuse|ravi|ravie|désolé|désolée|préférable|indispensable|souhaitable|urgent|temps|attendant)\s+qu(?:e\s+|['’])\s*(?:\S+\s+){0,2}$/iu;
 
 function orderSubjunctive(line, grammar) {
     return grammar.map((match) => {
@@ -2239,6 +2367,153 @@ function voilaWithoutAccent(line) {
     }));
 }
 
+// --- Campagne 11 (15/12/2026) : classement des suggestions de conjugaison ---
+// Grammalecte et les règles d'Aria trouvent souvent la faute mais mettent en tête un autre temps, un
+// autre mode ou une autre personne que ceux que la phrase appelle. Ces retouches ne changent que
+// l'ordre (et, au besoin, ajoutent la forme attendue) des alertes déjà levées.
+const c11cjMorph = (word) => spellChecker.getMorph(word.toLowerCase().replace(/’/g, "'"));
+const C11CJ_CIRCUMFLEX = { "â": "a", "ê": "e", "î": "i", "ô": "o", "û": "u" };
+const c11cjNoCircumflex = (word) => word.toLowerCase().replace(/[âêîôû]/g, (c) => C11CJ_CIRCUMFLEX[c]);
+// Passé simple sans autre lecture (« ouvrit », « resta ») ailleurs dans le paragraphe : récit littéraire.
+function c11cjLiterary(line, start, end) {
+    const around = `${line.slice(Math.max(0, start - 600), start)} ${line.slice(end, end + 600)}`;
+    return (around.match(/\p{L}+/gu) ?? []).some((word) => {
+        const verbs = c11cjMorph(word).filter((m) => /:V/.test(m));
+        return verbs.length > 0 && verbs.every((m) => /:Is/.test(m) && !/:(Ip|Iq|Q|Y)/.test(m));
+    });
+}
+
+// 1. La suggestion qui ne diffère du mot écrit que par un accent circonflexe passe devant : le temps et la
+//    personne voulus sont là, seul l'accent manque ou est en trop (« Quand le notaire eût terminé » → eut,
+//    pas a ; « dîtes-le-moi » → dites-le-moi, pas dis-le-moi ; « Bien qu'il fut âgé » → fût, pas soit).
+//    L'imparfait du subjonctif seulement dans un récit au passé simple (« Il faut qu'il fut là » : soit).
+function c11cjCircumflex(line, match, original) {
+    const bare = c11cjNoCircumflex(original);
+    const k = match.suggestions.findIndex((s) => s.toLowerCase() !== original.toLowerCase() && c11cjNoCircumflex(s) === bare);
+    if (k <= 0 || !/[âêîôû]/i.test(original + match.suggestions[k])) {
+        return null;
+    }
+    const verbs = c11cjMorph(match.suggestions[k].split("-")[0]).filter((m) => /:V/.test(m));
+    if (!verbs.length || (verbs.every((m) => /:Sq/.test(m)) && !c11cjLiterary(line, match.start, match.end))) {
+        return null;
+    }
+    return [match.suggestions[k], ...match.suggestions.filter((_, n) => n !== k)];
+}
+
+// 2. Après « si » + pronom sujet, pas de conditionnel : le temps dépend de la principale. Conditionnel
+//    dans la principale → imparfait (« Si vous pourriez, ce serait gentil » → pouviez) ; présent, futur ou
+//    impératif → présent (« Si vous connaîtriez quelqu'un, transmettez-lui l'annonce » → connaissez).
+const C11CJ_SI_BEFORE = /(?:^|[\s,;:(«"])(?:si|s['’](?=ils?\s))\s*(je|j['’]|tu|il|elle|on|nous|vous|ils|elles)\s*(?:ne\s+|n['’])?(?:(?:me|te|se|le|la|les|lui|leur|y|en|nous|vous)\s+|[mtsl]['’])*$/iu;
+function c11cjAfterSi(line, match, original) {
+    const own = c11cjMorph(original).filter((m) => /:V/.test(m));
+    const entry = own.find((m) => /:K/.test(m));
+    const si = entry ? C11CJ_SI_BEFORE.exec(c11cjTail(line.slice(0, match.start))) : null;
+    if (!si || !entry || own.some((m) => /:(Ip|Iq|If)/.test(m))) {
+        return null;
+    }
+    const [from, to] = sentenceBounds(line, match.start, match.end);
+    const after = line.slice(match.end, to);
+    const comma = after.indexOf(",");
+    const main = comma >= 0 ? after.slice(comma + 1) : line.slice(from, match.start - si[0].length);
+    const words = main.match(/\p{L}+(?:-\p{L}+)*/gu) ?? [];
+    const finite = (word, re) => {
+        const morphs = c11cjMorph(word.split("-")[0]);
+        return morphs.some((m) => re.test(m)) && !morphs.some((m) => /:[NAQ]/.test(m) && !/:V/.test(m));
+    };
+    let tense = null;
+    if (words.some((w) => finite(w, /:V[^/]*:K/))) {
+        tense = ":Iq";
+    } else if (words.some((w) => finite(w, /:V[^/]*:(If|Ip)/)) || (words[0] && finite(words[0], /:V[^/]*:E/))) {
+        tense = ":Ip";
+    }
+    const person = SUBJECT_PERSON[si[1].toLowerCase().replace("’", "'")];
+    const form = tense && person ? conj.getConj(entry.slice(1, entry.indexOf("/")), tense, person) : null;
+    if (!form || form === original.toLowerCase()) {
+        return null;
+    }
+    const other = conj.getConj(entry.slice(1, entry.indexOf("/")), tense === ":Ip" ? ":Iq" : ":Ip", person);
+    const first = followCase(original, /^\p{Lu}/u.test(original) ? form[0].toUpperCase() + form.slice(1) : form);
+    return [...new Set([first, ...match.suggestions, ...(other ? [other] : [])])].filter((s) => s.toLowerCase() !== original.toLowerCase());
+}
+
+// 3. Participe en -é après un verbe conjugué suivi d'un pronom complément, ou après « pour », « sans » :
+//    c'est l'infinitif (« Il nous dit s'ennuyé en classe » → s'ennuyer ; « je vais vous appelé » → appeler).
+//    Un pronom placé après un verbe conjugué ne peut pas être le sien (« il se dit fatigué » : le pronom est
+//    avant). Épargne les auxiliaires (« il nous a appelé ») et « le », « la », « les » devant un nom.
+const C11CJ_CLITIC_CHAIN = /(?:(?:^|\s)(?:me|te|se|nous|vous|lui|leur|y|en|le|la|les)\s+|(?:^|\s)[mtsl]['’]\s*)+$/iu;
+const C11CJ_AUXILIARIES = new Set(["avoir", "être"]);
+function c11cjInfinitive(line, match, original) {
+    const lower = original.toLowerCase();
+    const entry = /(?:é|ée|és|ées)$/.test(lower) ? c11cjMorph(lower).find((m) => /:V1[^/]*:Q/.test(m)) : null;
+    if (!entry) {
+        return null;
+    }
+    const lemma = entry.slice(1, entry.indexOf("/"));
+    const before = line.slice(0, match.start);
+    const chain = C11CJ_CLITIC_CHAIN.exec(c11cjTail(before))?.[0] ?? "";
+    const rest = before.slice(0, before.length - chain.length);
+    const prev = /(\p{L}+['’]?)\s*$/u.exec(rest)?.[1]?.toLowerCase().replace("’", "'");
+    if (!prev) {
+        return null;
+    }
+    let trigger = false;
+    if (chain.trim()) {
+        if (/(?:^|\s)(?:le|la|les|l['’])\s*$/iu.test(chain) && c11cjMorph(lower).some((m) => /:N/.test(m))) {
+            return null;
+        }
+        const morphs = c11cjMorph(prev);
+        const verb = morphs.some((m) => /:V[^/]*:(Ip|Iq|Is|If|K|Sp)/.test(m) && !C11CJ_AUXILIARIES.has(m.slice(1, m.indexOf("/"))));
+        const pronounBefore = /(?:^|[\s'’])(?:je|j'|tu|il|elle|on|nous|vous|ils|elles|me|te|se|le|la|les|lui|leur|y|en|[mtsl]')\s*\p{L}+['’]?\s*$/iu.test(rest);
+        trigger = ["de", "d'", "à", "pour", "sans", "par"].includes(prev)
+            || (verb && !C11CJ_AUX_FORMS.has(prev) && !morphs.some((m) => /:[GW]/.test(m)) && (pronounBefore || !morphs.some((m) => /:[NA]/.test(m))));
+    } else {
+        trigger = ["pour", "sans"].includes(prev);
+    }
+    if (!trigger) {
+        return null;
+    }
+    const form = /^\p{Lu}/u.test(original) ? lemma[0].toUpperCase() + lemma.slice(1) : lemma;
+    return match.suggestions[0]?.toLowerCase() === lemma ? null : [form, ...match.suggestions.filter((s) => s.toLowerCase() !== lemma)];
+}
+const C11CJ_AUX_FORMS = new Set(["ai", "as", "a", "avons", "avez", "ont", "avais", "avait", "avions", "aviez", "avaient", "aurai", "auras", "aura", "aurons", "aurez", "auront", "aurais", "aurait", "aurions", "auriez", "auraient", "aie", "aies", "ait", "ayons", "ayez", "aient", "eut", "eus", "suis", "es", "est", "sommes", "êtes", "sont", "étais", "était", "étions", "étiez", "étaient", "serai", "seras", "sera", "serons", "serez", "seront", "serais", "serait", "serions", "seriez", "seraient", "sois", "soit", "soyons", "soyez", "soient", "fut", "fus"]);
+
+// 4. Mot précédé d'un pronom élidé (n', s', j', qu'…) et correction qui commence par une consonne : on
+//    rend au pronom sa voyelle, sinon la correction est fausse (« le remboursement n'est » → « ne soit »,
+//    pas « n'soit » ; « Mathilde et Bastien s'est rencontrés » → « se sont »).
+const C11CJ_ELIDED = { "n'": "ne", "s'": "se", "j'": "je", "m'": "me", "t'": "te", "c'": "ce", "qu'": "que", "d'": "de", "lorsqu'": "lorsque", "puisqu'": "puisque", "quoiqu'": "quoique", "jusqu'": "jusque" };
+function c11cjUnelide(line, match) {
+    const elided = /(?:^|[^\p{L}])((?:lorsqu|puisqu|quoiqu|jusqu|qu|[nsjmtcd])['’])$/iu.exec(line.slice(Math.max(0, match.start - 9), match.start));
+    if (!elided || !match.suggestions.some((s) => /^[bcçdfgjklmnpqrstvwxz]/i.test(s))) {
+        return match;
+    }
+    const written = elided[1];
+    const full = C11CJ_ELIDED[written.toLowerCase().replace("’", "'")];
+    const capital = /^\p{Lu}/u.test(written);
+    const head = capital ? full[0].toUpperCase() + full.slice(1) : full;
+    const suggestions = match.suggestions.map((s) => {
+        if (/^[bcçdfgjklmnpqrstvwxz]/i.test(s)) {
+            return `${head} ${capital ? s : s[0].toLowerCase() + s.slice(1)}`;
+        }
+        return `${written}${s}`;
+    });
+    return { ...match, start: match.start - written.length, suggestions };
+}
+
+function c11cjOrder(line, grammar) {
+    return grammar.map((match) => {
+        const original = line.slice(match.start, match.end);
+        if (match.rule === "spelling" || match.kind !== "grammaire" || !match.suggestions.length || !/^\p{L}+(?:-\p{L}+)*$/u.test(original)) {
+            return match;
+        }
+        let suggestions = null;
+        if (/^\p{L}+$/u.test(original)) {
+            suggestions = c11cjInfinitive(line, match, original) ?? c11cjAfterSi(line, match, original);
+        }
+        suggestions ??= c11cjCircumflex(line, match, original);
+        return c11cjUnelide(line, suggestions ? { ...match, suggestions } : match);
+    });
+}
+
 function check(text, formal = false, repetitionDistance = 0) {
     setFormal(formal);
     fitBudget = FIT_BUDGET;
@@ -2262,9 +2537,9 @@ function check(text, formal = false, repetitionDistance = 0) {
                 rule: err.sRuleId,
             }));
             const { grammar: independent, extra: aria, vetoes, hints } = addHomophones(line, participleAfterNoun(line, orderParticiples(line, resolveAOrInfinitive(line, vetoPretPres(line, grammar)))));
-            const extra = orderFutureConditional(line, orderConjugation(line, aria));
+            const extra = c11cjOrder(line, orderFutureConditional(line, orderConjugation(line, aria)));
             vetoed.push(...vetoes.map((v) => ({ start: offset + v.start, end: offset + v.end })));
-            const grouped = preferAriaAgreement(line, preferNounGender(line, orderSubjunctive(line, orderFutureConditional(line, orderConjugation(line, orderParticiples(line, groupLinkedErrors(line, dropDependents(line, swapHomophones(line, independent))).filter((m) => !extra.some((h) => m.start < h.end && m.end > h.start))))))), hints);
+            const grouped = preferAriaAgreement(line, preferNounGender(line, c11cjOrder(line, orderSubjunctive(line, orderFutureConditional(line, orderConjugation(line, orderParticiples(line, groupLinkedErrors(line, dropDependents(line, swapHomophones(line, independent))).filter((m) => !extra.some((h) => m.start < h.end && m.end > h.start)))))))), hints);
             // Les suggestions suivent l'apostrophe du texte : droite ('), sauf si le texte n'emploie que la courbe (’).
             const apostrophe = line.includes("’") && !line.includes("'") ? "’" : "'";
             const withApostrophe = (list) => list.map((sugg) => sugg.replace(/['’]/g, apostrophe));
@@ -2309,7 +2584,7 @@ function check(text, formal = false, repetitionDistance = 0) {
                     kind: "orthographe",
                     detail: "spelling",
                     message: "Mot absent du dictionnaire.",
-                    suggestions: withApostrophe(fitInSentence(line, err.nStart, err.nEnd, contextRerank(line, err.nStart, err.nEnd, spellSuggestions(err.sValue, context)))),
+                    suggestions: withApostrophe(fitInSentence(line, err.nStart, err.nEnd, c11cjKeepPerson(context, spellSuggestions(err.sValue, context), contextRerank(line, err.nStart, err.nEnd, spellSuggestions(err.sValue, context))))),
                     rule: "spelling",
                 });
             }
