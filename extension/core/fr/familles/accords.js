@@ -35,6 +35,7 @@ Homophones.famille("accords", (outils) => {
         CLITICS,
         C10_PRENOMINAL,
         C10_DAYS,
+        C10_MONTHS,
         C10_MODALS,
         C10_ADVERB_WORDS,
         c10MentAdverb,
@@ -1814,6 +1815,11 @@ Homophones.famille("accords", (outils) => {
                 return;
             }
             const telQue = /^tel(?:le)?s?$/.test(w.lower) && ["que", "qu'"].includes(text(i + 1));
+            // Campagne 12 (correctif) : mot qui est aussi un nom, suivi de « de » et d'un nom sans déterminant : locution
+            // nominale invariable (« des produits haut de gamme », « bas de gamme », « milieu de gamme »).
+            if (has(w, /:N/) && ["de", "d'"].includes(text(i + 1)) && !!tokens[i + 2] && !tokens[i + 2].punct && has(tokens[i + 2], /:N/) && !isDet(tokens[i + 2])) {
+                return;
+            }
             if (/^(?:autres?|mêmes?)$/.test(w.lower)) {
                 return;  // « des critères autre que la captation » : comparaison
             }
@@ -1828,6 +1834,21 @@ Homophones.famille("accords", (outils) => {
             const pronounAfter = telQue && ["il", "elle", "ils", "elles"].includes(text(i + 2)) ? C11AC_PRONOUN_AGREEMENT[text(i + 2)] : null;
             if (pronounAfter && pronounAfter.split("|").some((g) => agrees(w, g.split(":")[0] || null, g.split(":")[1]))) {
                 return;  // « chaque chose apparaîtrait à l'homme telle qu'elle est »
+            }
+            // Campagne 12 (correctif) : « tel que » suivi d'une proposition qui reprend l'action par « le », ou d'un
+            // participe seul, vaut « comme » et ne se rapporte pas au nom d'avant (« jouer de la guitare tel que
+            // vous le faites », « tel que prévu ») ; « les sports tel que le tennis » reste à accorder.
+            if (telQue) {
+                let c = i + 2;
+                if (SUBJECTS.has(text(c))) {
+                    c++;
+                }
+                while (["ne", "n'"].includes(text(c))) {
+                    c++;
+                }
+                if ((c > i + 2 && ["le", "l'"].includes(text(c))) || (c === i + 2 && has(tokens[c], /:Q/) && !has(tokens[c], /:N/))) {
+                    return;
+                }
             }
             // Nom de personne ou d'agent juxtaposé, sans « de » : « une remise étudiant », « un tarif senior », « la
             // convention récepteur ».
@@ -1868,6 +1889,11 @@ Homophones.famille("accords", (outils) => {
             const counted = isNumber(tokens[group.det]) || ["quelques", "plusieurs"].includes(text(group.det));
             // (« au pire », « un soupçon », « tout le temps » : locutions ; « de l'orge perlé » : masculin d'usage.)
             if (["tout", "tous"].includes(text(group.det - 1))) {
+                return;
+            }
+            // (Campagne 12, correctif : un mois derrière son quantième est une date, invariable ; l'adjectif va avec
+            // la date entière : « le mardi 4 mars prochain ».)
+            if (C10_MONTHS.has(noun.lower) || C10_DAYS.has(noun.lower)) {
                 return;
             }
             if (noun.lower === "air" || (text(group.det) === "au" && /^(?:pire|mieux|moins|plus|fond|final|total|contraire|besoin|hasard|juste|minimum|maximum|départ|début|passage|moment)$/.test(noun.lower))
@@ -1991,7 +2017,11 @@ Homophones.famille("accords", (outils) => {
                 if (!ownDet && (!C12AC_LINKS.has(text(e)) || has(t, /:[VY]/))) {
                     break;  // (ni un infinitif : « en train de manger des raisins sec »)
                 }
-                if (carries(h) && !relational) {
+                // (Campagne 12, correctif : l'exception des adjectifs de relation ne vaut pas devant un nom de personne
+                // ou de fonction, qui les prend volontiers : « le chef des ventes régional ».)
+                const role = C10_LIVING.has(t.lower) || C10_LIVING_SUFFIX.test(t.lower) || has(t, /:N:T/)
+                    || /^(?:chef|responsable|délégué|délégués|président|ministre|secrétaire|directeur|directrice|inspecteur|conseiller|conseillère|agent|préfet|maire|juge|procureur|commissaire|gérant|adjoint|adjointe|député|sénateur|chargé|chargée)s?$/.test(t.lower);
+                if (carries(h) && (!relational || role)) {
                     return;
                 }
                 if (!ownDet) {
@@ -2171,7 +2201,10 @@ Homophones.famille("accords", (outils) => {
                 // « aime les carte », « connaître les fait »).
                 const prev = tokens[i - 1];
                 const s0 = sentenceStart(i);
-                const pronounPlace = i > s0 && !!prev && !prev.punct && (SUBJECTS.has(prev.lower) || CLITICS.has(prev.lower) || ["qui", "et", "ou", "mais", "puis"].includes(prev.lower)
+                // (Campagne 12, correctif : devant un participe présent, en tête de proposition, « les » est un pronom :
+                // « Candide, levant les yeux au ciel, les tournant souvent vers… ».)
+                const participleClause = has(w, /:P/) && (i === s0 || !prev || prev.punct || ["en", "tout", "et", "ou", "mais", "puis"].includes(prev.lower));
+                const pronounPlace = participleClause || i > s0 && !!prev && !prev.punct && (SUBJECTS.has(prev.lower) || CLITICS.has(prev.lower) || ["qui", "et", "ou", "mais", "puis"].includes(prev.lower)
                     || (nominal(prev) && !has(prev, /:Y/)) || (/^\p{Lu}/u.test(prev.text) && (i - 1 > s0 || has(prev, /:M/) || !morph(prev).length)) || (prev.lower === "en" && has(w, /:P/)));
                 if (pronounPlace) {
                     return;
