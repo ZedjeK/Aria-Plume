@@ -2196,7 +2196,9 @@ Homophones.famille("participes", (outils) => {
     // peu », attribut d'un verbe qui en prend un (« s'est montrée une hôtesse parfaite »), apposition
     // (« s'est éloignée la tête basse », « s'est assise la tête entre les mains »), « un contre un ». Plus
     // étroit que l'inverse de c12ppDirectAfter : une partie du corps qui finit la phrase reste un complément
-    // direct, même avec un verbe absent de la liste (« elle s'est disloqué l'épaule »).
+    // direct, même avec un verbe absent de la liste (« elle s'est disloqué l'épaule ») ; un attribut s'ouvre
+    // par « un », « une », « des », et un possessif garde le complément direct (« ils se sont montré leurs
+    // photos »).
     function c12ppNotDirect(tokens, i, lemma) {
         const a = tokens[i + 1];
         if (!a || a.punct) {
@@ -2212,7 +2214,7 @@ Homophones.famille("participes", (outils) => {
         if (!C12PP_COD_DETS.has(a.lower) && a.lower !== "des") {
             return false;
         }
-        if (C12PP_ATTRIBUTIVE.has(lemma) && lemma !== "faire") {
+        if (C12PP_ATTRIBUTIVE.has(lemma) && lemma !== "faire" && ["un", "une", "des"].includes(a.lower)) {
             return true;
         }
         const g = c11ppGroup(tokens, i + 1, tokens.length);
