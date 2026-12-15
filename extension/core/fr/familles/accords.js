@@ -150,9 +150,6 @@ Homophones.famille("accords", (outils) => {
     // Adjectifs d'état, qui se détachent volontiers pour qualifier le sujet (« Il est rentré de la piscine
     // fatigué ») : un sujet ou un autre nom qui s'accorde avec eux suffit à les laisser.
     const C12AC_STATES = new Set(["seul", "heureux", "content", "satisfait", "fier", "triste", "furieux", "malade", "ivre", "nu", "mort", "libre", "prêt", "sûr", "certain", "conscient", "jaloux", "fou", "calme", "silencieux", "inquiet", "sain", "sauf", "immobile", "pensif", "songeur", "muet", "absent", "présent", "debout", "enceinte", "joyeux", "nerveux", "anxieux", "honteux", "confiant", "méfiant", "ravi", "épuisé", "trempé", "affamé"]);
-    // Adjectifs en -ique, -al, -el qui qualifient (« la liste des produits pratique » peut vouloir dire la liste) :
-    // pas des adjectifs de relation (voir D1).
-    const C12AC_QUALIFYING = new Set(["général", "normal", "génial", "spécial", "idéal", "pratique", "magnifique", "unique", "logique", "critique", "classique", "typique", "comique", "tragique", "fantastique", "sympathique", "pathétique", "réel", "cruel", "formel", "naturel", "actuel", "éventuel", "habituel", "mutuel", "principal", "final", "total", "global", "initial", "original", "égal", "central", "annuel", "mensuel", "essentiel", "officiel", "partiel", "personnel", "individuel", "éternel", "exceptionnel", "optimal", "minimal", "maximal", "fatal", "vital", "brutal", "banal", "loyal", "nul", "tel", "sensationnel", "chic", "électrique", "automatique", "identique", "authentique", "pacifique", "dynamique", "énergique", "excentrique", "héroïque", "ironique", "magique", "mécanique", "nostalgique", "pudique", "rustique", "sceptique", "civique", "public"]);
     // Liens d'un complément du nom (« le bout des doigts », « l'étude de la langue », « un livre pour les enfants »).
     const C12AC_LINKS = new Set(["de", "d'", "à", "en", "pour", "sur", "avec", "par", "sans", "sous", "dans", "chez", "entre", "contre", "vers", "envers", "selon", "parmi", "malgré", "après", "avant", "pendant", "depuis", "durant", "comme", "et", "ou", "ni"]);
     // Après l'adjectif : fin du groupe (« des choses bizarre. », « des lettres kabyle ? », « des relations
@@ -1713,18 +1710,22 @@ Homophones.famille("accords", (outils) => {
     //     porter. « Bouteflika interdit les rassemblements politique à Alger » → politiques ; « Ta femme
     //     dit des choses bizarre » → bizarres ; « Je suis amoureux d'une fille génial » → géniale ; « des
     //     fleurs blanche et jaunes » → blanches ; « une chaleur tel que » → telle ; « une voiture rapide et
-    //     silencieux » → silencieuse (coordonné à un adjectif accordé). Un adjectif de relation au singulier
-    //     derrière un nom au pluriel va avec lui, même après un complément du nom (« la revalorisation des
-    //     bases fiscale » → fiscales). Épargnés : les adjectifs qui servent d'adverbes après le complément
-    //     d'un verbe (« couper les cheveux court », mais « il a les cheveux court » → courts), les adjectifs
-    //     distributifs (« les langues française et anglaise »), les noms invariables (« les jeux vidéo »),
-    //     les noms de personne juxtaposés (« une remise étudiant »), un adjectif qui peut être le verbe d'un
-    //     groupe sujet (« Les enfants sale »), un participe présent suivi d'un complément (« des gens
-    //     connaissant la ville »), « avoir l'air », « petit à petit », « telle qu'elle est ».
+    //     silencieux » → silencieuse (coordonné à un adjectif accordé). Épargnés : les adjectifs qui servent
+    //     d'adverbes (« couper les cheveux court », « des examens juste après », « des amis haut placés »), les
+    //     adjectifs distributifs (« les langues française et anglaise »), les noms invariables (« les jeux
+    //     vidéo »), les noms de personne juxtaposés (« une remise étudiant »), un adjectif qui peut être le
+    //     verbe de la phrase (« Les enfants sale », « Le nombre de personnes infectées continue
+    //     d'augmenter »), un participe présent ailleurs qu'en fin de phrase (« Les vacances approchant, »),
+    //     l'attribut d'« être » séparé par un complément (« Il est d'une certaine manière représentatif »),
+    //     les dates (« le 4 mars prochain »), les locutions (« haut de gamme », « avoir l'air », « petit à
+    //     petit », « la plupart du temps »), « tel que » au sens de « comme » (« tel que je la connais »).
+    //     Second correctif : plus d'exception pour les adjectifs de relation derrière un complément du nom (« la
+    //     langue des signes espagnole », « le service des postes étasunien » : le nom placé plus haut les porte).
     // D2. Groupe « déterminant adjectif nom » dont un mot n'a pas le genre des deux autres : c'est lui qui a
     //     tort. « une tel chose », « la seul femme » → telle, seule ; « une nouveau saxophone », « un grosse
     //     berline » → un, une (le genre du nom est sûr). La remarque de Grammalecte sur l'autre mot tombe.
-    //     Épargnés : « demi », « mi », « la grand-place », « mon ancienne professeur », « La mort est ».
+    //     Épargnés : « demi », « mi », « la grand-place », « mon ancienne professeur », « La mort est » ;
+    //     seulement un adjectif qui se place devant le nom (« La paysan tape » : « paysan » est le nom).
     // D3. Déterminant collé à un nom d'un seul genre, qui n'est pas lu comme adjectif ici : c'est le
     //     déterminant qui a tort (« Veux-tu aller dans une café ? » → un ; « Un personne en chaise
     //     roulante » → Une ; « livré la dimanche » → le). Quand Grammalecte propose aussi le nom de l'autre
@@ -1737,7 +1738,9 @@ Homophones.famille("accords", (outils) => {
     //     peut pas être un pronom complément : « Tom aime les carte routières », « dormir bien les nuit
     //     d'été », « sur plusieurs point » → cartes, nuits, points (« Tom les carte » reste) ; aussi derrière
     //     un adjectif placé devant (« des grandes entreprise japonaises »). Épargnés : « ses frère et sœur »,
-    //     « des drag queens ».
+    //     « des drag queens » ; « les » qui peut être un pronom (« Un rien les fatigue », « que quelqu'un les
+    //     aide », « …, les coupe et les vend », « les tournant ») : seulement derrière une préposition, un verbe
+    //     conjugué ou un infinitif, ou en tête de phrase.
     // D5. Nom collectif au singulier, sans complément, sujet d'un verbe au pluriel : « Notre famille ont
     //     de la dinde pour Noël » → a ; « Mon équipe joueront demain » → jouera (« une foule de gens sont
     //     venus » est épargné).
@@ -1753,7 +1756,7 @@ Homophones.famille("accords", (outils) => {
         };
         const hint = (token, form) => outils.currentResults.hints.push({ start: token.start, end: token.end, suggestions: [form] });
         const {
-            text, finiteRe, pureFinite, genderOf, adjReadings, agrees, ownGender, isNumber, labelOf, boundary, sentenceStart, nominal,
+            text, finiteRe, pureFinite, genderOf, adjReadings, agrees, ownGender, isNumber, labelOf, boundary, sentenceStart, sentenceEnd, nominal,
             looseHead, c11acSingularOpens, c11acPluralVerb, c11acInvertedAfter
         } = c10AccordsTools(tokens);
         const lowerWord = (t) => !!t && !t.punct && /^\p{Ll}/u.test(t.text);
@@ -1784,7 +1787,9 @@ Homophones.famille("accords", (outils) => {
             while (d > n - 3 && d > 0 && tokens[d] && !tokens[d].punct && !isDet(tokens[d]) && has(tokens[d], /:A/) && !has(tokens[d], finiteRe)) {
                 d--;
             }
-            if (d < n - 1 && has(noun, finiteRe) && tokens.slice(d + 1, n).some((t) => has(t, /:N/) && !C10_PRENOMINAL.test(t.lower))) {
+            // (Second correctif : de même quand le « nom » est aussi un adjectif : « les composants électroniques
+            // miniaturisés ».)
+            if (d < n - 1 && (has(noun, finiteRe) || has(noun, /:A/)) && tokens.slice(d + 1, n).some((t) => has(t, /:N/) && !C10_PRENOMINAL.test(t.lower))) {
                 return null;  // « Le russe fait partie » : « russe » est le nom, « fait » le verbe (pas « un autre débat »)
             }
             const det = tokens[d];
@@ -1846,7 +1851,10 @@ Homophones.famille("accords", (outils) => {
                 while (["ne", "n'"].includes(text(c))) {
                     c++;
                 }
-                if ((c > i + 2 && ["le", "l'"].includes(text(c))) || (c === i + 2 && has(tokens[c], /:Q/) && !has(tokens[c], /:N/))) {
+                // (Second correctif : aussi tout sujet « je », « tu », « on », « nous », « vous » : « conter l'histoire
+                // tel que je la connais ».)
+                if ((c > i + 2 && ["le", "l'"].includes(text(c))) || (c === i + 2 && has(tokens[c], /:Q/) && !has(tokens[c], /:N/))
+                    || ["je", "j'", "tu", "on", "nous", "vous"].includes(text(i + 2))) {
                     return;
                 }
             }
@@ -1897,7 +1905,7 @@ Homophones.famille("accords", (outils) => {
                 return;
             }
             if (noun.lower === "air" || (text(group.det) === "au" && /^(?:pire|mieux|moins|plus|fond|final|total|contraire|besoin|hasard|juste|minimum|maximum|départ|début|passage|moment)$/.test(noun.lower))
-                || /^(?:soupçon|peu|brin|poil|tantinet|rien|chouïa|zeste|orge)$/.test(noun.lower) || TIME_NOUNS.has(noun.lower) || TIME_NOUNS.has(noun.lower.replace(/[sx]$/, "")) || looseHead(noun)
+                || /^(?:soupçon|peu|brin|poil|tantinet|rien|chouïa|zeste|orge|temps)$/.test(noun.lower) || TIME_NOUNS.has(noun.lower) || TIME_NOUNS.has(noun.lower.replace(/[sx]$/, "")) || looseHead(noun)
                 || (counted && /^(?:euros?|dollars?|francs?|kilos?|grammes?|mètres?|kilomètres?|litres?|heures?|minutes?|secondes?|ans|mois|semaines?|fois|degrés?|points?|jours?|années?|centimes?|pour-cent)$/.test(noun.lower))) {
                 return;
             }
@@ -1915,8 +1923,8 @@ Homophones.famille("accords", (outils) => {
             const lemma = lemmaOf(adjReadings(w)[0]);
             const before = tokens[group.det - 1];
             const afterPreposition = !!before && !before.punct && (PREPOSITIONS.has(before.lower) || C12AC_LINKS.has(before.lower)) && !["et", "ou", "ni", "comme"].includes(before.lower);
-            // (Après « être » ou « avoir », pas d'emploi adverbial : « c'est une voix fin », « il a les cheveux court ».)
-            const afterBe = !!before && !before.punct && (BE_FORMS.has(before.lower) || AVOIR_FORMS.has(before.lower));
+            // (Après « être », pas d'emploi adverbial : « c'est une voix fin ».)
+            const afterBe = !!before && !before.punct && BE_FORMS.has(before.lower);
             // Forme de base qui sert aussi d'adverbe (« fort », « pareil », « fin ») ; « forte », « fine » n'en sont pas.
             const adverbial = C12AC_ADVERBIAL.has(w.lower) || morph(w).some((m) => /:W/.test(m) && adjReadings(w).some((a) => lemmaOf(a) === lemmaOf(m)));
             // (Sauf coordonné à un adjectif accordé avec le nom : « des cheveux long et noirs ».)
@@ -1925,11 +1933,23 @@ Homophones.famille("accords", (outils) => {
             if (adverbial && !afterPreposition && !afterBe && !agreeingPartner) {
                 return;
             }
+            // (Second correctif : devant une préposition, un adverbe ou un participe, la forme de base modifie ce qui
+            // suit : « des examens juste après », « des amis haut placés », « la mise bas de ma chèvre ».)
+            const following = tokens[i + 1];
+            if (adverbial && following && !following.punct && (PREPOSITIONS.has(following.lower) || C12AC_CLOSERS.has(following.lower) && !["et", "ou", "ni", "mais", "car", "donc", "puis", "qui", "que", "qu'", "dont", "où"].includes(following.lower)
+                || isAdverb(following) || has(following, /:Q/))) {
+                return;
+            }
             // Ce qui suit ferme le groupe. Après un participe présent, seulement une fin de groupe nette :
             // « des gens connaissant la ville », « des êtres vivant dans l'eau » sont justes.
             const next = tokens[i + 1];
             const present = has(w, /:P/);
             const agreeingNext = !!next && !next.punct && adjReadings(next).length > 0 && !has(next, /:[NGRDW]/) && !has(next, finiteRe) && agrees(next, gender, number);
+            // (Second correctif : un participe présent n'est pris pour un adjectif qu'en fin de phrase : « Les vacances
+            // approchant, nous… », « leurs chevaux attaquant et créant des menaces ».)
+            if (present && next && !/^[.!?…]$/.test(next.text)) {
+                return;
+            }
             const closes = !next || next.punct || ["et", "ou", "ni", "mais", "car", "donc", "qui", "que", "qu'", "dont"].includes(next.lower)
                 || (!present && (C12AC_CLOSERS.has(next.lower) || finiteNext(next) || agreeingNext || ["se", "s'", "ne", "n'", "y", "me", "m'", "te", "t'"].includes(next.lower)));
             if (!closes) {
@@ -1945,7 +1965,16 @@ Homophones.famille("accords", (outils) => {
                 return;
             }
             // Un adjectif qui est aussi un verbe peut être celui d'un groupe sujet (« Les enfants sale la soupe »).
+            // (Second correctif : ni quand la phrase n'a pas d'autre verbe conjugué : « Le nombre de personnes infectées
+            // par le coronavirus continue d'augmenter », « Chacun de ses enfants dispose de sa chambre ».)
             if (has(w, finiteRe)) {
+                const s0 = sentenceStart(i);
+                const s1 = sentenceEnd(i);
+                const otherVerb = tokens.slice(s0, s1).some((t, x) => s0 + x !== i && !t.punct && (pureFinite(t) || BE_FORMS.has(t.lower) || AVOIR_FORMS.has(t.lower)
+                    || (has(t, finiteRe) && !isDet(tokens[s0 + x - 1]) && !PREPOSITIONS.has(text(s0 + x - 1)) && s0 + x < i) || /-(?:t-)?(?:je|tu|il|elle|on|nous|vous|ils|elles)$/.test(t.lower)));
+                if (!otherVerb) {
+                    return;
+                }
                 const subjectPlace = !before || boundary(group.det - 1) || before.text === "," || C10_OPENERS.has(before.lower) || ["qui", "dont", "où", "comme"].includes(before.lower);
                 if (subjectPlace && !finiteNext(next)) {
                     return;
@@ -1969,11 +1998,6 @@ Homophones.famille("accords", (outils) => {
             if (coordinated && number === "s" && adjNumber(w) === "p") {
                 return;  // « les crimes de ce régime raciste et colonialistes »
             }
-            // Adjectif de relation (« économique », « fiscal », « américain ») au singulier derrière un nom au
-            // pluriel : il classe le nom d'à côté et ne se place pas après le complément d'un nom qu'il
-            // qualifierait (« la revalorisation des bases fiscale », « l'étude des mécanismes économique ») ;
-            // les noms placés plus haut ne comptent pas.
-            const relational = number === "p" && adjNumber(w) === "s" && (/(?:ique|al|ale|el|elle)$/.test(w.lower) || has(w, /#G/)) && !C12AC_QUALIFYING.has(lemma);
             let d = coordinated || (agreeingNext && !has(next, /:[AQ][^/]*:[ei]/) && !agrees(next, null, number === "p" ? "s" : "p")) ? -1 : group.det;
             for (let level = 0; d >= 0 && level < 3; level++) {
                 let h;
@@ -1984,8 +2008,8 @@ Homophones.famille("accords", (outils) => {
                 } else {
                     break;
                 }
-                while (h > 0 && tokens[h] && !tokens[h].punct && has(tokens[h], /:A/) && !has(tokens[h], /:N/) && !has(tokens[h], finiteRe)) {
-                    h--;  // « la démocratie directe dans la gestion »
+                while (h > 0 && tokens[h] && !tokens[h].punct && ((has(tokens[h], /:A/) && !has(tokens[h], /:N/) && !has(tokens[h], finiteRe)) || (has(tokens[h], /:Q/) && !has(tokens[h], /:N/)))) {
+                    h--;  // « la démocratie directe dans la gestion », « les matériels mis à votre disposition »
                 }
                 const t = tokens[h];
                 if (!t || t.punct || h < 0) {
@@ -2017,11 +2041,7 @@ Homophones.famille("accords", (outils) => {
                 if (!ownDet && (!C12AC_LINKS.has(text(e)) || has(t, /:[VY]/))) {
                     break;  // (ni un infinitif : « en train de manger des raisins sec »)
                 }
-                // (Campagne 12, correctif : l'exception des adjectifs de relation ne vaut pas devant un nom de personne
-                // ou de fonction, qui les prend volontiers : « le chef des ventes régional ».)
-                const role = C10_LIVING.has(t.lower) || C10_LIVING_SUFFIX.test(t.lower) || has(t, /:N:T/)
-                    || /^(?:chef|responsable|délégué|délégués|président|ministre|secrétaire|directeur|directrice|inspecteur|conseiller|conseillère|agent|préfet|maire|juge|procureur|commissaire|gérant|adjoint|adjointe|député|sénateur|chargé|chargée)s?$/.test(t.lower);
-                if (carries(h) && (!relational || role)) {
+                if (carries(h)) {
                     return;
                 }
                 if (!ownDet) {
@@ -2031,10 +2051,29 @@ Homophones.famille("accords", (outils) => {
             }
             // Adjectif d'état ou participe : il peut aussi se rapporter au sujet, placé plus haut.
             // (Aussi pour un adjectif coordonné : « ceux qui viennent au monde pauvres et nus ».)
+            // (Second correctif : tout adjectif quand un verbe comme « être » précède, l'adjectif pouvant être son
+            // attribut séparé par un complément : « Il est d'une certaine manière représentatif » ; un adjectif
+            // d'état ou un participe se rapporte aussi à un pronom complément : « Son père ne l'autorise pas à aller
+            // au cinéma seule ».)
+            const s0 = sentenceStart(i);
+            const copulaAt = tokens.slice(s0, group.det).findIndex((t) => BE_FORMS.has(t.lower) || morph(t).some((m) => /:V/.test(m) && C10_COPULAS.has(lemmaOf(m)) && finiteRe.test(m)));
+            const objectPronoun = tokens.slice(s0, group.det).some((t, x) => {
+                const after = tokens[s0 + x + 1];
+                return ["me", "m'", "te", "t'", "nous", "vous", "se", "s'"].includes(t.lower)
+                    || (["l'", "la", "les"].includes(t.lower) && !!after && !after.punct && (has(after, finiteRe) || has(after, /:Y/) || CLITICS.has(after.lower)));
+            });
+            if ((has(w, /:Q/) || C12AC_STATES.has(lemma)) && objectPronoun) {
+                return;
+            }
+            const pronoun = (t) => (C11AC_PRONOUN_AGREEMENT[t.lower] ?? C12AC_PRONOUN_HEADS[t.lower] ?? C11AC_PRONOUN_AGREEMENT[/-(?:t-)?(je|tu|il|elle|on|nous|vous|ils|elles)$/.exec(t.lower)?.[1]] ?? "").split("|").some((g) => g && agrees(w, g.split(":")[0] || null, g.split(":")[1]));
             if (has(w, /:Q/) || C12AC_STATES.has(lemma)) {
-                const s0 = sentenceStart(i);
-                const pronoun = (t) => (C11AC_PRONOUN_AGREEMENT[t.lower] ?? C12AC_PRONOUN_HEADS[t.lower] ?? C11AC_PRONOUN_AGREEMENT[/-(?:t-)?(je|tu|il|elle|on|nous|vous|ils|elles)$/.exec(t.lower)?.[1]] ?? "").split("|").some((g) => g && agrees(w, g.split(":")[0] || null, g.split(":")[1]));
                 if (tokens.slice(s0, group.det).some((t, x) => !t.punct && (pronoun(t) || (nominal(t) && carries(s0 + x))))) {
+                    return;
+                }
+            } else if (copulaAt >= 0 && tokens.slice(s0 + copulaAt + 1, group.det).every((t) => !t.punct && (isAdverb(t) && !has(t, /:[NA]/) || PREPOSITIONS.has(t.lower) || C12AC_LINKS.has(t.lower) || ["ne", "n'", "pas", "plus", "jamais"].includes(t.lower)))) {
+                // Sujet du verbe « être », quand seul un complément sépare le verbe du groupe (la place de l'attribut
+                // est libre) : pronom, ou nom précédé de son déterminant.
+                if (tokens.slice(s0, s0 + copulaAt).some((t, x) => !t.punct && (pronoun(t) || (nominal(t) && isDet(tokens[s0 + x - 1]) && carries(s0 + x))))) {
                     return;
                 }
             }
@@ -2072,7 +2111,10 @@ Homophones.famille("accords", (outils) => {
             // D2. « dét. adjectif nom ».
             const nounGender = lowerWord(n) && has(n, /:N/) && !has(n, /:[RDM]|:G:C/) && !BE_FORMS.has(n.lower) && !AVOIR_FORMS.has(n.lower)
                 && morph(n).filter((m) => /:N/.test(m)).some((m) => /:[si]/.test(m)) ? genderOf(n) : null;
-            const adjective = has(a, /:A/) && !has(a, finiteRe) && (!has(a, /:[GRDB]/) || /^(?:tel|telle|certain|certaine|plein|pleine)$/.test(a.lower))
+            // (Second correctif : un adjectif qui se place devant le nom, ou qui n'est pas aussi un nom ; « La paysan
+            // tape » : « paysan » est le nom et « tape » le verbe.)
+            const prenominal = C10_PRENOMINAL.test(a.lower) || !has(a, /:N/) || /^(?:meilleure?s?|majeure?s?|mineure?s?|moindres?|pires?|sacrée?s?|véritables?|simples?|futur|future?s?|pleine?s?|dure?s?)$/.test(a.lower);
+            const adjective = has(a, /:A/) && !has(a, finiteRe) && prenominal && (!has(a, /:[GRDB]/) || /^(?:tel|telle|certain|certaine|plein|pleine)$/.test(a.lower))
                 && !/^(?:demi|mi|semi|nu|feu|ex)$/.test(a.lower);
             if (nounGender && adjective) {
                 // (Pas un nom qui s'accorde avec le déterminant : « une nécessité face aux défis ».)
@@ -2208,6 +2250,22 @@ Homophones.famille("accords", (outils) => {
                     || (nominal(prev) && !has(prev, /:Y/)) || (/^\p{Lu}/u.test(prev.text) && (i - 1 > s0 || has(prev, /:M/) || !morph(prev).length)) || (prev.lower === "en" && has(w, /:P/)));
                 if (pronounPlace) {
                     return;
+                }
+                // (Second correctif : quand le nom est aussi un verbe conjugué, « les » n'est sûrement un déterminant
+                // qu'en tête de phrase, derrière une préposition, un verbe conjugué ou un infinitif (et ses adverbes),
+                // ou derrière « pourquoi », « comment » ; ailleurs il peut être un pronom : « Un rien les fatigue »,
+                // « que quelqu'un les aide », « …, les coupe et les vend ».)
+                if (has(w, finiteRe)) {
+                    let p = i - 1;
+                    while (p > s0 && (C10_ADVERBS.has(text(p)) || ["pas", "plus", "jamais", "point", "guère", "rien"].includes(text(p)) && has(tokens[p - 1], finiteRe))) {
+                        p--;
+                    }
+                    const q = tokens[p];
+                    const determinerPlace = i === s0 || (!!q && !q.punct && (PREPOSITIONS.has(q.lower) || ["pourquoi", "comment"].includes(q.lower)
+                        || pureFinite(q) || BE_FORMS.has(q.lower) || AVOIR_FORMS.has(q.lower) || (has(q, /:Y/) && !has(q, /:N/)) || (has(q, /:Y/) && p === s0)));
+                    if (!determinerPlace) {
+                        return;
+                    }
                 }
             }
             const plural = String(suggPlur(w.lower, true) || "").split("|").find((f) => f && f !== w.lower && morph({ text: f, punct: false }).some((m) => /:N[^/]*:[pi]/.test(m)));
