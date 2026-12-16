@@ -8,7 +8,8 @@
 # Étapes, par les scripts communs des applis Aria : le tag correspond à la version (tools/version.ps1),
 # notes, fiche projet et licences complètes (tools/verifier-release.ps1), tests (tools/tester.ps1), test
 # de l'application empaquetée sous Linux, construction (build.ps1 : application Windows et extension),
-# puis publication de la release. Notes de version : docs/releases/<tag>.md, obligatoire.
+# puis création de la release en brouillon : rien n'est publié par ce workflow, la publication reste un geste à
+# part. Notes de version : docs/releases/<tag>.md, obligatoire.
 
 name: Release
 
@@ -48,8 +49,8 @@ jobs:
               uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
                   node-version: "22"
-                  cache: npm
-                  cache-dependency-path: app/package-lock.json
+                  # Une release part d'un état propre : aucun cache.
+                  package-manager-cache: false
 
             # version.ps1 refuse aussi une application et une extension qui n'ont pas la même version.
             - name: Vérifier que le tag correspond à la version
@@ -92,7 +93,7 @@ jobs:
             - name: Vérifier les licences dans le zip de l'extension
               run: unzip -l ".work/sortie/Aria-Plume-extension-${TAG#v}.zip" extension/LICENSE extension/LICENCES-TIERS.txt
 
-            - name: Publier la release
+            - name: Créer la release en brouillon
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |
@@ -109,6 +110,6 @@ jobs:
                   if gh release view "$TAG" > /dev/null 2>&1; then
                       gh release upload "$TAG" "${files[@]}" --clobber
                   else
-                      # Sans tag existant (lancement à la main), GitHub le crée sur le commit construit.
-                      gh release create "$TAG" --target "$GITHUB_SHA" --title "Aria Plume ${version}" "${notes[@]}" "${files[@]}"
+                      # Sans tag existant (lancement à la main), GitHub le crée à la publication, sur le commit construit.
+                      gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Aria Plume ${version}" "${notes[@]}" "${files[@]}"
                   fi
