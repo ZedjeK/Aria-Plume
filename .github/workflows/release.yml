@@ -49,8 +49,8 @@ jobs:
               uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
                   node-version: "22"
-                  cache: npm
-                  cache-dependency-path: app/package-lock.json
+                  # Une release part d'un état propre : aucun cache.
+                  package-manager-cache: false
 
             # version.ps1 refuse aussi une application et une extension qui n'ont pas la même version.
             - name: Vérifier que le tag correspond à la version
