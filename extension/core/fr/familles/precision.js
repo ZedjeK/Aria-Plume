@@ -26,6 +26,10 @@ Homophones.famille("precision", (outils) => {
         AVOIR_FORMS,
         infinitiveOf,
         find,
+        COLORS,
+        isAcronym,
+        C10_PRENOMINAL,
+        C10_NUMERAL,
     } = outils;
 
     // Campagne 11 (précision) : des remarques de Grammalecte qui se trompent dans un contexte qu'on
@@ -204,6 +208,11 @@ Homophones.famille("precision", (outils) => {
                                 veto(tokens[q], /ppas_.*COD_que/);
                             }
                         }
+                        // Campagne 12 : l'adjectif du groupe mis en relief n'est pas l'attribut de « c'est »
+                        // (« C'est en contrepartie financière qu'il a accepté » : pas « financier »).
+                        for (let q = k + 1; q < i; q++) {
+                            veto(tokens[q], /^g\w*__ppas_\w*verbe_état/);
+                        }
                     }
                 }
             }
@@ -327,7 +336,9 @@ Homophones.famille("precision", (outils) => {
             //    genre et en nombre. Seuls les mots qui disent l'état d'une personne (nu, seul, jeune, fatigué…),
             //    après un adverbe de degré : « Elle porte un manteau très chaude », « Il a payé leur console
             //    vieux » restent signalés.
-            if (has(token, /:[AQ]/) && C11PR_STATES.has(adjectiveLemma(token)) && C11PR_DEGREE.has(text(i - 1))) {
+            //    Campagne 12 : de même juste après un infinitif (« Tu ne peux pas le faire seule », « Elles peuvent le
+            //    faire seules ») ; « Il veut le faire seule » reste signalé.
+            if (has(token, /:[AQ]/) && C11PR_STATES.has(adjectiveLemma(token)) && (C11PR_DEGREE.has(text(i - 1)) || (word(i - 1) && has(tokens[i - 1], /:Y/)))) {
                 const s0 = sentenceStart(i);
                 const agreement = c11prSubject(s0, i);
                 const verbBetween = tokens.slice(s0, i).some((t) => isAux(t) || (has(t, /:V[^/]*:(Ip|Iq|Is|If|K)/) && !has(t, /:[NA]/)));
@@ -335,7 +346,7 @@ Homophones.famille("precision", (outils) => {
                 const forms = morph(token).filter((m) => /:[AQ]/.test(m));
                 const fits = forms.some((m) => (gender === "?" || new RegExp(`:[${gender}e](?=[:/]|$)`).test(m)) && new RegExp(`:[${number}i](?=[:/]|$)`).test(m));
                 if (agreement && verbBetween && fits) {
-                    veto(token, /^g\w*__gn_/);
+                    veto(token, /^g\w*__(?:gn_|ppas_part_présent_infinitif)/);
                 }
             }
 
@@ -390,15 +401,18 @@ Homophones.famille("precision", (outils) => {
 
             // U. « une teneur en alcool élevée », « les frais de remise en état évoqués » : après « en » et un
             //    nom sans déterminant (une locution), l'adjectif s'accorde avec le nom d'avant « en ».
-            if (text(i - 2) === "en" && noun(tokens[i - 1], null) && has(token, /:[AQ]/)) {
+            //    Campagne 12 : de même après « sans », « à », « par », « pour » (« des phrases sans intérêt
+            //    faciles à traduire », « des médecins sans frontières venus d'Europe », « un repas sans viande
+            //    copieux »). Reste signalé l'adjectif qui ne s'accorde avec aucun nom d'avant.
+            if (["en", "sans", "à", "par", "pour"].includes(text(i - 2)) && noun(tokens[i - 1], null) && has(token, /:[AQ]/)) {
                 const forms = morph(token).filter((m) => /:[AQ]/.test(m));
                 const agrees = (t) => morph(t).filter((m) => /:N/.test(m)).some((n) => {
                     const [, g, nb] = /:([mfe]):([spi])/.exec(n) ?? [];
                     return g && forms.some((m) => (g === "e" || new RegExp(`:[${g}e](?=[:/]|$)`).test(m)) && (nb === "i" || new RegExp(`:[${nb}i](?=[:/]|$)`).test(m)));
                 });
                 if (tokens.slice(Math.max(0, i - 6), i - 2).some((t) => !t.punct && agrees(t))) {
-                    veto(token, /^g\w*__gn_pfx_en/, token.end);
-                    veto(tokens[i - 1], /^g\w*__gn_pfx_en/, token.end);
+                    veto(token, /^g\w*__gn_pfx_(?:en|à_par_pour_sans)/, token.end);
+                    veto(tokens[i - 1], /^g\w*__gn_pfx_(?:en|à_par_pour_sans)/, token.end);
                 }
             }
 
@@ -473,6 +487,309 @@ Homophones.famille("precision", (outils) => {
         }
     }
 
+    // Campagne 12 (précision) : familles de fausses alertes relevées sur les phrases justes de Tatoeba (dixième 0),
+    // puis vérifiées sur des variantes écrites à part. Comme en campagne 11, chaque cas pose un veto : la
+    // remarque de Grammalecte sur ce passage est retirée ; aucune alerte n'est ajoutée.
+
+    // Noms qui forment avec « être », « devenir », « rester » une locution sans déterminant, et restent au
+    // singulier : suivis de « de » ou « à » (« Les prix sont fonction de la demande »), d'un adjectif figé
+    // (« Les fautes sont chose courante ») ou seuls (« Les exemples sont légion »).
+    const C12PR_BEFORE_DE = new Set(["fonction", "propriété", "source", "cause", "matière", "gage", "signe", "affaire", "preuve"]);
+    const C12PR_FIXED = new Map([["chose", /^(?:courante|faite|rare|acquise|aisée|facile|commune|normale|sûre|certaine|fréquente)$/], ["monnaie", /^courante$/], ["lettre", /^morte$/]]);
+    const C12PR_ALONE = new Set(["légion", "réalité"]);
+    const C12PR_COPULAS = new Set(["être", "devenir", "rester", "demeurer"]);
+
+    // Noms qu'on emploie comme épithètes invariables après un autre nom (« la relation client », « une
+    // version bêta », « un cadeau surprise ») et que le dictionnaire donne aussi pour des adjectifs.
+    const C12PR_EPITHETS = new Set(["client", "clients", "administrateur", "utilisateur", "bêta", "alpha", "surprise", "standard", "express", "record", "limite", "type"]);
+    // Fonctions suivies du domaine, sans préposition (« le responsable formation », « le vendeur animalerie ») :
+    // le dictionnaire en fait aussi des adjectifs, mais ici elles ne qualifient pas le nom qui suit. Un adjectif
+    // placé devant le nom (« le pauvre femme ») reste signalé.
+    const C12PR_ROLES = new Set(["responsable", "responsables", "vendeur", "vendeuse", "vendeurs", "directeur", "directrice", "chargé", "chargée", "technicien",
+        "technicienne", "conseiller", "conseillère", "assistant", "assistante", "gestionnaire", "animateur", "animatrice", "coordinateur", "coordinatrice",
+        "consultant", "consultante", "commercial", "commerciale", "acheteur", "acheteuse", "référent", "référente", "correspondant", "correspondante",
+        "administrateur", "administratrice", "développeur", "développeuse", "formateur", "formatrice", "employé", "employée", "contrôleur", "contrôleuse",
+        "opérateur", "opératrice", "superviseur", "adjoint", "adjointe", "délégué", "déléguée", "chef", "agent", "ingénieur"]);
+    // Extensions et fichiers cachés que le dictionnaire connaît comme mots (« .env », « .log », « .net »).
+    const C12PR_EXTENSIONS = new Set(["env", "net", "log", "conf", "doc", "ini", "bat", "com", "org", "fr", "info", "profile", "git", "sh", "md", "bak", "tmp"]);
+    // Moments qui peuvent ouvrir « c'est + nom pluriel » (« Ce soir, c'est pâtes ! »).
+    const C12PR_MOMENTS = new Set(["ce", "cet", "cette", "soir", "midi", "matin", "demain", "aujourd'hui", "week-end", "weekend", "semaine", "dimanche", "lundi",
+        "mardi", "mercredi", "jeudi", "vendredi", "samedi", "maintenant", "ensuite", "après", "hier", "et", "alors"]);
+    // Éléments d'interface suivis de leur libellé (« le bouton Valider », « le menu Fichier »).
+    const C12PR_UI = new Set(["bouton", "boutons", "menu", "onglet", "lien", "option", "touche", "commande", "icône", "case", "rubrique", "fenêtre", "champ", "sur"]);
+    const C12PR_COLOR_NOUNS = new Set(["couleur", "couleurs", "teinte", "teintes", "nuance", "nuances", "ton", "tons"]);
+
+    function campagne12Precision(tokens) {
+        const vetoes = outils.currentResults.vetoes ?? [];
+        const veto = (token, rule, end = token.end, inside = false) => vetoes.push({ start: token.start, end, rule, inside });
+        const text = (k) => tokens[k]?.lower ?? "";
+        const word = (k) => !!tokens[k] && !tokens[k].punct;
+        const lemmas = (token) => morph(token).filter((m) => /:V/.test(m)).map(lemmaOf);
+        const isLemma = (token, set) => !!token && lemmas(token).some((l) => set.has(l));
+        const adverb = (k) => word(k) && has(tokens[k], /:W/) && !has(tokens[k], /:[NAV]/);
+        const opening = (k) => k === 0 || (tokens[k - 1].punct && /^[.!?;…:«"“(—–-]$/.test(tokens[k - 1].text));
+        const finite = (t) => has(t, /:V[^/]*:(?:Ip|Iq|Is|If|K|Sp)/);
+        const nounOnly = (t) => morph(t).length > 0 && morph(t).every((m) => /:N/.test(m) && !/:A/.test(m));
+        const singularOnly = (t) => noun(t, "s") && !hasPlural(t);
+        // Le déterminant s'accorde avec le nom (genre et nombre) : « le responsable », « la relation », « vos nom ».
+        const DET_M = new Set(["le", "un", "ce", "cet", "mon", "ton", "son"]);
+        const DET_F = new Set(["la", "une", "cette", "ma", "ta", "sa"]);
+        const detAgrees = (det, t) => morph(t).filter((m) => /:N/.test(m)).some((m) => {
+            const number = DET_PLUR.has(det) ? /:[pi](?=[:/]|$)/ : /:[si](?=[:/]|$)/;
+            const gender = DET_M.has(det) ? /:[me](?=[:/]|$)/ : DET_F.has(det) ? /:[fe](?=[:/]|$)/ : /./;
+            return number.test(m) && gender.test(m);
+        });
+
+        tokens.forEach((token, i) => {
+            if (token.punct) {
+                return;
+            }
+            const lower = token.lower;
+            const prev = tokens[i - 1];
+            const next = tokens[i + 1];
+
+            // A. Locution nominale attribut, sans déterminant et au singulier (« Ces terrains sont propriété de
+            //    la commune », « Ces questions sont matière à débat », « Les fautes sont chose courante », « C'est un
+            //    rêve devenu réalité ») : pas d'accord avec le sujet pluriel. Seulement ces noms-là, après une forme
+            //    d'être, devenir, rester ou demeurer : « Ils sont professeur de maths » reste signalé.
+            const fixed = C12PR_FIXED.get(lower);
+            const locution = (C12PR_BEFORE_DE.has(lower) && ["de", "d'", "du", "des", "à", "au", "aux"].includes(text(i + 1)))
+                || (fixed && fixed.test(text(i + 1))) || (C12PR_ALONE.has(lower) && (!word(i + 1) || PREPOSITIONS.has(text(i + 1))));
+            if (locution && prev) {
+                let k = i - 1;
+                while (k >= 0 && adverb(k)) {
+                    k--;
+                }
+                const copula = k >= 0 && word(k) && (ETRE_FINITE.has(text(k)) || text(k) === "été" || isLemma(tokens[k], C12PR_COPULAS));
+                // « réalité » seulement après devenir (« devenu réalité ») : « Ce sont réalité… » n'existe pas.
+                if (copula && (lower !== "réalité" || isLemma(tokens[k], new Set(["devenir"])))) {
+                    veto(token, /^g\w*__(?:ppas_|gn_)/, fixed ? tokens[i + 1].end : token.end);
+                }
+            }
+
+            // B. Noms au singulier coordonnés après un déterminant pluriel, une chose chacun (« Indiquez vos nom,
+            //    prénom et adresse », « une femme qui a les mêmes nom et prénom que moi ») : l'usage des
+            //    formulaires. Tous les noms au singulier, reliés par des virgules puis « et » : « les chat et
+            //    chiens » reste signalé.
+            if (["les", "vos", "nos", "leurs", "mes", "tes", "ses", "ces"].includes(lower)) {
+                let k = text(i + 1) === "mêmes" ? i + 2 : i + 1;
+                let count = 0;
+                let last = -1;
+                let linked = false;
+                while (word(k) && singularOnly(tokens[k])) {
+                    count++;
+                    last = k;
+                    if (text(k + 1) === "," && word(k + 2)) {
+                        k += 2;
+                    } else if (text(k + 1) === "et" && word(k + 2)) {
+                        linked = true;
+                        k += 2;
+                    } else {
+                        break;
+                    }
+                }
+                if (count >= 2 && linked && text(last - 1) === "et") {
+                    veto(token, /^g\w*__gn_/, tokens[last].end);
+                    // Et le pluriel du nom que proposent les règles d'Aria sur ce passage (« troisième » →
+                    // troisièmes) : elles se taisaient tant que Grammalecte y signalait déjà quelque chose.
+                    for (let n = outils.currentResults.length - 1; n >= 0; n--) {
+                        const r = outils.currentResults[n];
+                        if (r.start >= token.start && r.end <= tokens[last].end && /_pluriel_nom$/.test(r.rule)) {
+                            outils.currentResults.splice(n, 1);
+                        }
+                    }
+                }
+            }
+
+            // C. Nom épithète après un nom, sans préposition (« Le responsable formation », « la relation client »,
+            //    « son propre whisky maison », « un cadeau surprise », « des versions bêta », « la couleur violet ») :
+            //    un nom qui qualifie l'autre, pas un adjectif à accorder. Le déterminant doit s'accorder avec le
+            //    premier nom ; le second est un nom seulement (pas un adjectif possible) ou l'un des noms épithètes
+            //    courants. « Une robe bleu », « un grande maison » restent signalés.
+            const pureAdjective = (t) => morph(t).some((m) => /:A/.test(m) && !/:Q/.test(m));
+            if (i >= 2 && has(prev, /:N/) && !isAcronym(prev) && !/^\p{Lu}/u.test(token.text) && !C10_PRENOMINAL.test(prev.lower)
+                && (!pureAdjective(prev) || C12PR_ROLES.has(prev.lower)) && (nounOnly(token) || C12PR_EPITHETS.has(lower) || (C12PR_COLOR_NOUNS.has(prev.lower) && COLORS.has(lower)))) {
+                let d = i - 2;
+                while (d >= 0 && i - 1 - d <= 2 && word(d) && has(tokens[d], /:A/) && !DET_SING.has(text(d)) && !DET_PLUR.has(text(d))) {
+                    d--;
+                }
+                // (Sauf la règle des moments, « tous les lundis matin », que Grammalecte garde.)
+                if (d >= 0 && (DET_SING.has(text(d)) || DET_PLUR.has(text(d))) && detAgrees(text(d), prev)) {
+                    veto(tokens[d], /^g\w*__gn_(?!jour_matin_soir)/, token.end);
+                }
+            }
+            // Les noms épithètes courants restent invariables après n'importe quel nom, même sans déterminant
+            // devant (« les mots de passe administrateur », « les droits administrateur ») : on n'examine pas leur
+            // accord. Le reste du groupe nominal reste examiné, et « une bonne client » reste signalé.
+            if (i >= 1 && C12PR_EPITHETS.has(lower) && has(prev, /:N/) && !C10_PRENOMINAL.test(prev.lower) && !DET_SING.has(prev.lower) && !DET_PLUR.has(prev.lower)) {
+                veto(token, /^g\w*__gn_/);
+            }
+            // La langue nommée après « langue » (« la langue internationale espéranto ») : un nom en apposition.
+            if (/^\p{Ll}/u.test(token.text) && nounOnly(token) && ["langue", "langues"].some((l) => text(i - 1) === l || (text(i - 2) === l && has(prev, /:A/)))) {
+                veto(token, /^g\w*__gn_/);
+            }
+
+            // D. Prénom au milieu de la phrase que Grammalecte lit comme un verbe (« Elles chantent et Rose danse »,
+            //    « Que deviens-tu Marie ? ») : un nom propre, pas « rosent » ni « mariée ».
+            if (/^\p{Lu}\p{Ll}/u.test(token.text) && i > 0 && !opening(i) && has(token, /:M/)) {
+                veto(token, /^g\w*__(?:conj|ppas|infi|imp|vmode)_/, token.end, true);
+            }
+
+            // E. « Avant nous habitions à Lyon », « Avant vous étiez plus gentils » : sans virgule après l'adverbe
+            //    de tête, « nous » reste le sujet du verbe qui le suit.
+            if (["nous", "vous"].includes(lower) && i >= 1 && opening(i - 1) && ["avant", "après", "depuis", "ensuite", "puis", "alors", "autrefois", "aujourd'hui"].includes(text(i - 1))
+                && next && has(next, lower === "nous" ? /:V[^/]*:(?:Ip|Iq|Is|If|K)[^/]*:1p/ : /:V[^/]*:(?:Ip|Iq|Is|If|K)[^/]*:2p/)) {
+                veto(next, /conj_[12]p_sans_sujet/);
+            }
+
+            // F. « une semaine et demie », « deux heures et demie » : « demie » s'accorde avec le nom féminin d'avant « et ».
+            if (lower === "demie" && text(i - 1) === "et" && word(i - 2) && has(tokens[i - 2], /:N[^/]*:f/)) {
+                veto(token, /^g\w*__(?:ppas_|gn_)/);
+            }
+
+            // G. Doublets au masculin et au féminin (« Les militants et militantes féministes », « les étudiants et
+            //    étudiantes étrangers ») : le même nom aux deux genres, pas un désaccord.
+            if (text(i + 1) === "et" && word(i + 2) && noun(token, null)) {
+                const nounLemmas = (t) => morph(t).filter((m) => /:N/.test(m)).map(lemmaOf);
+                const other = tokens[i + 2];
+                const sameNumber = (hasPlural(token) && hasPlural(other)) || (!hasPlural(token) && !hasPlural(other));
+                if (other.lower !== lower && sameNumber && nounLemmas(token).some((l) => nounLemmas(other).includes(l))) {
+                    veto(token, /^g\w*__gn_/, other.end);
+                }
+            }
+
+            // H. Nom qui commence par un « y » suivi d'une voyelle (« face au yen », « du yaourt ») : pas d'élision.
+            if (/^y[aeiouéèêô]/.test(lower) && prev && ["au", "du", "de", "le", "la", "que", "je", "se", "ne"].includes(prev.lower)) {
+                veto(prev, /^g\w*__(?:gn_(?:au|du)_|eleu_)/);
+            }
+
+            // I. Pourcentage et calcul : « Tu as cent pour cent raison », « du cent pour cent coton » (le nombre
+            //    ne compte pas le nom) ; « Huit plus un font neuf » (« font » est le verbe, pas un nom après « un »).
+            if (lower === "cent" && text(i - 1) === "pour" && word(i + 1)) {
+                veto(tokens[i + 1], /^g\w*__gn_nombre/);
+            }
+            if (lower === "un" && ["plus", "moins", "fois", "et"].includes(text(i - 1)) && next && ["font", "fait", "égale", "égalent", "donne", "donnent", "valent", "vaut"].includes(next.lower)) {
+                veto(next, /^g\w*__conf_déterminant/);
+            }
+
+            // I bis. « La facture n° 4512 reste impayée », « le dossier numéro 12 reste ouvert » : un numéro, pas un
+            //    nombre de choses ; le mot qui suit n'est pas compté.
+            if (/^\d+$/.test(lower) && (text(i - 1) === "°" && ["n", "no"].includes(text(i - 2)) || ["numéro", "no"].includes(text(i - 1))) && word(i + 1)) {
+                veto(tokens[i + 1], /^g\w*__gn_nombre/, (word(i + 2) ? tokens[i + 2] : tokens[i + 1]).end);
+            }
+
+            // I ter. « un appartement trois pièces lumineux », « un costume deux pièces noir » : le nombre et son nom
+            //    forment un type (« trois pièces »), l'adjectif qui suit s'accorde avec le nom d'avant. Seulement
+            //    sans préposition entre les deux, et quand l'adjectif s'accorde bien avec ce nom : « une maison de
+            //    trois pièces lumineuse », « un appartement trois pièces lumineuse » restent examinés.
+            if (C10_NUMERAL.test(lower) && i >= 1 && word(i - 1) && noun(prev, null) && !DET_SING.has(prev.lower) && !DET_PLUR.has(prev.lower) && !PREPOSITIONS.has(prev.lower)
+                && word(i + 1) && noun(tokens[i + 1], "p") && word(i + 2) && has(tokens[i + 2], /:[AQ]/) && !hasPlural(tokens[i + 2])) {
+                const adjective = tokens[i + 2];
+                const forms = morph(adjective).filter((m) => /:[AQ]/.test(m));
+                const agrees = morph(prev).filter((m) => /:N/.test(m)).some((n) => {
+                    const [, g, nb] = /:([mfe]):([spi])/.exec(n) ?? [];
+                    return g && forms.some((m) => (g === "e" || new RegExp(`:[${g}e](?=[:/;]|$)`).test(m)) && (nb === "i" || new RegExp(`:[${nb}i](?=[:/;]|$)`).test(m)));
+                });
+                if (agrees) {
+                    veto(adjective, /^g\w*__gn_nombre/);
+                }
+            }
+
+            // J. « autre part » (ailleurs) après un nom : « Mets les livres autre part » ; pas « autres ».
+            //    « Les autres parts du gâteau » (après un déterminant) reste examiné.
+            if (lower === "autre" && text(i + 1) === "part" && prev && !prev.punct && !DET_SING.has(prev.lower) && !DET_PLUR.has(prev.lower) && !["d'", "de", "l'", "une", "quelque"].includes(prev.lower)) {
+                veto(token, /^g\w*__gn_/, tokens[i + 1].end);
+            }
+
+            // K. « ne … pas pour autant que » : l'adverbe « pour autant » (cependant), puis la complétive du verbe
+            //    (« Cela ne veut pas dire pour autant qu'il a tort ») ; pas la locution « pour autant que »
+            //    (« pour autant que je sache »), qui demande le subjonctif.
+            if (lower === "autant" && text(i - 1) === "pour" && ["que", "qu'"].includes(text(i + 1)) && tokens.slice(Math.max(0, i - 5), i - 1).some((t) => ["pas", "point", "plus", "jamais", "guère"].includes(t.lower))) {
+                for (let q = i + 2; q < Math.min(tokens.length, i + 10) && !tokens[q].punct; q++) {
+                    veto(tokens[q], /vmode_locution_que_subjonctif/);
+                }
+            }
+
+            // L. Point en tête d'un nom de fichier ou d'une extension (« le fichier .env », « les fichiers .docx »,
+            //    « le fichier .bashrc ») : pas un point de fin de phrase collé au mot suivant, et pas un mot à
+            //    chercher dans le dictionnaire (voir le veto « spelling » dans worker.js). Le point suit une espace, et
+            //    le mot n'est pas du dictionnaire (ou un autre point suit, « .env.production ») : « Il est parti
+            //    .pourtant il revient » reste signalé.
+            if (prev?.text === "." && prev.end === token.start && /^[a-z][a-z0-9_]*$/.test(token.text) && (i === 1 || tokens[i - 2].end < prev.start)
+                && (morph(token).length === 0 || C12PR_EXTENSIONS.has(lower) || text(i + 1) === ".")) {
+                veto(prev, /^typo_point_collé/, token.end);
+                veto(token, /^spelling$/);
+            }
+
+            // M. Déterminant devant un sigle (« le TPE », terminal de paiement) : le genre d'un sigle dépend du mot
+            //    développé, que le dictionnaire ne connaît pas toujours.
+            if (DET_SING.has(lower) && next && isAcronym(next) && /^\p{Lu}{2,}$/u.test(next.text)) {
+                veto(token, /^g\w*__gn_/);
+            }
+
+            // N. Groupe nominal sujet en tête de phrase, puis le verbe (« Un jour contient 86 400 secondes ») ou « De
+            //    là vient que… » : un indicatif, pas un impératif sans « s ».
+            if (has(token, /:V[^/]*:Ip[^/]*:3s/) && i >= 2) {
+                const s0 = i - 2;
+                const nounGroup = opening(s0) && DET_SING.has(text(s0)) && noun(tokens[s0 + 1], "s") && detAgrees(text(s0), tokens[s0 + 1]);
+                const fromThere = opening(s0) && text(s0) === "de" && text(s0 + 1) === "là";
+                if (nounGroup || fromThere) {
+                    veto(token, /^g\w*__imp_/);
+                }
+            }
+
+            // O. « À dans quelques minutes ! » : formule de congé, la préposition.
+            if (lower === "à" && opening(i) && text(i + 1) === "dans") {
+                veto(token, /conf_a_à_incohérences/);
+            }
+
+            // P. « Elles ont été justes avec moi » : après « été », « juste » est l'adjectif attribut (équitable),
+            //    il s'accorde ; pas l'adverbe invariable. Devant un participe ou un adjectif, c'est l'adverbe :
+            //    « Ils sont justes arrivés » reste signalé.
+            if (/^justes?$/.test(lower) && (text(i - 1) === "été" || ETRE_FINITE.has(text(i - 1))) && !has(next, /:[QA]/)) {
+                veto(token, /gn_adverbe_juste/);
+            }
+
+            // Q. « pouvoir » nom (« une source de pouvoir réservée aux dieux ») : le participe accordé qui suit se
+            //    rapporte au nom d'avant, ce n'est pas un infinitif après le verbe pouvoir. Un participe au masculin
+            //    singulier reste examiné (« de pouvoir réservé »).
+            if (lower === "pouvoir" && ["de", "d'", "du", "le", "au"].includes(text(i - 1)) && next && has(next, /:Q/) && !has(next, /:Q[^/]*:m:s/)) {
+                veto(next, /infi_pouvoir/);
+            }
+
+            // R. « Ce soir, c'est pâtes carbonara ! », « Demain c'est crêpes » : « c'est » devant un nom pluriel sans
+            //    déterminant, quand rien ne suit qui en ferait le sujet d'un verbe ; en tête de phrase ou après un
+            //    moment seulement. « J'adore c'est chaussures », « C'est livres sont à moi » restent signalés. (L'accord
+            //    proposé sur le nom, « crêpe », reste : il signale aussi un nom mal écrit, « c'est pattes carbonara ».)
+            if (lower === "c'" && text(i + 1) === "est" && word(i + 2) && noun(tokens[i + 2], "p") && !DET_SING.has(text(i + 2)) && !DET_PLUR.has(text(i + 2))) {
+                let s = i;
+                while (s > 0 && (C12PR_MOMENTS.has(text(s - 1)) || text(s - 1) === ",")) {
+                    s--;
+                }
+                let end = i + 3;
+                while (end < tokens.length && !(tokens[end].punct && /^[.!?;…]$/.test(tokens[end].text))) {
+                    end++;
+                }
+                const verbAfter = tokens.slice(i + 3, end).some((t) => finite(t) && !has(t, /:[NA]/));
+                if (opening(s) && !verbAfter) {
+                    veto(token, /conf_ces_ses_c_est/, tokens[i + 1].end);
+                }
+            }
+
+            // S. Nom d'un bouton ou d'un menu, un infinitif à majuscule au milieu de la phrase (« Cliquez sur le bouton
+            //    Valider ») : un libellé, pas un participe à mettre.
+            if (/^\p{Lu}\p{Ll}/u.test(token.text) && i > 0 && !opening(i) && has(token, /:Y/) && C12PR_UI.has(text(i - 1))) {
+                veto(token, /^g\w*__(?:infi|ppas|conj)_/);
+                for (let n = outils.currentResults.length - 1; n >= 0; n--) {
+                    const r = outils.currentResults[n];
+                    if (r.start === token.start && /_infinitif_participe$/.test(r.rule)) {
+                        outils.currentResults.splice(n, 1);
+                    }
+                }
+            }
+        });
+    }
+
     const C11PR_KIN = new Set(["fille", "fils", "frère", "sœur", "soeur", "mère", "père", "femme", "mari", "épouse", "époux", "ami", "amie", "cousin", "cousine",
         "oncle", "tante", "neveu", "nièce", "petite-fille", "petit-fils", "grand-mère", "grand-père", "collègue", "voisin", "voisine", "compagne", "compagnon", "fiancée", "fiancé"]);
 
@@ -500,5 +817,5 @@ Homophones.famille("precision", (outils) => {
         return entry ? lemmaOf(entry) : "";
     }
 
-    return { campagne11Precision };
+    return { campagne11Precision, campagne12Precision };
 });

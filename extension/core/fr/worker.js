@@ -2016,6 +2016,21 @@ function subjectPosition(after) {
     if (/^\s+et\s+\p{Lu}\p{Ll}/u.test(after)) {
         return "verbe";
     }
+    // Campagne 12 (précision) : un homophone mis à la place du verbe, que le mot suivant confirme (« Ziri à
+    // pris », « Ziri à l'air fatigué », « Tiziri ce souvient », « Yanni ne sans sortira pas », « Tanina peu se
+    // reposer ») : le prénom reste le sujet, la faute est sur le mot d'après. Les suggestions proches restent
+    // examinées par startingName ; « Domage à tous », « Bonjoir et merci » restent soulignés.
+    const homophone = /^\s+(?:ne\s+|n['’])?(?:[mtl]['’])?(à|peu|ce|sans)\s+(?:(?:bien|toujours|déjà|mal|vite|encore|souvent|jamais|vraiment)\s+)?(\p{L}+)(['’]?)/iu.exec(after);
+    if (homophone) {
+        const [, word, next, apostrophe] = homophone;
+        const morphs = spellChecker.getMorph(next.toLowerCase());
+        const confirmed = /^à$/i.test(word) ? morphs.some((m) => /:Q/.test(m)) || (/^l$/i.test(next) && apostrophe && /^\s+(?:ne\s+|n['’])?(?:[mtl]['’])?à\s+l['’]air\b/iu.test(after))
+            : /^peu$/i.test(word) ? /^(?:pas|plus|jamais|me|te|se|le|la|les|lui|leur|y|en|nous|vous)$/i.test(next) || morphs.some((m) => /:Y/.test(m))
+                : morphs.some((m) => /:V[^/]*:(?:Ip|Iq|Is|If|K)/.test(m)) && !/^(?:est|sont|était|étaient|sera|seront|serait|fut|n|ne)$/i.test(next);
+        if (confirmed) {
+            return "verbe";
+        }
+    }
     const found = AFTER_SUBJECT.exec(after);
     if (!found) {
         return null;
@@ -2318,8 +2333,9 @@ const tensesOf = (morphs) => new Set(morphs.filter((m) => /:V/.test(m)).map((m) 
 // « je vous ferai parvenir dès réception ») : ni ce classement ni celui du futur et du conditionnel
 // ne changent leur ordre. Campagne 11 : de même pour l'accord du verbe avec un sujet éloigné, qui ne
 // change que la personne et garde le temps écrit (« Les badges d'accès devrait arriver la semaine
-// prochaine » → devraient, pas « devront »).
-const ARIA_TENSE_CHOSEN = /_(personne_complement|futur_repere|accord_sujet_loin|accord_sujet_verbe)$/;
+// prochaine » → devraient, pas « devront »). Campagne 12 (conjugaison) : toute règle dont le nom finit par
+// « _temps_choisi » (« Elle m'a dit qu'elle viendrais plus tard » → viendrait, pas « viendra »).
+const ARIA_TENSE_CHOSEN = /_(personne_complement|futur_repere|accord_sujet_loin|accord_sujet_verbe|temps_choisi)$/;
 function orderConjugation(line, grammar) {
     return grammar.map((match) => {
         const original = line.slice(match.start, match.end);
@@ -3093,6 +3109,9 @@ function analyzeLine(line, previous, technical, spelling = true) {
         }
         if (c11prSpared(err.sValue, line, err.nStart, err.nEnd)) {
             continue;  // campagne 11 : nom de langue, préfixe savant, interjection, lettre seule, mot cité
+        }
+        if (vetoes.some((v) => v.rule?.test("spelling") && v.start <= err.nStart && err.nEnd <= v.end)) {
+            continue;  // campagne 12 : mot qu'une règle de précision juge juste (« le fichier .bashrc »), voir familles/precision.js
         }
         matches.push({
             start: err.nStart,
