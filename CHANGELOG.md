@@ -8,3 +8,7 @@ sont dans `docs/releases/`.
 ### Ajouté
 
 - Première version d'Aria Plume.
+
+### Modifié
+
+- Nouveau logo, aux couleurs de la famille Aria, avec la plume sur sa bande orange : application et extension.
