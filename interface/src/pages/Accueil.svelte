@@ -1,112 +1,111 @@
 <!--
-  Page d'exemple, à remplacer : une action de l'appli (le panneau accentué et son bouton orange, un seul par page) et
-  ce qu'elle produit, puis le dossier de données.
+  Page provisoire : corriger ou traduire un texte, pour éprouver le moteur. L'éditeur (issue 48) et les pages de
+  traduction et de conjugaison (issue 49) la remplaceront.
 -->
 <script lang="ts">
-  import {
-    ASavoir,
-    Bouton,
-    Jauge,
-    Panneau,
-    SousOnglets,
-    TacheEnCours,
-    messageErreur,
-    octetsLisibles,
-    taches,
-    type Identite,
-  } from 'aria-interface';
-  import { essayerTacheLongue, mesurerDisque } from '../api';
+  import { Bouton, Panneau, TacheEnCours, messageErreur, taches, type Identite } from 'aria-interface';
+  import { corriger, traduire, type Faute } from '../api';
 
   interface Props {
     identite: Identite | null;
-    /** Part libre du disque, mesurée ; null tant que rien n'est mesuré. */
-    fraction: number | null;
-    mesure: string;
     signaler: (texte: string, erreur?: boolean) => void;
   }
 
-  let { identite, fraction = $bindable(), mesure = $bindable(), signaler }: Props = $props();
+  let { identite, signaler }: Props = $props();
 
-  const onglets = [
-    { id: 'apercu', titre: 'Aperçu' },
-    { id: 'dossier', titre: 'Dossier' },
-  ];
-  const commentaires: Record<string, string> = {
-    apercu: "Exemple à remplacer : une action de l'appli et ce qu'elle produit. Rien n'est modifié sans ton accord.",
-    dossier: "Tout ce que l'appli garde est dans ce dossier, et nulle part ailleurs.",
-  };
-  let onglet = $state('apercu');
+  let texte = $state('');
   let enCours = $state(false);
-  let essaiEnCours = $state(false);
-  /** Les tâches de l'essai, en cours ou finies depuis peu (le socle les garde affichées quelques secondes). */
-  const essais = $derived(Object.values(taches).filter((t) => t.libelle === 'Essai de tâche longue'));
+  /** Les fautes du texte corrigé, tel qu'il était à la demande ; null tant que rien n'est corrigé. */
+  let fautes = $state<{ mot: string; faute: Faute }[] | null>(null);
+  let traduction = $state('');
+  const traductions = $derived(Object.values(taches).filter((t) => t.libelle === 'Traduction'));
 
-  async function essayer() {
-    essaiEnCours = true;
-    try {
-      signaler(await essayerTacheLongue());
-    } catch (e) {
-      signaler(messageErreur(e), true);
-    } finally {
-      essaiEnCours = false;
-    }
-  }
-
-  async function mesurer() {
+  async function faire(geste: () => Promise<void>) {
     enCours = true;
+    fautes = null;
+    traduction = '';
     try {
-      const espace = await mesurerDisque();
-      fraction = espace.total > 0 ? espace.libre / espace.total : 0;
-      mesure = `${octetsLisibles(espace.libre)} libres sur ${octetsLisibles(espace.total)}`;
-      signaler('Mesure faite, rien n’a été écrit.');
+      await geste();
     } catch (e) {
-      signaler(messageErreur(e), true);
+      // Une annulation demandée n'est pas une erreur.
+      const raison = messageErreur(e);
+      if (raison !== 'annulée') signaler(raison, true);
     } finally {
       enCours = false;
     }
   }
+
+  const lancerCorrection = () =>
+    faire(async () => {
+      const demande = texte;
+      const reponse = await corriger(demande, 'auto');
+      fautes = reponse.matches.map((faute) => ({ mot: demande.slice(faute.start, faute.end), faute }));
+    });
+
+  const lancerTraduction = () =>
+    faire(async () => {
+      traduction = (await traduire(texte, 'auto')).text;
+    });
 </script>
 
 <h1>Accueil</h1>
 {#if identite}<p class="sous-titre">{identite.promesse}</p>{/if}
 
-<SousOnglets {onglets} bind:actif={onglet} />
-<ASavoir>{commentaires[onglet]}</ASavoir>
+<Panneau titre="Ton texte" accentue>
+  <textarea bind:value={texte} rows="6" aria-label="Texte à corriger ou à traduire" placeholder="Écris ou colle ton texte."
+  ></textarea>
+  <div class="actions">
+    <Bouton desactive={enCours || !texte.trim()} onclick={lancerTraduction}>Traduire</Bouton>
+    <Bouton genre="principal" desactive={enCours || !texte.trim()} onclick={lancerCorrection}>Corriger</Bouton>
+  </div>
+  {#each traductions as tache (tache.id)}
+    <TacheEnCours {tache} {signaler} />
+  {/each}
+</Panneau>
 
-{#if onglet === 'apercu'}
-  <Panneau titre="Exemple d'action" accentue>
-    <p class="discret">
-      Le bouton orange mesure la place libre sur le disque de ton dossier de données. Lecture seule, rien n'est écrit.
-    </p>
-    <Jauge etiquette="Disque" {fraction} mesure={mesure || undefined} />
-    <div class="actions">
-      <Bouton genre="principal" desactive={enCours} onclick={mesurer}>Mesurer le disque</Bouton>
-    </div>
+{#if fautes}
+  <Panneau titre="Correction">
+    {#if fautes.length === 0}
+      <p>Aucune faute trouvée.</p>
+    {:else}
+      <ul>
+        {#each fautes as { mot, faute } (`${faute.start}-${faute.rule}`)}
+          <li>
+            <strong>{mot}</strong>{#if faute.suggestions.length}
+              → {faute.suggestions.slice(0, 3).join(', ')}{/if}
+            <span class="discret">{faute.message}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   </Panneau>
+{/if}
 
-  <Panneau titre="Essai de tâche longue">
-    <p class="discret">
-      Exemple à retirer : dix secondes de travail, pour vérifier la progression, « Annuler » et une fenêtre qui reste
-      utilisable pendant ce temps. Rien n'est écrit, sauf une ligne au journal.
-    </p>
-    {#each essais as tache (tache.id)}
-      <TacheEnCours {tache} {signaler} />
-    {/each}
-    <div class="actions">
-      <Bouton desactive={essaiEnCours} onclick={essayer}>Lancer une tâche de 10 s</Bouton>
-    </div>
-  </Panneau>
-{:else}
-  <Panneau titre="Dossier de données">
-    <p>Réglages, journal, sauvegardes, secrets chiffrés et cache de l'interface.</p>
-    {#if identite}<p class="code discret">{identite.dossier}</p>{/if}
+{#if traduction}
+  <Panneau titre="Traduction">
+    <p class="traduit">{traduction}</p>
   </Panneau>
 {/if}
 
 <style>
+  textarea {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+  }
+
   .actions {
     display: flex;
     justify-content: flex-end;
+    gap: 12px;
     margin-top: 16px;
+  }
+
+  li {
+    margin-bottom: 8px;
+  }
+
+  .traduit {
+    white-space: pre-wrap;
   }
 </style>

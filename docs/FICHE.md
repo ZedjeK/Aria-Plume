@@ -14,7 +14,7 @@ jour quand l'appli change.
 | Stack | Rust, Tauri 2, Svelte 5 (TypeScript) |
 | Socle | la version épinglée dans `appli/Cargo.toml` et `interface/package.json` |
 | Modules en option | `moteur`, `telechargement`, `raccourcis`, `notifications`, `fichiers` (export et import), `liens` ; activés au jalon qui s'en sert |
-| Moteurs et modèles | Node 24 (24.0.0 à 25.0.0 exclu) ; moteur `aria-plume` (le JavaScript et WebAssembly de `extension/core` et `extension/engines`), lancé à part ; modèles de traduction Bergamot français-anglais et anglais-français |
+| Moteurs et modèles | Node 24 (24.0.0 à 25.0.0 exclu) ; moteur `aria-plume` 1.x (le JavaScript et WebAssembly de `extension/core` et `extension/engines` et son hôte `moteur/hote.mjs`, assemblés par `moteur/paquet.mjs`), lancé à part sous Node bridé (lecture de son seul dossier, ni écriture ni autre programme) ; modèles de traduction Bergamot français-anglais et anglais-français |
 | Droits administrateur | non |
 | Démarrage automatique | oui, désactivé par défaut |
 | Installation | dans `%USERPROFILE%\.Aria-Plume\programme`, comme toute appli Aria (décision 0008) ; dans `%ProgramFiles%\Aria-Plume` si les droits administrateur sont « en permanence » (décision 0017) |

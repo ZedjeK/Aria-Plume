@@ -6,7 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commandes;
-mod disque;
+mod moteur;
 
 use aria_coeur::fenetre::icone::EntreeMenu;
 use aria_coeur::fenetre::{self, Appli};
@@ -41,7 +41,7 @@ fn main() {
         IDENTITE,
         Appli::new(
             tauri::generate_context!(),
-            tauri::generate_handler![commandes::mesurer_disque, commandes::essayer_tache_longue],
+            tauri::generate_handler![commandes::corriger, commandes::traduire],
         )
         .menu_icone(MENU_ICONE),
     );

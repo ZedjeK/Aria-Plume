@@ -11,10 +11,6 @@
   // Les familles des pages du travail de l'appli. À adapter.
   const familles: Famille[] = [{ titre: 'Travail', pages: [{ id: 'accueil', titre: 'Accueil' }] }];
 
-  /** Part libre du disque, mesurée par la page d'accueil ; null tant que rien n'est mesuré. */
-  let fraction = $state<number | null>(null);
-  let mesure = $state('');
-
   // Le fond animé dit ce que fait l'appli : à remplacer par le motif de la fiche (docs/FICHE.md, ligne « Fond
   // animé »). Exemple : un dé qui roule à travers la zone. Voir socle/LISEZ-MOI.md du modèle, « Motif du fond animé ».
   const motif: MotifFond = ({ contexte, x, y, taille, avance, couleur, ratio, hasard }) => {
@@ -27,19 +23,13 @@
     contexte.strokeRect(-cote / 2, -cote / 2, cote, cote);
   };
 
-  const pastilles: Pastille[] = $derived([
-    {
-      nom: 'Disque',
-      detail: fraction === null ? 'à tester' : `${Math.round(fraction * 100)} % libre`,
-      ton: fraction === null ? 'repos' : fraction < 0.1 ? 'attention' : 'actif',
-    },
-  ]);
+  const pastilles: Pastille[] = [{ nom: 'Moteur', detail: 'à la demande', ton: 'repos' }];
 </script>
 
 <Fenetre {logo} {familles} {pastilles} {motif}>
   {#snippet contenu(page, outils)}
     {#if page === 'accueil'}
-      <Accueil identite={outils.identite} bind:fraction bind:mesure signaler={outils.signaler} />
+      <Accueil identite={outils.identite} signaler={outils.signaler} />
     {/if}
   {/snippet}
 </Fenetre>

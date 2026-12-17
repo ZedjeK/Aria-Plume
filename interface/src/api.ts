@@ -3,13 +3,31 @@
 // appli\capabilities\principale.json.
 import { invoke } from '@tauri-apps/api/core';
 
-/** Place libre et taille du disque, en octets. */
-export interface Espace {
-  libre: number;
-  total: number;
+/** Une faute trouvée dans un texte : sa place (comme `texte.slice`), son explication et ses propositions. */
+export interface Faute {
+  start: number;
+  end: number;
+  message: string;
+  suggestions: string[];
+  rule: string;
 }
 
-export const mesurerDisque = (): Promise<Espace> => invoke<Espace>('mesurer_disque');
+export interface Correction {
+  matches: Faute[];
+  lang: 'fr' | 'en';
+}
 
-/** Exemple à retirer : une tâche de 10 secondes, pour vérifier la progression et l'annulation pendant la recette. */
-export const essayerTacheLongue = (): Promise<string> => invoke<string>('essayer_tache_longue');
+export interface Traduction {
+  text: string;
+  from: 'fr' | 'en';
+  to: 'fr' | 'en';
+}
+
+export type Langue = 'auto' | 'fr' | 'en';
+
+export const corriger = (texte: string, langue: Langue): Promise<Correction> =>
+  invoke<Correction>('corriger', { texte, langue });
+
+/** La traduction dans l'autre langue ; « annulée » si sa tâche a été annulée. */
+export const traduire = (texte: string, langue: Langue): Promise<Traduction> =>
+  invoke<Traduction>('traduire', { texte, langue });
