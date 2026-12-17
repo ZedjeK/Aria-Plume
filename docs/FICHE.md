@@ -6,7 +6,7 @@ jour quand l'appli change.
 | | |
 | --- | --- |
 | Nom | Aria Plume (dépôt et exe : `Aria-Plume`) |
-| Promesse | Un correcteur et traducteur français-anglais qui tourne entièrement sur ton PC : ton texte ne quitte jamais ta machine. |
+| Promesse | Correcteur et traducteur français-anglais, entièrement sur ton PC. |
 | Topics GitHub | `chrome-extension` `correcteur` `francais` `grammalecte` `mcp` `offline` `opera-gx` `privacy` `traduction` |
 | Capture du README | la page Correction avec un texte de démonstration ; rien à flouter |
 | Symbole de la cartouche | plume (`docs/symbole.svg`) |
