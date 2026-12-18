@@ -249,7 +249,8 @@ impl Moteur {
 pub static MOTEUR: LazyLock<Moteur> =
     LazyLock::new(|| Moteur::new(|| commande_depuis(&Commun::du_profil()?, droits_administrateur())));
 
-/// L'appli tourne-t-elle avec les droits administrateur ? Le socle ne le dit qu'avec son module « droits ».
+/// L'appli tourne-t-elle avec les droits administrateur ? Le socle ne le dit qu'avec son module « droits » : cette
+/// fonction se retirera quand il le dira sans lui (Aria-Modele, issue 342).
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn droits_administrateur() -> bool {
