@@ -1,21 +1,33 @@
 # Fiche projet : Aria Plume
 
 Ce que cette appli a de propre. À relire avant toute modification, et à tenir à
-jour quand l'appli change. « Prévu » marque ce qui est décidé mais pas encore dans le code.
+jour quand l'appli change.
 
 | | |
 | --- | --- |
 | Nom | Aria Plume (dépôt et exe : `Aria-Plume`) |
-| Promesse | Correcteur, conjugueur et traducteur français ↔ anglais, 100 % local, dans le navigateur et dans les logiciels de Windows |
-| Élément orange du logo | une plume, posée en travers du « A » |
-| Fond animé | « correction » — des lignes de texte fantômes qui s'écrivent, restent, s'effacent et se réécrivent ; des mots s'y font souligner en vague (rouge : faute, jaune : répétition, bleu : style) puis corriger (trait droit cyan) ; aléatoires : le moment, la durée et le contenu de chaque ligne, le mot corrigé, la couleur du trait ; par défaut 3 à 8 corrections en même temps ; réglages `fond.actif`, `fond.vitesse`, `fond.minimum`, `fond.maximum` dans `reglages.json` ; zone principale seulement, en pause fenêtre cachée, image fixe si Windows demande moins d'animations |
-| Stack | Electron 45 (application Windows) et extension Manifest V3 (Chrome, Edge, Brave, Opera) ; moteurs Grammalecte, Harper et Bergamot en WebAssembly ; Node.js pour les bancs |
+| Promesse | Correcteur et traducteur français-anglais, entièrement sur ton PC. |
+| Topics GitHub | `chrome-extension` `correcteur` `francais` `grammalecte` `mcp` `offline` `opera-gx` `privacy` `traduction` |
+| Capture du README | la page Correction avec un texte de démonstration ; rien à flouter |
+| Symbole de la cartouche | plume (`docs/symbole.svg`) |
+| Fond animé | des lignes de texte fantômes qui s'écrivent, se font souligner puis corriger ; aléatoires : les lignes, leur place et les fautes ; de 3 à 8 corrections visibles |
+| Stack | Rust, Tauri 2, Svelte 5 (TypeScript) |
+| Socle | la version épinglée dans `appli/Cargo.toml` et `interface/package.json` |
+| Modules en option | `moteur`, `telechargement`, `raccourcis`, `notifications`, `fichiers` (export et import), `liens` ; activés au jalon qui s'en sert |
+| Moteurs et modèles | Node 24 (24.0.0 à 25.0.0 exclu) ; moteur `aria-plume` 1.x (le JavaScript et WebAssembly de `extension/core` et `extension/engines` et son hôte `moteur/hote.mjs`, assemblés par `moteur/paquet.mjs`), lancé à part sous Node bridé (lecture de son seul dossier, ni écriture ni autre programme) ; modèles de traduction Bergamot français-anglais et anglais-français |
 | Droits administrateur | non |
-| Démarrage automatique | proposé, désactivé par défaut ; lancement en arrière-plan avec `--silencieux` (`--hidden`, des versions d'avant la 0.40, reste compris) |
-| Installation par l'exe | oui, dans `%USERPROFILE%\.Aria-Plume\programme`, version précédente gardée dans `sauvegardes\versions\` ; « Ne plus me proposer » et `--portable` ; livré en zip seulement (l'exe portable d'Electron, qui se décompressait dans `%TEMP%`, n'est plus livré) |
-| Port local (interface web) | 47823, en HTTPS, sur `127.0.0.1` et `::1` : pages du complément Word et Outlook ; certificat local, `Host` et `Origin` vérifiés |
-| Données de l'utilisateur | `%USERPROFILE%\.Aria-Plume` : réglages (`reglages.json`), journal des 500 dernières opérations (`journal.json`, sans valeur de réglage ni texte), sauvegardes (`sauvegardes\` : une copie des réglages par jour de modification, dix au plus), copie de l'extension (`extension\`), pont avec l'extension (`pont\`), certificat et manifeste du complément Office (`office\`), secrets (`secrets\`), données internes d'Electron (`cache\`), application installée (`programme\`, version précédente dans `sauvegardes\versions\`), mise à jour en cours d'installation (`mises-a-jour\`, vidé au redémarrage) ; secrètes : le jeton du pont avec l'extension (`secrets\pont.jeton`, chiffré par DPAPI, portée utilisateur courant, entropie propre à Aria Plume ; en clair et en 0600 hors de Windows seulement) et la clé privée du certificat local (`office\`) |
-| Écritures hors du dossier de données | entrée de démarrage automatique (registre, si activé) ; hôte de messagerie native déclaré pour chaque navigateur (`HKCU:\Software\<navigateur>\NativeMessagingHosts`), quand l'utilisateur connecte les navigateurs ; complément Office déclaré dans `HKCU:\Software\Microsoft\Office\16.0\WEF\Developer` et certificat local ajouté au magasin racine de l'utilisateur (`certutil -user`, confirmation demandée par Windows), quand l'utilisateur installe le complément ; le texte d'un autre logiciel, remplacé par le texte corrigé (presse-papiers et touches simulées) quand l'utilisateur le demande ; raccourci `Aria Plume.lnk` sur le Bureau de l'utilisateur, si la case est cochée à l'installation |
-| Connexions sortantes | `api.github.com`, `repos/ZedjeK/Aria-Plume/releases/latest` : vérification des mises à jour, une fois par jour au plus, désactivable ; application installée, sur clic de l'utilisateur : téléchargement du zip et de son empreinte depuis `github.com/ZedjeK/Aria-Plume/releases/download/`, redirigé vers `release-assets.githubusercontent.com` (seule redirection suivie), SHA-256 vérifié avant installation. Le complément Office charge `office.js` depuis `appsforoffice.microsoft.com`, comme tout complément Office. L'extension n'a aucun accès au réseau (`connect-src 'self'`) |
-| Composants tiers embarqués | Grammalecte 2.3.0, harper.js 2.10.0, Bergamot Translator 0.4.9, modèles de traduction de Mozilla fr→en et en→fr 2.0, WordNet 3.1, données tirées de Tatoeba (CC BY 2.0 FR), polices Space Grotesk et IBM Plex Mono (SIL OFL 1.1), Electron ; détail et licences dans `LICENCES-TIERS.txt` et `extension/THIRD_PARTY.md` |
-| Réussite de la v0.1 | sans objet (l'appli en est à la 0.40) ; objectif en cours : contrat des applis Aria tenu et refonte visuelle validée, sans recul au banc (`node tests/bench/run.mjs`) |
+| Démarrage automatique | oui, désactivé par défaut |
+| Installation | dans `%USERPROFILE%\.Aria-Plume\programme`, comme toute appli Aria (décision 0008) ; dans `%ProgramFiles%\Aria-Plume` si les droits administrateur sont « en permanence » (décision 0017) |
+| Port local (interface web) | 47823, pages HTTPS des compléments Word et Outlook (jalon 5) |
+| Données de l'utilisateur | `%USERPROFILE%\.Aria-Plume` ; secrètes (DPAPI) : le jeton du pont avec l'extension et la clé privée du certificat local |
+| Écritures hors du dossier de données | démarrage automatique (avec accord), raccourci du Bureau (avec accord), dossier commun `%USERPROFILE%\.Aria` (moteurs et modèles), inscription aux notifications, `NativeMessagingHosts` de Chrome, Edge, Brave et Chromium (connexion des navigateurs), clé `WEF\Developer` de Word, certificat racine de l'utilisateur ; le presse-papiers est utilisé puis restauré par le raccourci de correction |
+| Données reprises d'une ancienne version | `%USERPROFILE%\.Aria-Plume` de la 0.41.0 (Electron), repris sur place : réglages, dictionnaire, glossaire, mots ignorés, fautes récurrentes, jeton du pont, certificat et extension |
+| Connexions sortantes | `api.github.com` (nouvelle version) ; `github.com` et `release-assets.githubusercontent.com` (mise à jour, moteur, modèles et extension) ; `nodejs.org` (Node) ; `appsforoffice.microsoft.com` (`office.js`, chargé par Word et Outlook) ; `aka.ms`, ouvert dans le navigateur (installation du complément Outlook). Aucun texte ni réglage n'est envoyé |
+| Composants tiers embarqués | dans l'exe : les crates et paquets listés dans `LICENCES-TIERS.txt`. Hors de l'exe, téléchargés : Node (MIT) ; le moteur, avec Grammalecte (GPL-3.0), Harper (Apache-2.0) et Bergamot (MPL-2.0), détaillés dans `extension/THIRD_PARTY.md` |
+| Réussite de la v0.1 | pour la première version sur le socle : toutes les fonctions de la 0.41.0 reviennent, les réglages sont repris, et la phrase témoin est corrigée en 2 s au plus après dix minutes fenêtre cachée |
+| Prochaine version : objectif | une application utilisable sur le socle : fenêtre, correction, traduction, conjugaison, réglages, icône et reprise des données |
+| Non-objectifs | aucune règle ni fonction nouvelle pendant la refonte ; ni Linux ni macOS ; aucun service en ligne, aucune télémétrie |
+| Plateformes | Windows 11 et Windows 10 22H2 |
+| Budget | exe de 10 Mo au plus ; mémoire au repos de 600 Mo au plus, moteur et WebView2 compris (maquette : 591 Mo, 0.40.0 : 827 Mo) ; fenêtre ouverte en 2 s au plus |
+
+La refonte et ses jalons : issue « Migration vers le socle ».

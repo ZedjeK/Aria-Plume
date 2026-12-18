@@ -1,0 +1,74 @@
+//! Les commandes de l'appli que l'interface peut appeler, en plus de celles du socle. Chacune doit aussi figurer
+//! dans build.rs et dans capabilities\principale.json, sinon l'interface ne peut pas l'appeler.
+//!
+//! Les erreurs remontent en texte français : l'interface les montre telles quelles. Jamais de secret dedans. Le texte
+//! de l'utilisateur ne s'écrit nulle part, journal compris.
+
+use aria_coeur::fenetre::{Etat, taches};
+use aria_coeur::journal;
+use serde_json::{Value, json};
+use tauri::{AppHandle, State};
+
+use crate::moteur::{Echec, MOTEUR};
+
+/// La plus longue demande acceptée de l'interface, en caractères.
+const TEXTE_MAXIMAL: usize = 200_000;
+
+fn verifier(texte: &str, langue: &str) -> Result<(), String> {
+    if texte.chars().count() > TEXTE_MAXIMAL {
+        return Err(format!(
+            "ce texte dépasse {TEXTE_MAXIMAL} caractères : traite-le en plusieurs fois"
+        ));
+    }
+    if !["auto", "fr", "en"].contains(&langue) {
+        return Err("seuls le français et l'anglais sont disponibles".to_owned());
+    }
+    Ok(())
+}
+
+/// Note au journal les pannes du moteur (jamais ses refus, qui peuvent citer le texte).
+fn dire(etat: &Etat, echec: Echec) -> String {
+    if let Echec::Panne(raison) = &echec {
+        journal::consigner(&etat.dossier, "moteur", raison);
+    }
+    echec.to_string()
+}
+
+/// Les fautes d'un texte, avec leurs propositions.
+#[tauri::command(async)]
+pub fn corriger(etat: State<'_, Etat>, texte: String, langue: String) -> Result<Value, String> {
+    verifier(&texte, &langue)?;
+    MOTEUR
+        .demander(
+            json!({ "cmd": "corriger", "texte": texte, "langue": langue }),
+            || false,
+        )
+        .map_err(|echec| dire(&etat, echec))
+}
+
+/// La traduction d'un texte, dans l'autre langue. Une tâche du socle : visible, et annulable.
+#[tauri::command(async)]
+pub fn traduire(
+    app: AppHandle,
+    etat: State<'_, Etat>,
+    texte: String,
+    langue: String,
+) -> Result<Value, String> {
+    verifier(&texte, &langue)?;
+    let tache = taches::commencer(&app, "Traduction");
+    tache.avancer(None, "traduction en cours");
+    let issue = MOTEUR.demander(json!({ "cmd": "traduire", "texte": texte, "de": langue }), || {
+        tache.annulee()
+    });
+    match issue {
+        Ok(reponse) => {
+            tache.finir(Ok("texte traduit".to_owned()));
+            Ok(reponse)
+        }
+        Err(echec) => {
+            let raison = dire(&etat, echec);
+            tache.finir(Err(raison.clone()));
+            Err(raison)
+        }
+    }
+}
