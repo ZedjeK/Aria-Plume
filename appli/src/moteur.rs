@@ -17,6 +17,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use aria_coeur::commun::Commun;
+use aria_coeur::fenetre::installation::est_eleve;
 use aria_coeur::moteurs::{self, Plage};
 use serde_json::{Value, json};
 
@@ -247,21 +248,7 @@ impl Moteur {
 
 /// Le moteur de la fenêtre.
 pub static MOTEUR: LazyLock<Moteur> =
-    LazyLock::new(|| Moteur::new(|| commande_depuis(&Commun::du_profil()?, droits_administrateur())));
-
-/// L'appli tourne-t-elle avec les droits administrateur ? Le socle ne le dit qu'avec son module « droits » : cette
-/// fonction se retirera quand il le dira sans lui (Aria-Modele, issue 342).
-#[cfg(windows)]
-#[allow(unsafe_code)]
-fn droits_administrateur() -> bool {
-    // SAFETY : fonction sans paramètre, qui ne fait que lire le jeton du processus.
-    unsafe { windows::Win32::UI::Shell::IsUserAnAdmin() }.as_bool()
-}
-
-#[cfg(not(windows))]
-fn droits_administrateur() -> bool {
-    false
-}
+    LazyLock::new(|| Moteur::new(|| commande_depuis(&Commun::du_profil()?, est_eleve())));
 
 /// La commande qui lance le moteur installé dans le dossier commun, et l'inscription de l'appli au registre.
 fn commande_depuis(commun: &Commun, eleve: bool) -> Result<Command, String> {
