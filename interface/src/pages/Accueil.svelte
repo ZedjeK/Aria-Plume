@@ -5,6 +5,7 @@
 <script lang="ts">
   import { Bouton, Panneau, TacheEnCours, messageErreur, taches, type Identite } from 'aria-interface';
   import { corriger, traduire, type Faute } from '../api';
+  import { jouerGeste } from '../geste';
 
   interface Props {
     identite: Identite | null;
@@ -24,15 +25,8 @@
     enCours = true;
     fautes = null;
     traduction = '';
-    try {
-      await geste();
-    } catch (e) {
-      // Une annulation demandée n'est pas une erreur.
-      const raison = messageErreur(e);
-      if (raison !== 'annulée') signaler(raison, true);
-    } finally {
-      enCours = false;
-    }
+    await jouerGeste(geste, signaler, messageErreur);
+    enCours = false;
   }
 
   const lancerCorrection = () =>
