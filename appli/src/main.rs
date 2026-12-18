@@ -16,7 +16,7 @@ use aria_coeur::identite::Identite;
 // Laissée sur une ligne quelle que soit sa longueur : init.ps1 y écrit une promesse de 200 caractères au plus, et
 // rustfmt couperait la ligne au-delà de la largeur fixée par rustfmt.toml (issue #57).
 #[rustfmt::skip]
-const PROMESSE: &str = "Un correcteur et traducteur français-anglais qui tourne entièrement sur ton PC : ton texte ne quitte jamais ta machine.";
+const PROMESSE: &str = "Correcteur et traducteur français-anglais, entièrement sur ton PC.";
 
 /// Ce que l'appli dit d'elle-même, rempli par init.ps1.
 const IDENTITE: Identite = Identite {

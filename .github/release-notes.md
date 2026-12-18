@@ -1,4 +1,4 @@
-**Aria Plume** {VERSION} : Un correcteur et traducteur français-anglais qui tourne entièrement sur ton PC : ton texte ne quitte jamais ta machine.
+**Aria Plume** {VERSION} : Correcteur et traducteur français-anglais, entièrement sur ton PC.
 
 <!-- Modèle des notes de version. À chaque version : copie ce fichier vers docs/releases/v{VERSION}.md dans la PR
      de version, remplace {VERSION} et {REPO_URL}, remplis les sections, supprime ce commentaire. Le workflow de
