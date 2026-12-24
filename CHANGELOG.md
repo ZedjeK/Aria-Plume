@@ -10,6 +10,7 @@ sont dans `docs/releases/`.
 - Première version d'Aria Plume.
 - Le moteur de correction et de traduction s'installe depuis l'Accueil : le volume est annoncé avant de commencer, chaque
   fichier est vérifié, et un téléchargement coupé reprend où il en était.
+- La mise à jour intégrée de la 0.40 et de la 0.41 propose cette version et l'installe.
 
 ### Modifié
 

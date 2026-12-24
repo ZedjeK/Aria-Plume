@@ -162,7 +162,7 @@ finally { Pop-Location }
 # non-régression tournent sous Node, sans l'exe.
 Push-Location -LiteralPath $racine
 try {
-    foreach ($essai in 'tests/node/smoke.mjs', 'tests/node/chemins.mjs', 'tests/node/paquets.mjs', 'tests/node/hote.mjs', 'tests/bench/run.mjs', 'tests/bench/robustesse.mjs') {
+    foreach ($essai in 'tests/node/smoke.mjs', 'tests/node/chemins.mjs', 'tests/node/paquets.mjs', 'tests/node/transition.mjs', 'tests/node/hote.mjs', 'tests/bench/run.mjs', 'tests/bench/robustesse.mjs') {
         Controler "Moteur ($essai)" { node $essai }
     }
 }

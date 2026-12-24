@@ -14,3 +14,4 @@ est remplacée.
 | N° | Décision |
 | --- | --- |
 | [0001](0001-moteur-en-trois-pieces.md) | Le moteur se télécharge en trois pièces |
+| [0002](0002-zip-de-transition.md) | Un zip de transition pour la mise à jour de la 0.41.0 |

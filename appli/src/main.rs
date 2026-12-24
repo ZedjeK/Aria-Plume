@@ -8,6 +8,7 @@
 mod commandes;
 mod installation;
 mod moteur;
+mod transition;
 
 use aria_coeur::fenetre::icone::EntreeMenu;
 use aria_coeur::fenetre::{self, Appli};
@@ -38,6 +39,7 @@ const MENU_ICONE: &[EntreeMenu] = &[EntreeMenu::aller_a("accueil", "Accueil")];
 // « Rien d'actif », même quand l'appli travaille.
 
 fn main() {
+    transition::quitter_le_dossier_de_l_ancienne();
     fenetre::lancer(
         IDENTITE,
         Appli::new(

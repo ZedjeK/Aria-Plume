@@ -99,6 +99,12 @@ if (-not (Test-Path -LiteralPath $compile)) { throw "aria-appli.exe est absent d
 $exe = Join-Path $sortie 'Aria-Plume.exe'
 Copy-Item -LiteralPath $compile -Destination $exe
 
+# Le même exe, dans la forme que la mise à jour de la 0.41.0 sait installer (docs\decisions-appli\0002).
+$transition = Join-Path $enPlus "Aria-Plume-$versionAppli-win-x64.zip"
+Lancer "Le zip de transition" {
+    node (Join-Path $racine 'tools\zip-transition.mjs') $exe (Join-Path $racine 'LICENCES-TIERS.txt') $versionAppli (Version-De { git -C $racine rev-parse HEAD }) $transition
+}
+
 $outils = @(
     "Rust : $(Version-De { rustc --version })",
     "Cargo : $(Version-De { cargo --version })",
