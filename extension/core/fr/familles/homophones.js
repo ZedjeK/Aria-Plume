@@ -3078,6 +3078,9 @@ Homophones.famille("homophones", (outils) => {
         }
     }
 
+    // Verbes suivis de « que » et jamais d'une question indirecte.
+    const C13HO_QUI_VERBS = new Set(["croire", "penser", "falloir", "paraître", "sembler", "prétendre", "espérer", "supposer"]);
+
     function campagne13Homophones(tokens, push, line) {
         const text = (k) => tokens[k]?.lower ?? "";
         const word = (k) => !!tokens[k] && !tokens[k].punct;
@@ -3833,6 +3836,169 @@ Homophones.famille("homophones", (outils) => {
             }
         };
 
+        // 17. Petits mots collés ou coupés à l'oreille : « Par ce que » → Parce que, « appart ça » → à part, « Qu'en à
+        //     moi » → Quant, « Tes fou ? » → T'es… Chacun a un emploi juste : la règle attend le mot qui l'exclut.
+        const smallWords = (i) => {
+            const lower = text(i);
+            const opening = i === 0 || strong(tokens[i - 1]);
+            const detached = opening || text(i - 1) === ",";
+            const next = tokens[i + 1];
+            if (!next) {
+                return;
+            }
+            const determiner = (k) => ALL_DETS.has(text(k)) && !["du", "des", "de", "d'"].includes(text(k));
+            switch (lower) {
+                case "par": {
+                    // « Par ce que tu dis » : « que » est le complément du verbe. Avec « être » ou un autre complément, il
+                    // ne peut plus l'être (« par ce que le bus était en grève ») : c'est la cause.
+                    if (next.lower !== "ce" || !["que", "qu'"].includes(text(i + 2))) {
+                        return;
+                    }
+                    let v = i + 4;
+                    while (word(v) && v < i + 9 && !sureVerb(tokens[v])) {
+                        v++;
+                    }
+                    if (!word(v) || !sureVerb(tokens[v])) {
+                        return;
+                    }
+                    let after = v + 1;
+                    while (["pas", "plus", "jamais"].includes(text(after))) {
+                        after++;
+                    }
+                    const object = determiner(after) && !tokens.slice(after, after + 3).some((t) => TIME_NOUNS.has(t.lower)) && noun(tokens[after + 1], null);
+                    if ((ETRE_FINITE.has(text(v)) && word(after) && !has(tokens[after], /:Q/)) || (object && !hasFinite(tokens[after + 2]))) {
+                        add(tokens[i], tokens[i + 2].end, `parce ${tokens[i + 2].text}`, "La cause : « parce que », en deux mots. « par ce que » = par la chose que (par ce que tu dis).", "parce_que", true);
+                    }
+                    return;
+                }
+                case "aussi": {
+                    // « Aussi tôt la porte ouverte, » : la comparaison (« aussi tôt que lui ») n'ouvre pas la phrase ainsi.
+                    if (next.lower !== "tôt" || !opening) {
+                        return;
+                    }
+                    const that = ["que", "qu'"].includes(text(i + 2)) && (determiner(i + 3) || SUBJECTS.has(text(i + 3)));
+                    const absolute = determiner(i + 2) && !TIME_NOUNS.has(text(i + 3)) && has(tokens[i + 4], /:Q/);
+                    if (that || absolute) {
+                        add(tokens[i], next.end, "aussitôt", "« aussitôt » = dès que, tout de suite après. « aussi tôt » compare deux heures (aussi tôt que lui).", "aussitot", true);
+                    }
+                    return;
+                }
+                case "appart":
+                    // « Appart à louer », « son appart » : le logement n'est pas suivi d'un groupe nominal.
+                    if (detached && (determiner(i + 1) || ["ça", "cela", "moi", "toi", "lui", "elle", "nous", "vous", "eux"].includes(next.lower)) && !(next.lower === "un" && text(i + 2) === "peu")) {
+                        add(tokens[i], tokens[i].end, "à part", "« à part » = sauf. « appart » abrège appartement.", "a_part", true);
+                    }
+                    return;
+                case "qu'":
+                    // (« qu'en à peine une heure », « qu'en au moins deux jours ».)
+                    if (detached && next.lower === "en" && ["à", "a", "au", "aux"].includes(text(i + 2)) && !["peine", "moins", "plus"].includes(text(i + 3))) {
+                        add(tokens[i], next.end, "quant", "« quant à » = en ce qui concerne. « qu'en » = que + en (qu'en penses-tu ?).", "quant_a", true);
+                        quiet(tokens[i + 2], /./);
+                    }
+                    return;
+                case "rien":
+                    if (next.lower === "avoir" && text(i + 2) === "avec" && AVOIR_FORMS.has(text(i - 1))) {
+                        add(next, next.end, "à voir", "« n'avoir rien à voir avec » = n'avoir aucun rapport : « à » puis le verbe voir.", "a_voir", true);
+                    }
+                    return;
+                case "quoi": {
+                    // « quoi que » demande un verbe (« quoi que tu fasses ») ; devant un simple adjectif, « quoique ».
+                    const n = ["un", "trop", "très", "assez", "plutôt"].includes(text(i + 2)) ? i + (text(i + 2) === "un" && text(i + 3) === "peu" ? 4 : 3) : i + 2;
+                    if (["que", "qu'"].includes(next.lower) && i > 0 && has(tokens[n], /:A/) && !hasFinite(tokens[n]) && !has(tokens[n], /:G/) && endOrPunct(tokens[n + 1])) {
+                        add(tokens[i], next.end, next.lower === "que" ? "quoique" : "quoiqu'", "« quoique » = bien que. « quoi que » = quelle que soit la chose que (quoi que tu fasses).", "quoique", true);
+                    }
+                    return;
+                }
+                case "tes":
+                    // « Tes fou ? » : un adjectif au singulier, seul jusqu'à la ponctuation.
+                    if (opening && endOrPunct(tokens[i + 2]) && (next.lower === "sérieux" || (has(next, /:A/) && !has(next, /:[pi](?=[:/])/)))) {
+                        add(tokens[i], tokens[i].end, "t'es", "« t'es » = tu es (t'es fou ?). « tes » est le possessif (tes clés).", "tes_tu_es", true);
+                        quiet(next, /./);
+                    }
+                    return;
+                case "fait":
+                    if (opening && ["attention", "gaffe", "semblant", "demi-tour"].includes(next.lower) && noSureVerb(i + 2, clauseEndAt(i + 2))) {
+                        add(tokens[i], tokens[i].end, "fais", "Un ordre donné à « tu » : « fais », avec un s.", "fais_imperatif", true);
+                    }
+                    return;
+                case "l'":
+                    // (« L'as, » peut être la carte : il faut un lieu après la virgule.)
+                    if (opening && text(i + 2) === "," && (next.lower === "a" || (next.lower === "as" && ["sur", "sous", "dans", "derrière", "devant", "près"].includes(text(i + 3))))) {
+                        add(tokens[i], next.end, "là", "« là », adverbe de lieu ou de moment, avec un accent.", "l_a_la", true);
+                    }
+                    return;
+                case "si":
+                    // « tout le monde si perd » : « si » n'ouvre pas une condition entre un sujet et son verbe.
+                    if ((["ne", "on", "il", "elle", "personne"].includes(text(i - 1)) || (text(i - 1) === "monde" && text(i - 3) === "tout")) && agrees(next, "3s") && !has(next, /:[NAGW]/)) {
+                        add(tokens[i], tokens[i].end, "s'y", "« s'y » = se + y, devant un verbe (on s'y perd).", "s_y", true);
+                    }
+                    return;
+                case "n'":
+                    if (next.lower === "y" && word(i + 2) && !hasFinite(tokens[i + 2]) && !has(tokens[i + 2], /:[YP]/) && text(i + 2) !== "en"
+                        && ((text(i + 2) === "même" && (detached || noun(tokens[i - 1], null))) || (tokens.slice(Math.max(0, i - 6), i).some((t) => t.lower === "ni") && has(tokens[i + 2], /:[NA]|:G:D/)))) {
+                        add(tokens[i], next.end, "ni", "« ni » relie deux négations (ni faim ni soif). « n'y » = ne + y, devant un verbe.", "ni_ny", true);
+                    }
+                    return;
+                case "hors": {
+                    // « hors sa voiture a été flashée » : une proposition entière suit ; « hors taxe », « hors les murs » restent.
+                    const clause = ["il", "je", "j'", "on", "ils", "tu"].includes(next.lower) || (determiner(i + 1) && noun(tokens[i + 2], null) && (auxiliary(tokens[i + 3]) || finiteOnly(tokens[i + 3])));
+                    if (detached && clause) {
+                        add(tokens[i], tokens[i].end, "or", "« or » amène un fait qui change tout. « hors » = en dehors de.", "or_hors", true);
+                    }
+                    return;
+                }
+                case "sinon":
+                    // « sinon sa coule » : un verbe après un ordre ; un vrai nom demande un autre début (« ta clé, sinon sa cloque »).
+                    if (next.lower === "sa" && agrees(tokens[i + 2], "3s") && endOrPunct(tokens[i + 3]) && (!has(tokens[i + 2], /:N/) || has(tokens[0], /:E/) || (text(0) === "il" && text(1) === "faut"))) {
+                        add(next, next.end, "ça", MESSAGES.ca, "sinon_ca", true);
+                    }
+                    return;
+                case "s'":
+                    // « Elle est, s'en doute, la plus rapide » : la proposition a déjà son verbe.
+                    if (next.lower === "en" && text(i + 2) === "doute" && ((!detached && sureVerb(tokens[i - 1])) || (text(i - 1) === "," && (sureVerb(tokens[i - 2]) || (["trop", "très", "plus"].includes(text(i + 3)) && has(tokens[i + 4], /:A/)))))) {
+                        add(tokens[i], next.end, "sans", "« sans doute » = probablement. « s'en doute » = le devine.", "sans_doute", true);
+                    }
+                    return;
+                case "pendent":
+                    if (tokens.slice(i + 1, i + 4).some((t) => TIME_NOUNS.has(t.lower) || TIME_NOUNS.has(t.lower.replace(/s$/, ""))) && !PREPOSITIONS.has(next.lower)) {
+                        add(tokens[i], tokens[i].end, "pendant", "« pendant » dit la durée. « pendent » est le verbe pendre.", "pendant", true);
+                    }
+                    return;
+                case "ce":
+                case "ceux": {
+                    // « Ce qui ont un badge passent » : deux verbes au pluriel. « Ceux qui m'inquiète, c'est » : verbe au
+                    // singulier repris par « c'est ».
+                    if (next.lower !== "qui") {
+                        return;
+                    }
+                    let v = i + 2;
+                    while (CLITICS.has(text(v))) {
+                        v++;
+                    }
+                    const only = (t, yes, no) => sureVerb(t) && agrees(t, yes) && !agrees(t, no);
+                    const rest = tokens.slice(v + 1, v + 14);
+                    if (lower === "ce" && only(tokens[v], "3p", "3s") && rest.some((t, n) => only(t, "3p", "3s") && text(v + n) !== "ce" && t.lower !== "sont")) {
+                        add(tokens[i], tokens[i].end, "ceux", "Des personnes ou des choses au pluriel : « ceux qui ».", "ceux_qui", true);
+                        quiet(tokens[v], /./);
+                    } else if (lower === "ceux" && only(tokens[v], "3s", "3p") && rest.some((t, n) => t.lower === "c'" && text(v + 2 + n) === "est")) {
+                        add(tokens[i], tokens[i].end, "ce", "« ce qui » = la chose qui, avec un verbe au singulier.", "ce_qui", true);
+                        quiet(tokens[v], /./);
+                    }
+                    return;
+                }
+                case "qui": {
+                    // « Je crois qui dort » : croire, falloir, paraître n'ont pas de question indirecte (« je sais qui dort »).
+                    const verb = tokens[i - 1];
+                    if (verb && !verb.punct && hasFinite(verb) && verbLemmas(verb).some((l) => C13HO_QUI_VERBS.has(l)) && agrees(next, "3s") && !has(next, /:[NAG]/) && !["veut", "peut"].includes(next.lower)) {
+                        add(tokens[i], tokens[i].end, "qu'il", "« qu'il » = que + il : le verbe d'après a besoin d'un sujet (je crois qu'il dort).", "qui_quil", true);
+                        quiet(next, /./);
+                    }
+                    return;
+                }
+                default:
+            }
+        };
+
         // Dernier mot d'une ligne coupée (« …la fusion d'une PR à sa ») : la suite est à la ligne d'après, rien n'est
         // sûr de ce mot-outil.
         const lastWord = tokens.at(-1);
@@ -3846,6 +4012,7 @@ Homophones.famille("homophones", (outils) => {
             }
             linkers(i);
             senseWord(i);
+            smallWords(i);
             switch (token.lower) {
                 case "ses":
                 case "ces":
