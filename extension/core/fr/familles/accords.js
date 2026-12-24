@@ -141,6 +141,11 @@ Homophones.famille("accords", (outils) => {
     // photos », « Restent les détails »).
     const C11AC_PRESENCE = new Set(["être", "rester", "venir", "arriver", "passer", "exister", "manquer", "suivre", "figurer", "apparaître", "régner", "subsister", "demeurer", "survenir", "intervenir", "naître", "mourir", "partir", "commencer", "débuter", "pousser", "traîner", "dormir", "vivre", "habiter", "loger", "siéger", "trôner", "pendre", "flotter", "souffler", "tomber", "entrer", "sortir", "jouer"]);
 
+    // --- Campagne 13 (24/12/2026) : sujets au singulier ---
+    // Déterminants du singulier que R1 ne lisait pas, et parts d'une chose (« une partie du jardin »).
+    const C13_SINGULAR_DETS = new Set(["chaque", "tout", "toute", "aucun", "aucune", "nul", "nulle"]);
+    const C13_PARTS = new Set(["partie", "moitié", "totalité", "quasi-totalité", "intégralité", "reste", "majorité", "ensemble", "quart", "tiers"]);
+
     // --- Campagne 12 (15/12/2026) : le nom auquel se rapporte l'adjectif, le déterminant ou le nom ---
     // Adjectifs qui s'emploient aussi comme adverbes après le complément d'un verbe (« couper les cheveux
     // court », « chanter la chanson faux », « hacher les oignons fin ») : pas d'accord forcé, sauf derrière
@@ -421,7 +426,8 @@ Homophones.famille("accords", (outils) => {
             const plural = C10_PLURAL_DETS.has(det.lower) || isNumber(det);
             const number = plural ? "p" : "s";
             const fits = plural ? nouns.some((m) => /:[pi]/.test(m)) && !nouns.some((m) => /:s/.test(m)) : nouns.some((m) => /:[si]/.test(m)) && !nouns.some((m) => /:p/.test(m));
-            if (!nouns.length || !fits || excludedHead(head) || has(head, /:[GRDW]/)) {
+            // (« personne » derrière un déterminant est un nom, pas le pronom : « Toute personne étrangère au service ».)
+            if (!nouns.length || !fits || excludedHead(head) || (has(head, /:[GRDW]/) && head.lower !== "personne")) {
                 return null;
             }
             if (!plural && tokens.slice(body.head + 1, body.end).some((t) => !t.punct && adjReadings(t).length && !agrees(t, null, number))) {
@@ -765,7 +771,7 @@ Homophones.famille("accords", (outils) => {
                 a++;
             }
             const start = a;
-            while (tokens[a] && a - start < 3 && ((C10_ADVERBS.has(text(a)) && !["un", "pas", "jamais", "donc", "alors", "aussi"].includes(text(a))) || (text(a) === "aussi" && adjectival(tokens[a + 1])) || c10MentAdverb(tokens[a]))) {
+            while (tokens[a] && a - start < 3 && ((C10_ADVERBS.has(text(a)) && !["un", "pas", "jamais", "donc", "alors", "aussi"].includes(text(a))) || (["aussi", "non"].includes(text(a)) && adjectival(tokens[a + 1])) || c10MentAdverb(tokens[a]))) {
                 a++;
             }
             const t = tokens[a];
@@ -847,6 +853,55 @@ Homophones.famille("accords", (outils) => {
             const short = lead.length <= 3 && ["quel", "quelle", "attention", "bref", "hélas", "oui", "non", "bon", "ah", "oh", "eh", "tiens", "voilà", "voici", "merci", "enfin", "ainsi", "alors", "au", "aux", "à", "chez", "avec", "sans", "sous", "vers", "durant", "lors", "parfois", "souvent", "toujours", "maintenant", "ensuite", "puis", "heureusement", "malheureusement"].includes(lead0.lower);
             return (wide && (clause || short))
                 || ["quand", "si", "s'", "lorsque", "lorsqu'", "comme", "puisque", "puisqu'", "dès", "après", "avant", "pendant", "depuis", "pour", "selon", "malgré", "en", "dans", "sur", "par", "bien", "même", "hier", "demain", "désormais", "aujourd"].includes(lead0.lower) || c10MentAdverb(lead0);
+        };
+        // Campagne 13 : autres sujets au singulier, dont le verbe ne peut être au pluriel. « Toute rature »,
+        // « Chaque participant », « Aucun colis » ; la partie d'une chose (« Une partie de la toiture », « La
+        // moitié du gâteau », pas « du groupe », collectif) ; « Chacun d'eux », « Aucune d'entre elles ».
+        const c13SingularSubject = (k) => {
+            const det = text(k);
+            if (C13_SINGULAR_DETS.has(det)) {
+                const group = groupAt(k, C13_SINGULAR_DETS);
+                if (group && !C11AC_LOOSE_SINGULAR.has(tokens[group.head].lower)) {
+                    return { head: group.head, end: group.end, label: labelOf(k, group.head), gender: genderOf(tokens[group.head]), number: "s" };
+                }
+            }
+            if (["chacun", "chacune", "aucun", "aucune"].includes(det) && text(k + 1) === "d'") {
+                const p = text(k + 2) === "entre" ? k + 3 : k + 2;
+                if (["eux", "elles", "nous", "vous"].includes(text(p))) {
+                    return { head: p, end: p + 1, label: labelOf(k, p), gender: det.endsWith("e") ? "f" : "m", number: "s", unseen: true };
+                }
+            }
+            const part = ["la", "le", "une", "l'"].includes(det) ? k + (["bonne", "grande", "petite", "grosse", "majeure"].includes(text(k + 1)) ? 2 : 1) : -1;
+            if (part > 0 && C13_PARTS.has(text(part))) {
+                const contracted = text(part + 1) === "du";
+                const whole = contracted ? groupBody(part + 2) : ["de", "d'"].includes(text(part + 1)) ? groupAt(part + 2, C10_SINGULAR_DETS) : null;
+                const noun = whole ? tokens[whole.head] : null;
+                if (noun && morph(noun).some((m) => /:N/.test(m)) && morph(noun).filter((m) => /:N/.test(m)).every((m) => /:s/.test(m)) && !looseHead(noun) && !C12AC_COLLECTIVES.has(noun.lower) && !C11AC_LOOSE_SINGULAR.has(noun.lower)) {
+                    return { head: whole.head, end: whole.end, label: labelOf(k, whole.head), gender: null, number: "s" };
+                }
+            }
+            return null;
+        };
+        // Campagne 13 : groupe au singulier derrière « et » qui ouvre une nouvelle proposition (« Le magasin est
+        // fermé et la caissière sont partie »). Il faut une proposition déjà complète depuis la dernière
+        // coupure : un verbe conjugué de plus que de relatives et de subordonnées ouvertes (pas « que le maire
+        // et la secrétaire sont », « L'homme que j'ai vu et la femme étaient »).
+        const c13AfterEt = (k) => {
+            if (text(k - 1) !== "et") {
+                return false;
+            }
+            const s0 = sentenceStart(k - 1);
+            let clauses = 0;
+            for (let p = k - 2; p >= s0 && tokens[p].text !== "," && !["mais", "car", "donc"].includes(text(p)); p--) {
+                if (pureFinite(tokens[p]) || AVOIR_FORMS.has(text(p)) || BE_FORMS.has(text(p))) {
+                    clauses++;
+                } else if ((C11AC_PENDING.has(text(p)) || C11AC_OPENERS.has(text(p))) && !["celui", "celle", "ceux", "celles"].includes(text(p))) {
+                    if (clauses-- === 0) {
+                        return false;  // « combien l'écoute et la patience étaient » : deux sujets coordonnés
+                    }
+                }
+            }
+            return clauses > 0;
         };
         // Verbe conjugué au pluriel, sans autre lecture (ni nom, ni adjectif, ni participe, ni 3e personne du
         // singulier) : son entrée, ou null. « sont », « ont » et leurs formes passent toujours.
@@ -930,7 +985,7 @@ Homophones.famille("accords", (outils) => {
             complementEnd, looseHead, excludedHead, groupAt, pluralSubject, opensClause, verbEntry, singularVerb,
             verbish, opensGroup, groupBefore,
             c11acTimeLead, c11acGroupEnd, c11acClauseTail, c11acRelative, c11acIncise, c11acPluralSubject, c11acSingularSubject, c11acSingularOpens, c11acPluralVerb, c11acInvertedAfter, c11acAttribute,
-            thirdFinite, c13Tail
+            thirdFinite, c13Tail, c13SingularSubject, c13AfterEt
         };
     }
 
@@ -953,7 +1008,7 @@ Homophones.famille("accords", (outils) => {
             complementEnd, looseHead, excludedHead, groupAt, pluralSubject, opensClause, verbEntry, singularVerb,
             verbish, opensGroup, groupBefore,
             c11acTimeLead, c11acGroupEnd, c11acClauseTail, c11acRelative, c11acIncise, c11acPluralSubject, c11acSingularSubject, c11acSingularOpens, c11acPluralVerb, c11acInvertedAfter, c11acAttribute,
-            c13Tail
+            c13Tail, c13SingularSubject, c13AfterEt
         } = c10AccordsTools(tokens);
 
         tokens.forEach((token, i) => {
@@ -965,13 +1020,14 @@ Homophones.famille("accords", (outils) => {
             // (Campagne 12 : le groupe au singulier n'attend plus que le groupe au pluriel ouvre aussi la
             // proposition ; il a ses propres conditions, c11acSingularOpens.)
             const pluralOpens = opensClause(i);
-            const singularOpens = C10_SINGULAR_DETS.has(token.lower) && c11acSingularOpens(i);
+            // (Campagne 13 : aussi derrière « et » après une proposition complète, et avec « toute », « chaque »…)
+            const singularOpens = (C10_SINGULAR_DETS.has(token.lower) || C13_SINGULAR_DETS.has(token.lower) || ["chacun", "chacune"].includes(token.lower)) && (c11acSingularOpens(i) || c13AfterEt(i) || (["tout", "toute"].includes(text(i - 1)) && C10_SINGULAR_DETS.has(token.lower) && (c11acSingularOpens(i - 1) || c13AfterEt(i - 1))));
             // (Ouvertures nouvelles de la campagne 12 : seulement pour corriger un verbe au pluriel ; l'attribut d'un
             // verbe déjà au singulier garde les conditions de la campagne 11, le groupe pouvant être une apposition,
             // « Tatoeba est une bibliothèque, une immense salle… ».)
             const strictSingularOpens = pluralOpens && singularOpens && c11acSingularOpens(i, false);
             if (pluralOpens || singularOpens) {
-                const subject = (pluralOpens ? pluralSubject(i) ?? c11acPluralSubject(i) : null) ?? (singularOpens ? c11acSingularSubject(i) : null);
+                const subject = (pluralOpens ? pluralSubject(i) ?? c11acPluralSubject(i) : null) ?? (singularOpens ? c11acSingularSubject(i) ?? c13SingularSubject(i) : null);
                 if (subject) {
                     const number = subject.number ?? "p";
                     let j = subject.end;
@@ -1020,7 +1076,9 @@ Homophones.famille("accords", (outils) => {
                             j = inc;
                             continue;
                         }
-                        const tail = number === "p" ? c13Tail(j) : -1;
+                        // (Au singulier, seulement un adjectif déjà accordé : « Toute absence non justifiée ».)
+                        const reach = c13Tail(j);
+                        const tail = number === "p" || (reach > 0 && text(j) !== "," && tokens.slice(j, reach).every((t) => !adjReadings(t).length || agrees(t, subject.gender, "s"))) ? reach : -1;
                         if (tail > 0) {
                             separated = true;
                             modifiersIn(j, tail);
@@ -1302,6 +1360,54 @@ Homophones.famille("accords", (outils) => {
                         const forms = personForms(entry, person, verb.lower, tokens, v);
                         if (forms.length) {
                             add(verb, verb.end, forms, `« qui » reprend « ${label} » : « ${forms[0]} ».`, "accord_sujet_verbe", "conjugaison");
+                        }
+                    }
+                }
+            }
+
+            // Campagne 13 : « Le reste de mes amis viennent en voiture » : derrière une part d'un ensemble au pluriel,
+            // le verbe au pluriel est juste (Grammalecte l'accordait avec « reste »).
+            if (["la", "le", "une", "l'"].includes(token.lower) && (C13_PARTS.has(text(i + 1)) || COLLECTIVE_FR.has(text(i + 1)))) {
+                const whole = groupAt(["de", "d'"].includes(text(i + 2)) ? i + 3 : i + 2, C10_PLURAL_DETS);
+                let v = whole ? whole.end : -1;
+                while (whole && CLITICS.has(text(v)) && v - whole.end <= 3) {
+                    v++;
+                }
+                if (whole && morph(tokens[v]).some((m) => finiteRe.test(m) && /:3p/.test(m))) {
+                    outils.currentResults.vetoes.push({ start: tokens[v].start, end: tokens[v].end, rule: /gv2__conj/, inside: true });
+                }
+            }
+
+            // Campagne 13 : « C'est mon oncle qui conduisaient » → conduisait : le groupe mis en relief par « c'est »
+            // est seul et au singulier, collé à « qui » (pas « C'est la faute des voisins qui ont », ni « C'est un des
+            // rares films qui m'ont », ni un collectif).
+            if (["c'", "ce"].includes(token.lower)) {
+                let b = i + 1;
+                b += ["ne", "n'"].includes(text(b)) ? 1 : 0;
+                if (["est", "était", "sera", "serait", "fut"].includes(text(b))) {
+                    b++;
+                    b += ["pas", "plus", "jamais", "donc", "bien", "surtout", "toujours", "encore", "aussi"].includes(text(b)) ? 1 : 0;
+                    const group = groupAt(b, C10_SINGULAR_DETS);
+                    let e = -1;
+                    if (group && !C11AC_LOOSE_SINGULAR.has(tokens[group.head].lower) && !C12AC_COLLECTIVES.has(tokens[group.head].lower)) {
+                        e = group.end;
+                    } else if (["lui", "elle"].includes(text(b))) {
+                        e = b + 1;
+                    } else if (/^\p{Lu}\p{Ll}/u.test(tokens[b]?.text ?? "") && (has(tokens[b], /:M/) || unknownWord({ ...tokens[b], text: text(b) }))) {
+                        e = b + 1;
+                        while (/^\p{Lu}\p{Ll}/u.test(tokens[e]?.text ?? "") && e - b < 3) {
+                            e++;
+                        }
+                    }
+                    if (e > 0 && text(e) === "qui") {
+                        let v = e + 1;
+                        while (CLITICS.has(text(v)) && v - e <= 3) {
+                            v++;
+                        }
+                        const entry = c11acPluralVerb(tokens[v]);
+                        const forms = entry ? personForms(entry, ":3s", text(v), tokens, v) : [];
+                        if (forms.length) {
+                            add(tokens[v], tokens[v].end, forms, `« qui » reprend « ${labelOf(b, e - 1)} », au singulier : « ${forms[0]} ».`, "accord_sujet_verbe", "conjugaison");
                         }
                     }
                 }
