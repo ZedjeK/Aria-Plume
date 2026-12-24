@@ -1,0 +1,3 @@
+# Joints à la release en plus du zip de l'appli : l'exe les télécharge au premier lancement (moteur\paquet.mjs).
+Aria-Plume-{VERSION}-moteur.zip
+Aria-Plume-{VERSION}-modeles.zip

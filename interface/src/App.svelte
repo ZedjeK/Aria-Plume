@@ -6,6 +6,8 @@
 <script lang="ts">
   import { Fenetre, type Famille, type MotifFond, type Pastille } from 'aria-interface';
   import logo from './logo.svg';
+  import type { EtatMoteur } from './api';
+  import { pastilleMoteur } from './moteur';
   import Accueil from './pages/Accueil.svelte';
 
   // Les familles des pages du travail de l'appli. À adapter.
@@ -23,13 +25,15 @@
     contexte.strokeRect(-cote / 2, -cote / 2, cote, cote);
   };
 
-  const pastilles: Pastille[] = [{ nom: 'Moteur', detail: 'à la demande', ton: 'repos' }];
+  /** Où en est le moteur, tel que l'Accueil vient de le lire. */
+  let moteur = $state<EtatMoteur | null>(null);
+  const pastilles = $derived<Pastille[]>([pastilleMoteur(moteur)]);
 </script>
 
 <Fenetre {logo} {familles} {pastilles} {motif}>
   {#snippet contenu(page, outils)}
     {#if page === 'accueil'}
-      <Accueil identite={outils.identite} signaler={outils.signaler} />
+      <Accueil identite={outils.identite} signaler={outils.signaler} surMoteur={(etat) => (moteur = etat)} />
     {/if}
   {/snippet}
 </Fenetre>

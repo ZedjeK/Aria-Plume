@@ -3,13 +3,13 @@
 //! entrée se ferme). Une demande JSON par ligne, une réponse par ligne, rapprochées par leur numéro : plusieurs
 //! demandes vivent en même temps. L'autre bout du protocole est moteur\hote.mjs.
 //!
-//! Ce module ne télécharge rien et ne garde aucun texte.
+//! Ce module ne télécharge rien (voir installation.rs) et ne garde aucun texte.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt;
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -18,14 +18,26 @@ use std::time::{Duration, Instant};
 
 use aria_coeur::commun::Commun;
 use aria_coeur::fenetre::installation::est_eleve;
+use aria_coeur::mises_a_jour::Version;
 use aria_coeur::moteurs::{self, Plage};
 use serde_json::{Value, json};
 
 /// Le nom sous lequel l'appli s'inscrit au registre du dossier commun.
-const APPLI: &str = "Aria-Plume";
-/// La version majeure du paquet du moteur que cette appli sait piloter (moteur\VERSION).
-const VERSION_MOTEUR: (u32, u32, u32) = (1, 0, 0);
-const VERSION_NODE: (u32, u32, u32) = (24, 0, 0);
+pub const APPLI: &str = "Aria-Plume";
+/// Les dossiers des deux moteurs dans le dossier commun, et les versions que cette appli sait piloter. La majeure du
+/// paquet est celle du protocole (moteur\VERSION).
+pub const NODE: &str = "node";
+pub const PLAGE_NODE: Plage = Plage {
+    minimum: (24, 0, 0),
+    maximum: (25, 0, 0),
+};
+pub const PAQUET: &str = "aria-plume";
+pub const PLAGE_MOTEUR: Plage = Plage {
+    minimum: (1, 0, 0),
+    maximum: (2, 0, 0),
+};
+/// Le dossier des modèles de traduction, avec leur version (moteur\VERSION-MODELES).
+pub const MODELES: &str = "bergamot-fr-en-2.0.0";
 const DELAI_DE_DEMARRAGE: Duration = Duration::from_secs(30);
 /// Au-delà, le moteur est tenu pour bloqué : arrêté, puis relancé à la demande suivante.
 const DELAI_DE_REPONSE: Duration = Duration::from_secs(10 * 60);
@@ -194,6 +206,12 @@ impl Moteur {
         Ok(processus)
     }
 
+    /// Oublie le moteur lancé : la prochaine demande relance celui du dossier commun. Les demandes en cours finissent
+    /// avec l'ancien.
+    pub fn oublier(&self) {
+        *verrou(&self.processus) = None;
+    }
+
     /// Envoie une demande (un objet JSON avec sa commande `cmd`) et attend sa réponse, tant que `annulee` rend faux.
     ///
     /// # Errors
@@ -250,43 +268,88 @@ impl Moteur {
 pub static MOTEUR: LazyLock<Moteur> =
     LazyLock::new(|| Moteur::new(|| commande_depuis(&Commun::du_profil()?, est_eleve())));
 
-/// La commande qui lance le moteur installé dans le dossier commun, et l'inscription de l'appli au registre.
-fn commande_depuis(commun: &Commun, eleve: bool) -> Result<Command, String> {
-    let trouver = |moteur: &str, minimum| {
-        moteurs::a_lancer(commun, moteur, Plage::majeure(minimum), eleve).map_err(|raison| {
-            format!(
-                "Le moteur de correction n'est pas prêt : {raison}. Installe-le dans « {} », puis réessaie.",
-                commun.moteurs().display()
-            )
-        })
-    };
-    let (version_node, node) = trouver("node", VERSION_NODE)?;
-    let (version_moteur, paquet) = trouver("aria-plume", VERSION_MOTEUR)?;
-    let node = node.join("node.exe");
-    if !node.is_file() || !paquet.join("hote.mjs").is_file() {
-        return Err(format!(
-            "Le moteur de correction est incomplet. Supprime « {} » et « {} », puis réinstalle-le.",
-            node.display(),
-            paquet.display()
-        ));
-    }
-    // Le registre dit qui se sert de quoi ; s'il est occupé par une autre appli, ce sera pour la prochaine fois.
-    let _ = moteurs::declarer_moteur(commun, APPLI, "node", version_node);
-    let _ = moteurs::declarer_moteur(commun, APPLI, "aria-plume", version_moteur);
-    Ok(commande(&node, &paquet))
+/// Ce qu'il faut pour lancer le moteur, trouvé dans le dossier commun.
+#[derive(Debug)]
+pub struct Installe {
+    node: (Version, PathBuf),
+    paquet: (Version, PathBuf),
+    modeles: PathBuf,
 }
 
-/// Node bridé : le moteur lit son paquet, lance ses workers, et rien d'autre (ni écriture, ni autre programme). Rien
-/// de l'environnement de l'appli ne change ce qui s'exécute.
-fn commande(node: &Path, paquet: &Path) -> Command {
-    let mut lecture = OsString::from("--allow-fs-read=");
-    lecture.push(paquet);
+/// Où sont les modèles de traduction, installés ou non.
+pub fn dossier_modeles(commun: &Commun) -> PathBuf {
+    commun.modeles().join(MODELES)
+}
+
+/// Le `node.exe` à lancer, avec sa version.
+///
+/// # Errors
+/// Aucun Node de la plage n'est installé, ou l'appli tourne élevée.
+pub fn trouver_node(commun: &Commun, eleve: bool) -> Result<(Version, PathBuf), String> {
+    moteurs::a_lancer(commun, NODE, PLAGE_NODE, eleve)
+        .map(|(version, dossier)| (version, dossier.join("node.exe")))
+}
+
+/// Tout ce qu'il faut pour lancer le moteur.
+///
+/// # Errors
+/// Une pièce manque ou est incomplète, ou l'appli tourne élevée : le texte dit quoi faire.
+pub fn trouver(commun: &Commun, eleve: bool) -> Result<Installe, String> {
+    let pas_pret =
+        |raison| format!("Le moteur de correction n'est pas prêt : {raison}. Installe-le depuis l'Accueil.");
+    let node = trouver_node(commun, eleve).map_err(pas_pret)?;
+    let paquet = moteurs::a_lancer(commun, PAQUET, PLAGE_MOTEUR, eleve).map_err(pas_pret)?;
+    let modeles = dossier_modeles(commun);
+    if !modeles.is_dir() {
+        return Err(pas_pret("les modèles de traduction manquent".to_owned()));
+    }
+    for fichier in [
+        &node.1,
+        &paquet.1.join("hote.mjs"),
+        &modeles.join("registry.json"),
+    ] {
+        if let (false, Some(dossier)) = (fichier.is_file(), fichier.parent()) {
+            return Err(format!(
+                "Le moteur de correction est incomplet. Supprime « {} », puis réinstalle-le depuis l'Accueil.",
+                dossier.display()
+            ));
+        }
+    }
+    Ok(Installe {
+        node,
+        paquet,
+        modeles,
+    })
+}
+
+/// La commande qui lance le moteur installé dans le dossier commun, et l'inscription de l'appli au registre.
+fn commande_depuis(commun: &Commun, eleve: bool) -> Result<Command, String> {
+    let Installe {
+        node,
+        paquet,
+        modeles,
+    } = trouver(commun, eleve)?;
+    // Le registre dit qui se sert de quoi ; s'il est occupé par une autre appli, ce sera pour la prochaine fois.
+    let _ = moteurs::declarer_moteur(commun, APPLI, NODE, node.0);
+    let _ = moteurs::declarer_moteur(commun, APPLI, PAQUET, paquet.0);
+    let _ = moteurs::declarer_modele(commun, APPLI, MODELES);
+    Ok(commande(&node.1, &paquet.1, &modeles))
+}
+
+/// Node bridé : le moteur lit son paquet et ses modèles, lance ses workers, et rien d'autre (ni écriture, ni autre
+/// programme). Rien de l'environnement de l'appli ne change ce qui s'exécute.
+pub fn commande(node: &Path, paquet: &Path, modeles: &Path) -> Command {
     let mut commande = Command::new(node);
+    commande.arg("--permission");
+    for dossier in [paquet, modeles] {
+        let mut lecture = OsString::from("--allow-fs-read=");
+        lecture.push(dossier);
+        commande.arg(lecture);
+    }
     commande
-        .arg("--permission")
-        .arg(lecture)
         .arg("--allow-worker")
         .arg(paquet.join("hote.mjs"))
+        .arg(modeles)
         .current_dir(paquet)
         .env_clear();
     for nom in ["SystemRoot", "TEMP", "TMP"] {
@@ -298,17 +361,16 @@ fn commande(node: &Path, paquet: &Path) -> Command {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::fs;
-    use std::path::PathBuf;
     use std::sync::atomic::AtomicBool;
 
     /// Un dossier temporaire, effacé à la fin du test.
-    struct Dossier(PathBuf);
+    pub(crate) struct Dossier(pub(crate) PathBuf);
 
     impl Dossier {
-        fn new(nom: &str) -> Self {
+        pub(crate) fn new(nom: &str) -> Self {
             let chemin = std::env::temp_dir().join(format!("aria-plume-{}-{nom}", std::process::id()));
             let _ = fs::remove_dir_all(&chemin);
             fs::create_dir_all(&chemin).unwrap();
@@ -441,16 +503,16 @@ repondre({ id: 0, ok: true, result: "prêt" });
         let dossier = Dossier::new("absent");
         let commun = Commun::a(&dossier.0);
         let refus = commande_depuis(&commun, false).unwrap_err();
-        assert!(
-            refus.contains("node") && refus.contains("puis réessaie"),
-            "{refus}"
-        );
+        assert!(refus.contains("node") && refus.contains("Installe-le"), "{refus}");
         // Une version majeure inconnue n'est pas lancée.
         fs::create_dir_all(commun.moteurs().join("node").join("24.1.0")).unwrap();
         fs::create_dir_all(commun.moteurs().join("aria-plume").join("2.0.0")).unwrap();
         let refus = commande_depuis(&commun, false).unwrap_err();
         assert!(refus.contains("aria-plume") && refus.contains("2.0.0"), "{refus}");
         fs::create_dir_all(commun.moteurs().join("aria-plume").join("1.0.0")).unwrap();
+        let refus = commande_depuis(&commun, false).unwrap_err();
+        assert!(refus.contains("modèles"), "{refus}");
+        fs::create_dir_all(dossier_modeles(&commun)).unwrap();
         let refus = commande_depuis(&commun, false).unwrap_err();
         assert!(refus.contains("incomplet"), "{refus}");
         // Élevée, l'appli ne lance rien depuis le dossier commun.
@@ -461,7 +523,9 @@ repondre({ id: 0, ok: true, result: "prêt" });
     fn la_version_du_paquet_est_dans_la_plage_acceptee() {
         let version = include_str!("../../moteur/VERSION").trim();
         let majeure: u32 = version.split('.').next().unwrap().parse().unwrap();
-        assert_eq!(majeure, VERSION_MOTEUR.0, "{version}");
+        assert_eq!(majeure, PLAGE_MOTEUR.minimum.0, "{version}");
+        let modeles = include_str!("../../moteur/VERSION-MODELES").trim();
+        assert_eq!(MODELES, format!("bergamot-fr-en-{modeles}"));
     }
 
     #[test]
@@ -478,8 +542,13 @@ repondre({ id: 0, ok: true, result: "prêt" });
             "{}",
             String::from_utf8_lossy(&assemblage.stderr)
         );
-        let paquet = dossier.0.join(include_str!("../../moteur/VERSION").trim());
-        let moteur = Moteur::new(move || Ok(commande(Path::new("node"), &paquet)));
+        let commun = Commun::a(&dossier.0);
+        let paquet = commun
+            .moteurs()
+            .join(PAQUET)
+            .join(include_str!("../../moteur/VERSION").trim());
+        let modeles = dossier_modeles(&commun);
+        let moteur = Moteur::new(move || Ok(commande(Path::new("node"), &paquet, &modeles)));
         let reponse = moteur
             .demander(
                 json!({ "cmd": "corriger", "texte": "Il à fini.", "langue": "auto" }),

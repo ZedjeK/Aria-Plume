@@ -43,9 +43,11 @@ name = "aria-appli"
 version = "0.42.0"
 dependencies = [
  "aria-coeur",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "zip",
 ]
 
 [[package]]

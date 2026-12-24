@@ -4,6 +4,8 @@
   "windows": ["principale"],
   "permissions": [
     "allow-corriger",
+    "allow-etat-moteur",
+    "allow-installer-moteur",
     "allow-traduire"
   ]
 }

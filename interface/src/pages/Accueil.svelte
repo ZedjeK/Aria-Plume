@@ -4,15 +4,28 @@
 -->
 <script lang="ts">
   import { Bouton, Panneau, TacheEnCours, messageErreur, taches, type Identite } from 'aria-interface';
-  import { corriger, traduire, type Faute } from '../api';
+  import { corriger, etatMoteur, installerMoteur, traduire, type EtatMoteur, type Faute } from '../api';
   import { jouerGeste } from '../geste';
+  import { annonce, ligne } from '../moteur';
 
   interface Props {
     identite: Identite | null;
     signaler: (texte: string, erreur?: boolean) => void;
+    /** Où en est le moteur, à chaque lecture. */
+    surMoteur: (etat: EtatMoteur) => void;
   }
 
-  let { identite, signaler }: Props = $props();
+  let { identite, signaler, surMoteur }: Props = $props();
+
+  /** Où en est le moteur ; null tant qu'on ne le sait pas. */
+  let moteur = $state<EtatMoteur | null>(null);
+  /** Pourquoi l'état du moteur n'a pas pu être lu. */
+  let panne = $state('');
+  let demandee = $state(false);
+  const installations = $derived(Object.values(taches).filter((t) => t.libelle === 'Installation du moteur'));
+  /** Vrai aussi quand cette page a été quittée puis rouverte pendant l'installation. */
+  const installation = $derived(demandee || installations.some((t) => t.etape === 'en-cours'));
+  const aInstaller = $derived(moteur ? annonce(moteur) : '');
 
   let texte = $state('');
   let enCours = $state(false);
@@ -20,6 +33,28 @@
   let fautes = $state<{ mot: string; faute: Faute }[] | null>(null);
   let traduction = $state('');
   const traductions = $derived(Object.values(taches).filter((t) => t.libelle === 'Traduction'));
+
+  async function lireMoteur(): Promise<void> {
+    try {
+      moteur = await etatMoteur();
+      surMoteur(moteur);
+      panne = '';
+    } catch (e) {
+      panne = messageErreur(e);
+    }
+  }
+
+  // À l'ouverture de la page, et chaque fois qu'une installation s'arrête : réussie ou coupée, elle a changé ce qui
+  // reste à recevoir.
+  $effect(() => {
+    if (!installation) void lireMoteur();
+  });
+
+  async function installer(): Promise<void> {
+    demandee = true;
+    await jouerGeste(installerMoteur, signaler, messageErreur);
+    demandee = false;
+  }
 
   async function faire(geste: () => Promise<void>) {
     enCours = true;
@@ -45,17 +80,47 @@
 <h1>Accueil</h1>
 {#if identite}<p class="sous-titre">{identite.promesse}</p>{/if}
 
-<Panneau titre="Ton texte" accentue>
-  <textarea bind:value={texte} rows="6" aria-label="Texte à corriger ou à traduire" placeholder="Écris ou colle ton texte."
-  ></textarea>
-  <div class="actions">
-    <Bouton desactive={enCours || !texte.trim()} onclick={lancerTraduction}>Traduire</Bouton>
-    <Bouton genre="principal" desactive={enCours || !texte.trim()} onclick={lancerCorrection}>Corriger</Bouton>
-  </div>
-  {#each traductions as tache (tache.id)}
-    <TacheEnCours {tache} {signaler} />
-  {/each}
-</Panneau>
+{#if panne}
+  <Panneau titre="Moteur">
+    <p>{panne}</p>
+    <div class="actions"><Bouton onclick={() => void lireMoteur()}>Réessayer</Bouton></div>
+  </Panneau>
+{:else if moteur && (aInstaller || installation)}
+  <Panneau titre="Moteur" accentue={!moteur.pret}>
+    <p>{aInstaller}</p>
+    <ul>
+      {#each moteur.aTelecharger as piece (piece.nom)}
+        <li>{ligne(piece)}</li>
+      {/each}
+    </ul>
+    <p class="discret">
+      Chaque fichier est vérifié avant de servir. Une coupure ne perd rien : le téléchargement reprend où il en était.
+      Tes textes, eux, ne quittent jamais ton PC.
+    </p>
+    <div class="actions">
+      <Bouton genre={moteur.pret ? 'secondaire' : 'principal'} desactive={installation} onclick={() => void installer()}>
+        {moteur.pret ? 'Mettre à jour' : 'Installer'}
+      </Bouton>
+    </div>
+    {#each installations as tache (tache.id)}
+      <TacheEnCours {tache} {signaler} />
+    {/each}
+  </Panneau>
+{/if}
+
+{#if moteur?.pret}
+  <Panneau titre="Ton texte" accentue>
+    <textarea bind:value={texte} rows="6" aria-label="Texte à corriger ou à traduire" placeholder="Écris ou colle ton texte."
+    ></textarea>
+    <div class="actions">
+      <Bouton desactive={enCours || !texte.trim()} onclick={lancerTraduction}>Traduire</Bouton>
+      <Bouton genre="principal" desactive={enCours || !texte.trim()} onclick={lancerCorrection}>Corriger</Bouton>
+    </div>
+    {#each traductions as tache (tache.id)}
+      <TacheEnCours {tache} {signaler} />
+    {/each}
+  </Panneau>
+{/if}
 
 {#if fautes}
   <Panneau titre="Correction">

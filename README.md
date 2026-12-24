@@ -166,6 +166,7 @@ Toute la logique (correction, traduction, conjugaison, synonymes) vit dans `exte
 ```sh
 node tests/node/smoke.mjs     # le moteur sous Node : vérification, traduction, conjugaison, synonymes
 node tests/bench/run.mjs      # banc de mesure : corpus FR et EN, textes avec fautes, tests de Grammalecte, exemples WordNet
+node tests/node/paquets.mjs   # les paquets du moteur et des modèles : reproductibles, avec leurs licences, à la bonne version
 node tests/node/chemins.mjs   # le moteur dans un dossier « Héléna Bérani » (accents, espaces) ; moteur de traduction cassé puis réparé
 node tests/bench/robustesse.mjs   # cas limites : vide, énorme, emojis, code, URL, chemins, accents décomposés…
 node tests/bench/endurance.mjs --minutes 60   # phrases générées à la volée pendant une heure
@@ -246,6 +247,6 @@ tests/
 
 ## Licence
 
-Code d'Aria Plume sous licence [MIT](LICENSE). Les composants tiers gardent leur propre licence : Grammalecte sous GPL-3.0, Harper sous Apache-2.0, Bergamot et les modèles Mozilla sous MPL-2.0, WordNet sous la licence de Princeton. Comme l'extension embarque Grammalecte, l'extension prise comme un tout est diffusée selon les termes de la GPL-3.0. Détails et textes complets : [LICENCES-TIERS.txt](LICENCES-TIERS.txt).
+Code d'Aria Plume sous licence [MIT](LICENSE). Les composants tiers gardent leur propre licence : Grammalecte sous GPL-3.0, Harper sous Apache-2.0, Bergamot et les modèles Mozilla sous MPL-2.0, WordNet sous la licence de Princeton. Comme le moteur et l'extension embarquent Grammalecte, chacun, pris comme un tout, est diffusé selon les termes de la GPL-3.0. Détails et textes complets : [moteur/LICENCES-TIERS.txt](moteur/LICENCES-TIERS.txt) ; pour l'exe, [LICENCES-TIERS.txt](LICENCES-TIERS.txt).
 
 Aria Plume n'est ni affilié ni approuvé par les projets Grammalecte, Harper, Bergamot, Mozilla ou WordNet.

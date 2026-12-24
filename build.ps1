@@ -74,12 +74,23 @@ try {
 }
 finally { Pop-Location }
 
+# Le moteur et les modèles de traduction, joints à la release (tools\release-en-plus.txt). L'exe les télécharge et les
+# vérifie : il porte leur nom, leur taille et leur empreinte, lus par appli\src\installation.rs.
+$versionAppli = "$(& (Join-Path $racine 'tools\version.ps1') | Select-Object -Last 1)".Trim()
+$paquets = Join-Path $work 'paquets.json'
+Lancer "L'assemblage du moteur" { node (Join-Path $racine 'moteur\paquet.mjs') --publier $enPlus $versionAppli $paquets }
+
+$paquetsAvant = $env:ARIA_PAQUETS
 Push-Location -LiteralPath $racine
 try {
+    $env:ARIA_PAQUETS = [IO.File]::ReadAllText($paquets).Trim()
     # custom-protocol : l'interface est embarquée dans l'exe au lieu d'être chargée depuis le serveur de développement.
     Lancer "La compilation d'Aria Plume" { cargo build --release --locked -p aria-appli --features custom-protocol }
 }
-finally { Pop-Location }
+finally {
+    $env:ARIA_PAQUETS = $paquetsAvant
+    Pop-Location
+}
 
 $cible = Join-Path $racine 'target'
 if ($env:CARGO_TARGET_DIR) { $cible = $env:CARGO_TARGET_DIR }

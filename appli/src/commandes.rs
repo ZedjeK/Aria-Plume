@@ -4,11 +4,15 @@
 //! Les erreurs remontent en texte français : l'interface les montre telles quelles. Jamais de secret dedans. Le texte
 //! de l'utilisateur ne s'écrit nulle part, journal compris.
 
+use aria_coeur::fenetre::installation::est_eleve;
 use aria_coeur::fenetre::{Etat, taches};
 use aria_coeur::journal;
 use serde_json::{Value, json};
+use std::path::PathBuf;
+
 use tauri::{AppHandle, State};
 
+use crate::installation::{self, EtatMoteur};
 use crate::moteur::{Echec, MOTEUR};
 
 /// La plus longue demande acceptée de l'interface, en caractères.
@@ -71,4 +75,34 @@ pub fn traduire(
             Err(raison)
         }
     }
+}
+
+/// Où se rangent les zips du moteur le temps de l'installer.
+fn telechargements(etat: &Etat) -> PathBuf {
+    etat.dossier.cache().join("moteur")
+}
+
+/// Où en est le moteur sur ce PC, et ce qui reste à télécharger. Sans réseau.
+#[tauri::command(async)]
+pub fn etat_moteur(etat: State<'_, Etat>) -> Result<EtatMoteur, String> {
+    installation::etat(&telechargements(&etat))
+}
+
+/// Télécharge et installe ce qui manque au moteur. Une tâche du socle : visible, et annulable.
+#[tauri::command(async)]
+pub fn installer_moteur(app: AppHandle, etat: State<'_, Etat>) -> Result<(), String> {
+    let tache = taches::commencer(&app, "Installation du moteur");
+    let issue = installation::installer(
+        &telechargements(&etat),
+        est_eleve(),
+        |part, detail| tache.avancer(Some(part), detail),
+        || tache.annulee(),
+    );
+    journal::consigner(
+        &etat.dossier,
+        "moteur",
+        issue.as_ref().map_or_else(String::as_str, String::as_str),
+    );
+    tache.finir(issue.clone());
+    issue.map(|_| ())
 }

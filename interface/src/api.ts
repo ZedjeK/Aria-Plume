@@ -23,6 +23,21 @@ export interface Traduction {
   to: 'fr' | 'en';
 }
 
+/** Une chose à télécharger pour le moteur ; `reste` : les octets encore à recevoir. */
+export interface ATelecharger {
+  nom: string;
+  version: string;
+  source: string;
+  reste: number;
+}
+
+export interface EtatMoteur {
+  /** Tout ce qu'il faut pour corriger et traduire est là. */
+  pret: boolean;
+  /** Ce qui manque, ou ce que cette version de l'appli met à jour ; vide si tout est à jour. */
+  aTelecharger: ATelecharger[];
+}
+
 export type Langue = 'auto' | 'fr' | 'en';
 
 export const corriger = (texte: string, langue: Langue): Promise<Correction> =>
@@ -31,3 +46,8 @@ export const corriger = (texte: string, langue: Langue): Promise<Correction> =>
 /** La traduction dans l'autre langue ; « annulée » si sa tâche a été annulée. */
 export const traduire = (texte: string, langue: Langue): Promise<Traduction> =>
   invoke<Traduction>('traduire', { texte, langue });
+
+export const etatMoteur = (): Promise<EtatMoteur> => invoke<EtatMoteur>('etat_moteur');
+
+/** Télécharge et installe ce qui manque au moteur ; « annulée » si sa tâche a été annulée. */
+export const installerMoteur = (): Promise<void> => invoke<void>('installer_moteur');

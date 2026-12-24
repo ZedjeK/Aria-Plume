@@ -1,4 +1,4 @@
-// L'hôte du moteur, tel que l'appli le lance : paquet assemblé dans un dossier à accents, Node bridé, une demande
+// L'hôte du moteur, tel que l'appli le lance : paquets assemblés dans un dossier à accents, Node bridé, une demande
 // JSON par ligne. Sert, traduit, annule, ne se bloque pas, et s'arrête avec son entrée.
 //     node tests/node/hote.mjs
 import { spawn, spawnSync } from "node:child_process";
@@ -15,9 +15,11 @@ const verifier = (libelle, ok, detail = "") => {
 };
 
 const racine = fs.mkdtempSync(path.join(os.tmpdir(), "aria-hote-"));
-const paquet = fs.realpathSync.native(assembler(path.join(racine, "Héléna Bérani")));
+const commun = path.join(racine, "Héléna Bérani");
+fs.mkdirSync(commun);
+const { moteur: paquet, modeles } = assembler(fs.realpathSync.native(commun));
 // Les mêmes options que l'appli (appli/src/moteur.rs : options et environnement).
-const options = ["--permission", `--allow-fs-read=${paquet}`, "--allow-worker"];
+const options = ["--permission", `--allow-fs-read=${paquet}`, `--allow-fs-read=${modeles}`, "--allow-worker"];
 const environnement = { SystemRoot: process.env.SystemRoot, TEMP: os.tmpdir(), TMP: os.tmpdir() };
 
 // Essai d'attaque : un code qui tournerait dans le moteur bridé, fil principal ou worker, ne peut ni écrire, ni
@@ -46,7 +48,7 @@ verifier("le moteur bridé ne peut ni écrire, ni lancer un programme, ni lire h
     obtenu === JSON.stringify(Array(6).fill("ERR_ACCESS_DENIED")), obtenu || attaque.stderr);
 fs.rmSync(sonde);
 
-const enfant = spawn(process.execPath, [...options, path.join(paquet, "hote.mjs")], {
+const enfant = spawn(process.execPath, [...options, path.join(paquet, "hote.mjs"), modeles], {
     cwd: paquet,
     env: environnement,
     stdio: ["pipe", "pipe", "pipe"],

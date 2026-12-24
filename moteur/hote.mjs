@@ -5,9 +5,12 @@
 // « annuler » (avec « cible ») abandonne une demande en cours. Rien n'est écrit sur le disque ni envoyé sur le
 // réseau. L'entrée coupée (appli fermée), l'hôte s'arrête.
 //
+//     node hote.mjs <dossier des modèles de traduction>
 // Il tourne depuis le paquet assemblé par paquet.mjs, où core/ est à côté de lui.
 
+import path from "node:path";
 import readline from "node:readline";
+import { pathToFileURL } from "node:url";
 
 const [{ createAria }, { nodePlatform }, { createService }] = await Promise.all(
     ["core/index.js", "core/platform/node.js", "core/service.js"].map((chemin) => import(new URL(chemin, import.meta.url))),
@@ -16,7 +19,7 @@ const [{ createAria }, { nodePlatform }, { createService }] = await Promise.all(
 // La sortie standard ne porte que les réponses : ce que le moteur journalise part sur la sortie d'erreur.
 console.log = console.info = console.debug = (...parties) => console.error(...parties);
 
-const aria = createAria(nodePlatform);
+const aria = createAria(nodePlatform, { models: pathToFileURL(path.join(process.argv[2], "registry.json")).href });
 const service = createService({ aria, getSettings: async (defauts) => ({ ...defauts }), saveValues: async () => {} });
 
 const travail = (id) => `hote-${id}`;

@@ -76,7 +76,8 @@ async function gunzip(buffer) {
 
 const toHex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, "0")).join("");
 
-export function createAria(platform) {
+// models : adresse du registre des modèles de traduction, s'ils ne sont pas à côté du moteur.
+export function createAria(platform, { models = PATHS.models } = {}) {
     const checkers = {};
     const loadTimes = {};
     const warmPairs = new Set();
@@ -171,10 +172,10 @@ export function createAria(platform) {
         if (!translatorPromise) {
             translatorPromise = (async () => {
                 const start = performance.now();
-                const registry = await readJson(PATHS.models);
+                const registry = await readJson(models);
                 for (const entry of registry) {
                     for (const file of Object.values(entry.files)) {
-                        file.name = new URL(file.name, PATHS.models).href;
+                        file.name = new URL(file.name, models).href;
                     }
                 }
                 const { BatchTranslator, TranslatorBacking } = await platform.importModule(PATHS.bergamot);

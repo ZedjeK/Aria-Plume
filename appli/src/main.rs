@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commandes;
+mod installation;
 mod moteur;
 
 use aria_coeur::fenetre::icone::EntreeMenu;
@@ -41,7 +42,12 @@ fn main() {
         IDENTITE,
         Appli::new(
             tauri::generate_context!(),
-            tauri::generate_handler![commandes::corriger, commandes::traduire],
+            tauri::generate_handler![
+                commandes::corriger,
+                commandes::etat_moteur,
+                commandes::installer_moteur,
+                commandes::traduire
+            ],
         )
         .menu_icone(MENU_ICONE),
     );

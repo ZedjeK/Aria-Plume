@@ -17,5 +17,5 @@ Les fichiers des moteurs sont copiés sans modification, sauf un garde-fou de qu
 | WordNet (synonymes anglais, converti par `tools/build-thesaurus-en.mjs`) | 3.1 | licence WordNet (Princeton, voir `data/LICENSE-WordNet.txt`) | `data/thesaurus-en.json.gz` |
 | Polices Space Grotesk et IBM Plex Mono (Fontsource, woff2) | 5.2.8 / 5.2.7 | SIL OFL 1.1 (voir `fonts/OFL-*.txt`) | `fonts/` |
 
-Provenance, empreintes et textes complets des licences : `LICENCES-TIERS.txt` à la racine du dépôt.
+Provenance, empreintes et textes complets des licences : `LICENCES-TIERS.txt` (joint au paquet du moteur ; dans le dépôt, `moteur/LICENCES-TIERS.txt`).
 Comme l'extension embarque Grammalecte, l'extension prise comme un tout est diffusée selon les termes de la GPL-3.0.
