@@ -37,6 +37,7 @@ Homophones.famille("homophones", (outils) => {
         clauseStart,
         coordinated,
         endOrPunct,
+        cutLine,
         pronominalVerb,
         hasConj,
         lemmaOf,
@@ -728,7 +729,7 @@ Homophones.famille("homophones", (outils) => {
             // « par la. », « d'ici la, chaque service… » → là : « la » suivi d'une ponctuation n'est ni un
             // article (il lui faut un nom) ni un pronom (il lui faut un verbe). La note de musique (« en la »,
             // « un la ») et « oh la la » restent.
-            if (lower === "la" && prev && !prev.punct && (!next || /^[.,;:!?…]$/.test(next.text))
+            if (lower === "la" && prev && !prev.punct && (next ? /^[.,;:!?…]$/.test(next.text) : !cutLine(line))
                 && !["un", "le", "du", "au", "en", "ce", "mon", "ton", "son", "la", "oh", "ah", "tra", "fa", "sol", "mi", "ré", "do", "si"].includes(prev.lower)
                 && (["ici", "par", "de", "d'", "jusque", "jusqu'"].includes(prev.lower) || ETRE_FINITE.has(prev.lower))) {
                 add(token, token.end, "là", MESSAGES.la, "la_la");
@@ -826,7 +827,8 @@ Homophones.famille("homophones", (outils) => {
                 const number = /^\d/.test(next.text) || has(next, /:B/);
                 const unitOrStop = (k) => !tokens[k] || tokens[k].punct || ["h", "%", "€", "euros", "heures", "jours", "ans", "minutes", "mois", "semaines", "fois", "si", "pour", "pendant", "par", "selon", "en", "ou", "et", "au", "à", "de", "dans"].includes(text(k));
                 const adjective = has(next, /:A/) && !has(next, /:[NVYDG]/);
-                if ((number && unitOrStop(i + 2)) || adjective || next.lower === "même") {
+                // (« voir 13). » en fin de parenthèse renvoie à un chapitre.)
+                if ((number && unitOrStop(i + 2) && text(i + 2) !== ")") || adjective || next.lower === "même") {
                     add(token, token.end, "voire", "« voire » (= et même) s'écrit avec un e ; « voir » est le verbe.", "voir_voire");
                 }
             }
@@ -1697,6 +1699,11 @@ Homophones.famille("homophones", (outils) => {
             if (tokens[stop] && ["qui", "que", "qu'", "dont", "où", "lequel", "laquelle"].includes(text(stop))) {
                 return;
             }
+            // (« l'ordre où l'œil le lit » : pronom puis verbe, même si « lit » est aussi un nom ; « quoi, où et le
+            // résultat » : « où » lui-même est énuméré.)
+            if (["et", "ou"].includes(next.lower) || tokens.slice(i + 1, stop).some((t, n) => n > 0 && ["le", "la", "les", "l'"].includes(t.lower) && noun(tokens[i + n], null) && hasFinite(tokens[i + 2 + n]))) {
+                return;
+            }
             flag("ou_groupe");
         }
         function isParticipleOnly(t) {
@@ -1939,7 +1946,7 @@ Homophones.famille("homophones", (outils) => {
             if (repeated) {
                 return;
             }
-            if ((!next || /^[.,;:!?)]$/.test(next.text)) && !imperativeBefore) {
+            if ((next ? /^[.,;:!?)]$/.test(next.text) : !cutLine(line)) && !imperativeBefore) {
                 // (« ici et la », « çà et la » sont aussi pris là.)
                 if (prev && !/^[«"“]$/.test(prev.text)) {
                     flag("la_ponctuation");
@@ -1948,7 +1955,7 @@ Homophones.famille("homophones", (outils) => {
                 }
                 return;
             }
-            if (!prev || prev.punct) {
+            if (!prev || prev.punct || !next) {
                 return;
             }
             // Déterminant après « la » : jamais l'article ni le pronom. « la leur » (possessif), « à la une » restent ;
@@ -2563,7 +2570,10 @@ Homophones.famille("homophones", (outils) => {
                 || (pureAdverb(tokens[k + 1]) && (!tokens[k + 2] || strong(tokens[k + 2]))));
             // (Deux adjectifs coordonnés : « un endroit frais et sec », « jolie comme un cœur et sage ».)
             const adjectiveBefore = has(prev, /:A/);
-            if (endsAdjective(i + 1) && !adjectiveBefore) {
+            // (« une maison en pierre et couverte de lierre », « la bibliothèque embarquée dans l'exe et écrite au
+            // lancement » : la suite qualifie le nom comme le complément ou le participe d'avant.)
+            const paired = (["un", "une"].includes(first.lower) && text(i - 2) === "en") || (has(next, /:Q/) && tokens.slice(s + 2, i).some((t, n) => has(t, /:Q/) && !ALL_DETS.has(text(s + 1 + n))));
+            if (endsAdjective(i + 1) && !adjectiveBefore && !paired) {
                 flag("et_est_attribut");
                 return;
             }
@@ -2604,7 +2614,10 @@ Homophones.famille("homophones", (outils) => {
                 // exercice », « Ceci et un quiz qui… »).
                 const longGroup = (complement || k > i + 2) && ((infinitive && ["un", "une"].includes(next.lower)) || (pronoun && ["ceci", "cela", "tout"].includes(first.lower)));
                 // (Deux épithètes coordonnées devant leur nom : « La première et la plus simple émotion que… est ».)
-                if ((superlative || longGroup) && !(adjectiveBefore && !name(prev))) {
+                // (« un seul script et un seul passage », « dans l'objet et la première phrase, ce que… » : deux noms qui
+                // se répondent, ou deux compléments de la même préposition.)
+                const mirrored = tokens.slice(s, i).some((t) => t.lower === text(i + 2)) || (group && ["dans", "sur", "sous", "par", "pour", "avec", "sans", "entre"].includes(text(i - 2 - (ALL_DETS.has(text(i - 2)) ? 1 : 0))));
+                if ((superlative || longGroup) && !mirrored && !(adjectiveBefore && !name(prev))) {
                     flag("et_est_attribut");
                 }
             }
@@ -2640,7 +2653,8 @@ Homophones.famille("homophones", (outils) => {
                 a++;
             }
             const invertedSubject = participle && (ALL_DETS.has(text(a)) || name(tokens[a]) || C12HO_PERSON[text(a)]);
-            if (opening(i) && /^S/.test(tokens[i].text)) {
+            // (« S'est abstenue : Mme Roche. » : sujet rejeté après deux-points, dans un procès-verbal.)
+            if (opening(i) && /^S/.test(tokens[i].text) && !(participle && tokens[k + 1]?.text === ":")) {
                 add(tokens[i], verb.end, fix, message, "cetait");
                 return;
             }

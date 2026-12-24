@@ -294,6 +294,10 @@ const Homophones = (() => {
         // avec l'ensemble, pas avec le dernier groupe.
         const coordinated = (tokens, start) => start > 0 && (["et", "ou", "ni", "comme", ",", "&"].includes(tokens[start - 1].lower) || tokens[start - 1].text === ",");
         const endOrPunct = (token) => !token || token.punct;
+        // Ligne coupée par un retour forcé (courriel, fichier texte) : longue et sans ponctuation finale. Son dernier
+        // mot n'est pas une fin de phrase : « …ce qui n'a pas pu entrer dans la » se poursuit à la ligne d'après, « la »
+        // y reste l'article. Une ligne courte (« Il est la ») garde sa fin.
+        const cutLine = (line) => line.length >= 60 && /[\p{L}\p{N}'’]\s*$/u.test(line);
 
         function ruleSa(tokens, i) {
             const next = tokens[i + 1];
@@ -398,6 +402,10 @@ const Homophones = (() => {
             }
             if (next.lower === "point") {
                 return false;  // « un steak à point », « à point nommé » (pas le participe de poindre)
+            }
+            // (« Il a gagné, elle à son tour » : même verbe sous-entendu.)
+            if (["son", "leur"].includes(next.lower) && tokens[i + 2]?.lower === "tour") {
+                return false;
             }
             if (SUBJECT_3S.has(prev.lower) && clauseStart(tokens, i - 1)) {
                 return true;
@@ -652,6 +660,11 @@ const Homophones = (() => {
             // la 3e (« si vous voyez ou entendez quelque chose ») : « ou » les coordonne. Après « où », un
             // verbe sans sujet devant lui est à la 3e personne (« sais-tu où vont les enfants »).
             if ((isParticiple(verbToken) && isParticiple(next)) || (has(next, /:V[^/]*:(Ip|Iq|If|K)[^/]*:[12][sp]/) && !has(next, /:V[^/]*:(Ip|Iq|If|K)[^/]*:3[sp]/) && !SUBJECTS.has(next.lower))) {
+                return false;
+            }
+            // « ce qu'il regarde ou ce qu'il n'ose pas demander », « qui se voit ou s'utilise » : deux relatives, deux
+            // verbes pronominaux, que « ou » coordonne.
+            if ((next.lower === "ce" && ["que", "qu'", "qui", "dont"].includes(tokens[i + 2]?.lower)) || (["se", "s'"].includes(next.lower) && ["se", "s'"].includes(tokens[v - 1]?.lower))) {
                 return false;
             }
             // « je le dis ou je me tais » : complément avant le verbe, ou même verbe répété : alternative.
@@ -2015,7 +2028,7 @@ const Homophones = (() => {
             if (token.lower === "la" && i > 0 && (BE_FORMS.has(tokens[i - 1].lower) || ["voilà", "voici"].includes(tokens[i - 1].lower))) {
                 const quiet = endOrPunct(next) || PLACE_FOLLOWERS.has(next.lower)
                     || (["que", "qu'"].includes(next.lower) && tokens[i - 2]?.lower === "c'");
-                if (quiet && !(next && has(next, /:[NA]/) && !PLACE_FOLLOWERS.has(next.lower) && !endOrPunct(next))) {
+                if (quiet && (next || token.end < 60) && !(next && has(next, /:[NA]/) && !PLACE_FOLLOWERS.has(next.lower) && !endOrPunct(next))) {
                     push(token, token.end, "là", MESSAGES.la, "la_adverbe", "homophone");
                 }
             }
@@ -3242,7 +3255,8 @@ const Homophones = (() => {
                     homophone("ces", "« ces derniers temps » : le démonstratif.");
                 }
                 // « Les voisins ton vu sortir » → t'ont ; « mes parents mon dit » → m'ont.
-                if (["ton", "mon"].includes(lower) && prev && ((noun(prev, "p") && !noun(prev, "s") && !ALL_DETS.has(prev.lower)) || ["ils", "elles"].includes(prev.lower)) && !PREPOSITIONS.has(prev.lower) && next && ["vu", "vus", "vue", "dit", "fait", "pris", "mis", "eu", "donné", "demandé", "appelé", "envoyé", "répondu", "écrit", "laissé", "offert", "proposé", "permis", "promis", "raconté", "expliqué", "aidé", "invité", "prévenu", "trouvé", "reconnu", "conseillé", "prêté", "rendu"].includes(next.lower)) {
+                // (« Quand est-ce que tu passes ton permis ? » : « passes » est aussi un nom, mais « tu » en fait le verbe.)
+                if (["ton", "mon"].includes(lower) && prev && !SUBJECTS.has(text(i - 2)) && ((noun(prev, "p") && !noun(prev, "s") && !ALL_DETS.has(prev.lower)) || ["ils", "elles"].includes(prev.lower)) && !PREPOSITIONS.has(prev.lower) && next && ["vu", "vus", "vue", "dit", "fait", "pris", "mis", "eu", "donné", "demandé", "appelé", "envoyé", "répondu", "écrit", "laissé", "offert", "proposé", "permis", "promis", "raconté", "expliqué", "aidé", "invité", "prévenu", "trouvé", "reconnu", "conseillé", "prêté", "rendu"].includes(next.lower)) {
                     homophone(lower === "ton" ? "t'ont" : "m'ont", "Pronom + verbe avoir : « t'ont », « m'ont ».");
                 }
                 // « Il ne boit n'y café ni thé » → ni.
@@ -3604,8 +3618,9 @@ const Homophones = (() => {
                     homophone("golfe", "La baie : « un golfe ».");
                 }
                 // « la voix 4 », « la voix de bus », « voix ferrée » → voie ; « la chanteuse a perdu sa voie » → voix.
-                if (lower === "voix" && (nextIs("ferrée", "rapide", "publique", "express", "lactée", "unique", "navigable", "piétonne", "cyclable", "romaine", "royale", "verte")
-                    || (nextIs("de", "d'") && ["bus", "garage", "accès", "circulation", "communication", "gauche", "droite", "dépassement", "sortie", "secours", "recours", "fait", "conséquence", "disparition", "développement", "guérison", "extinction"].includes(text(i + 2)))
+                if (lower === "voix" && (nextIs("ferrée", "publique", "express", "lactée", "unique", "navigable", "piétonne", "cyclable", "romaine", "royale", "verte")
+                    || (nextIs("de", "d'") && ["bus", "garage", "accès", "circulation", "communication", "dépassement", "sortie", "secours", "recours", "fait", "conséquence", "disparition", "développement", "guérison", "extinction"].includes(text(i + 2)))
+                    || (((nextIs("de") && ["gauche", "droite"].includes(text(i + 2))) || (nextIs("rapide") && text(i + 2) !== "et")) && around(/roul|circul|autoroute|doubl|voitur|camion|route|accident|sortie|périph/))
                     || (next && /^\d+$/.test(next.text) && around(/train|quai|gare|départ|\bpart\b|tgv|\bter\b|\brer\b/)) || (nextIs("sans") && text(i + 2) === "issue"))) {
                     homophone("voie", "Le chemin, la piste : « une voie ».");
                 }
@@ -4213,7 +4228,7 @@ const Homophones = (() => {
             tokens.forEach((token, i) => {
                 switch (token.lower) {
                     case "sa":
-                        if (ruleSa(tokens, i)) {
+                        if (ruleSa(tokens, i) && !(!tokens[i + 1] && cutLine(line))) {
                             push(token, token.end, "ça", MESSAGES.ca, "sa_ca");
                         }
                         break;
@@ -4412,6 +4427,7 @@ const Homophones = (() => {
             clauseStart,
             coordinated,
             endOrPunct,
+            cutLine,
             ruleSa,
             subject3s,
             ruleEt,
