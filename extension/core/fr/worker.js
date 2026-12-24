@@ -627,6 +627,7 @@ function c13VerbsNear(word) {
     }
     return list;
 }
+const c13FiniteAt = (entry, person) => /:(?:Ip|Iq|Is|If|K|Sp|Sq)(?=[:/])/.test(entry) && entry.includes(`:${person}`);
 function c13InventedForm(word, context) {
     const lower = word.toLowerCase();
     if (lower.length < 4 || !/^\p{Ll}+$/u.test(lower) || context.notFinite || context.gerund || typeof conj === "undefined") {
@@ -640,6 +641,24 @@ function c13InventedForm(word, context) {
     const subject = (context.person ?? context.subject ?? "").replace(":", "");
     const persons = /^[123][sp]$/.test(subject) ? subject : null;
     let best = null;
+    // Une consonne simple pour une double, ou l'inverse (« nous pourions » : pourrions, « il jettait » : jetait) : le
+    // verbe et sa terminaison sont bons ; à la personne du sujet, c'est cette forme, sinon l'orthographe décide.
+    let doubled = false;
+    for (let k = 1; k < lower.length; k++) {
+        if (/[bcdfglmnprt]/.test(lower[k])) {
+            const other = lower[k] === lower[k - 1] ? lower.slice(0, k) + lower.slice(k + 1) : lower.slice(0, k) + lower[k] + lower.slice(k);
+            const verbal = c11cjMorph(other).filter((m) => /:V/.test(m));
+            doubled ||= verbal.length > 0;
+            if (persons && verbal.some((m) => c13FiniteAt(m, persons)) && (!best || commonness(other) > commonness(best.form))) {
+                best = { form: other, cost: 0, near: 0 };
+            }
+        }
+    }
+    // (Un verbe rare n'explique rien : « il souffra » est souffrir, pas soufrer.)
+    if (doubled && (!best || commonness(best.form) > 0.15)) {
+        return best;
+    }
+    best = null;
     const endings = persons ? [...C13_ENDINGS, ...C13_WEAK_ENDINGS] : C13_ENDINGS;
     const verbs = c13VerbsNear(lower);
     for (let cut = Math.max(2, lower.length - 7); cut <= lower.length; cut++) {
@@ -3091,6 +3110,12 @@ function c13ByEar(line, match) {
     // Un subjonctif déjà en tête (« que tu voie » : voies, « impossible qu'il ai » : ait), un conditionnel de politesse
     // déjà en tête (« je vous serait reconnaissant », « je serait ravi ») : le classement précédent a vu plus loin.
     const top = c11cjMorph(match.suggestions[0]).filter((m) => /:V/.test(m));
+    const subjunctive = top.filter((m) => /:S[pq]/.test(m));
+    if (subjunctive.length && top.every((m) => /:(?:S[pq]|E)(?=[:/])/.test(m)) && /(?:^|[\s,])qu(?:e\s|['’])/iu.test(before) && !subjunctive.some((m) => m.includes(`:${person}`))) {
+        // « Que tu ais raison ou tort » : aie, aies ; la forme du même subjonctif à la personne du sujet.
+        const own = match.suggestions.findIndex((s) => c11cjMorph(s).some((m) => /:S[pq]/.test(m) && m.includes(`:${person}`)));
+        return own > 0 ? { ...match, suggestions: [match.suggestions[own], ...match.suggestions.filter((_, k) => k !== own)] } : match;
+    }
     if (top.length && (top.every((m) => /:S[pq]/.test(m) && !/:(?:Ip|Iq|Is|If|K)(?=[:/])/.test(m))
         || (top.every((m) => /:K(?=[:/])/.test(m)) && C13_GRATEFUL.test(line.slice(match.end))))) {
         return match;
@@ -3105,12 +3130,11 @@ function c13ByEar(line, match) {
     const wish = lemmas.some((lemma) => ["pouvoir", "vouloir", "devoir", "aimer", "souhaiter", "préférer"].includes(lemma)) || /(?:^|[\s,])s(?:i|['’](?=ils?\s))/i.test(line);
     const forms = lemmas.flatMap((lemma) => [":Ip", ":Iq", ":Is", ...(wish ? [":K", ":If"] : [":If", ":K"])].map((tense) => conj.getConj(lemma, tense, `:${person}`)))
         .filter((form) => form && form !== lower && c13Sound(form) === sound);
-    // « vous contredites », « vous interdites » : seuls dire et redire font -dites ; le présent, pas le passé simple.
-    if (person === "2p" && /dites$/.test(lower)) {
-        forms.unshift(...lemmas.map((lemma) => conj.getConj(lemma, ":Ip", ":2p")).filter((form) => /disez$/.test(form ?? "")));
-    }
+
     if (!forms.length) {
-        return match;
+        // « on paies » : paie, comme on l'a écrit, avant paye.
+        const twin = /aies?$|aient$/.test(lower) && /ayes?$|ayent$/.test(match.suggestions[0]) ? match.suggestions[0].replace(/ay(es?|ent)$/, "ai$1") : null;
+        return twin && c11cjMorph(twin).some((m) => m.includes(`:${person}`)) ? { ...match, suggestions: [twin, ...match.suggestions.filter((s) => s !== twin)] } : match;
     }
     // Entre « connait » et « connaît », la graphie traditionnelle, la plus courante, d'abord.
     const known = forms.find((form) => match.suggestions.some((s) => s.toLowerCase() === form)) ?? forms[0];
@@ -3128,6 +3152,12 @@ function c11cjOrder(line, grammar) {
         let suggestions = null;
         if (/^\p{L}+$/u.test(original)) {
             suggestions = c11cjInfinitive(line, match, original) ?? c11cjAfterSi(line, match, original);
+        }
+        // Campagne 13 : « vous interdites », « vous contredites » : seuls dire et redire font -dites ; le présent, avant
+        // le passé simple « interdîtes » que l'accent rapproche.
+        if (/dites$/i.test(original) && /(?:^|[\s,])vous\s+(?:(?:ne|le|la|les|lui|leur|en|y|vous|nous|me|se)\s+|[ln]['’])*$/iu.test(c11cjTail(line.slice(0, match.start)))) {
+            const present = match.suggestions.find((s) => /disez$/i.test(s));
+            suggestions ??= present ? [present, ...match.suggestions.filter((s) => s !== present)] : null;
         }
         suggestions ??= c11cjCircumflex(line, match, original);
         return c11cjUnelide(line, suggestions ? { ...match, suggestions } : c13ByEar(line, match));
@@ -3609,6 +3639,8 @@ function check(text, formal = false, repetitionDistance = 0) {
                     suggestions: [c.suggestion],
                     rule: "aria_homophone_contexte",
                 });
+                // (« Je ne voie rien au tableau » : le modèle de langue dit « voit », la personne du sujet « vois ».)
+                matches.push(c13ByEar(text, matches.pop()));
             }
         }
         // Homophones de sens que les mots de toute la phrase contredisent (« La mère était trop agitée

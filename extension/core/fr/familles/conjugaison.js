@@ -2630,6 +2630,7 @@ Homophones.famille("conjugaison", (outils) => {
     const C13_PRONOUNS_3S = new Set(["ça", "cela", "ceci", "ce", "c'", "celui-ci", "celui-là", "celle-ci", "celle-là", "chacun", "chacune", "quiconque", "personne", "rien", "tout", "aucun", "aucune", "quelqu'un", "lequel", "laquelle"]);
     const C13_PRONOUNS_3P = new Set(["ceux-ci", "ceux-là", "celles-ci", "celles-là", "certains", "certaines", "plusieurs", "beaucoup", "lesquels", "lesquelles", "tous", "toutes"]);
     const C13_PREPOSITIONS = new Set([...PREPOSITIONS, "à", "auprès", "près", "lors", "jusqu'", "via", "outre", "travers", "sauf", "hormis", "excepté", "des"]);
+    const C13_LINKS = new Set(["pourtant", "puis", "donc", "ensuite", "alors", "cependant", "enfin", "néanmoins", "toutefois", "sinon", "désormais", "aussitôt"]);
     const C13_NUMBERS = new Set(["deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quinze", "vingt", "trente", "quarante", "cinquante", "soixante", "cent", "mille"]);
     // Noms de quantité : le verbe suit eux ou leur complément (« la plupart des gens », « une dizaine de cas »).
     const C13_QUANTITIES = new Set(["plupart", "majorité", "minorité", "moitié", "totalité", "nombre", "foule", "tas", "multitude", "dizaine", "douzaine", "quinzaine", "vingtaine", "trentaine", "cinquantaine", "centaine", "millier", "quantité", "partie", "poignée", "infinité", "masse", "série", "ensemble", "tiers", "quart", "reste", "million", "milliers", "centaines", "dizaines", "bande", "groupe", "troupe"]);
@@ -2697,6 +2698,11 @@ Homophones.famille("conjugaison", (outils) => {
                     return null;
                 }
                 continue;
+            }
+            // « J'ai suivi le tutoriel et pourtant le service ne démarrent pas » : l'adverbe de liaison ouvre une proposition.
+            if (C13_LINKS.has(t.lower) && heads[0]?.at === j + 1) {
+                opener = t;
+                break;
             }
             const afterDet = !!before && !before.punct && (ALL_DETS.has(before.lower) || C13_NUMBERS.has(before.lower) || has(before, /:A/) || C13_PREPOSITIONS.has(before.lower));
             if (c13FiniteOnly(t) || (c13Finite(t).length && !afterDet && !has(t, /:[AQ]/) && !has(before, /:N/))) {
@@ -2775,7 +2781,9 @@ Homophones.famille("conjugaison", (outils) => {
         if (!o || o.punct || !C13_COORD.has(o.lower) || tokens.slice(s0, tokens.indexOf(o)).some((t) => c13FiniteOnly(t))) {
             return group.number ?? "";
         }
-        return tokens.indexOf(o) === s0 ? group.number ?? "" : o.lower === "et" ? "p" : "";
+        // (« Deux points de suture, et le réveillon continue » : après une virgule, « et » ouvre une proposition.)
+        const k = tokens.indexOf(o);
+        return k === s0 || tokens[k - 1].punct ? group.number ?? "" : o.lower === "et" ? "p" : "";
     }
 
     // Sujet du verbe tokens[v] : { person: "1s"…"3p", ou "3" quand le nombre est incertain, by } où by dit
@@ -2813,7 +2821,9 @@ Homophones.famille("conjugaison", (outils) => {
                 c--;
             }
             const group = c > s0 && tokens[c].text === "," && c < k - 1 ? c13Group(tokens, c, s0) : null;
-            if (group && group.opener?.text !== ",") {
+            // (« Le père, et donc ses fils, refusent » : une incise qui ajoute quelqu'un.)
+            const added = C13_COORD.has(tokens[c + 1]?.lower) || ["puis", "ainsi", "avec", "comme"].includes(tokens[c + 1]?.lower);
+            if (group && !added && group.opener?.text !== ",") {
                 return { person: `3${c13Number(tokens, group, s0)}`, by: "incise", at: group.head, clitics, open: c, clean: c13Clean(tokens, group, s0) };
             }
         }
@@ -3026,7 +3036,8 @@ Homophones.famille("conjugaison", (outils) => {
             }
             const tense = C12CJ_TENSES.find((x) => readings.some((m) => tenseIn(m) === x));
             const numbers = subject.person.length === 2 ? [subject.person[1]] : ["s", "p"];
-            const forms = numbers.map((n) => conj.getConj(lemma(readings[0]), `:${tense}`, `:3${n}`));
+            // (« on essaies » : essaie, comme on l'a écrit, avant essaye.)
+            const forms = numbers.map((n) => conj.getConj(lemma(readings[0]), `:${tense}`, `:3${n}`)).map((form) => (/aies$/.test(token.lower) ? form?.replace(/ay(e|ent)$/, "ai$1") : form));
             add(token, forms, `Le sujet de ce verbe est à la 3e personne : « ${forms[0]} ».`, "c13_personne_temps_choisi");
         }
 
@@ -3057,7 +3068,7 @@ Homophones.famille("conjugaison", (outils) => {
                 // (« ce soir-là se présentèrent deux hommes ») n'en disent rien.
                 const span = tokens.slice(subject.at, i);
                 const quantity = ["un", "une"].includes(head.lower) && subject.by === "groupe" && span.some((t, k) => k > 1 && k < 4 && ["de", "d'"].includes(t.lower) && !DET_SING.has(span[k + 1]?.lower) && has(span[k + 1] ?? { punct: true }, /:[NA][^/]*:[pi]/));
-                const odd = span.some((t) => /^(?:quel(?:le)?s|ceux|celles|plus|moins|mieux|ainsi)$/.test(t.lower)) || /-l[aà]$/.test(text(subject.at + 1)) || isTimeComplement(tokens, subject.at);
+                const odd = span.some((t) => /^(?:quel(?:le)?s|ceux|celles|plus|moins|mieux|ainsi)$/.test(t.lower)) || /-l[aà]$/.test(text(subject.at + 1)) || (head.lower === "ce" && ["qui", "que", "qu'", "dont"].includes(text(subject.at + 1))) || isTimeComplement(tokens, subject.at);
                 const inverted = word(i + 1) && (DET_PLUR.has(text(i + 1)) || C13_NUMBERS.has(text(i + 1))) && ["se", "s'"].includes(text(i - 1));
                 const previous = tokens[subject.at - 1];
                 const joined = subject.by === "groupe" && !DET_SING.has(head.lower) || (!!previous && !previous.punct && (has(previous, /:N/) || ["plus", "moins", "autant", "ainsi"].includes(text(subject.at - 2))));
