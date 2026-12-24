@@ -322,6 +322,18 @@ function c11cjKeepPerson(context, ranked, reranked) {
     return sameVerb && atPerson(ranked[0]) && !atPerson(reranked[0]) ? ranked : reranked;
 }
 
+// Campagne 13 : le sujet que retrouve la famille conjugaison (familles/conjugaison.js), quand les motifs plus
+// anciens n'ont rien reconnu : « L'inspecteur l'interrogea, mais celui-ci maintena », « Les frères s'assirent et
+// attendire ». Rangé à part (subject) : il ne sert qu'aux formes inventées, pas au classement des retouches.
+function c13SpellingContext(before) {
+    const context = spellingContext(before);
+    if (context.person || context.infinitive || context.notFinite || context.gerund) {
+        return context;
+    }
+    const subject = Homophones.sujetAvant(`${c11cjTail(before, 300)}zzz`, Math.min(before.length, c11cjTail(before, 300).length));
+    return subject ? { ...context, subject: `:${subject.person}` } : context;
+}
+
 function spellingContext(before) {
     if (/(?:^|\s)mises?\s+à\s+$/iu.test(before)) {
         return { notFinite: true };  // « mise à jur » → jour
@@ -433,7 +445,7 @@ const suggestionCache = new Map();
 const SUGGESTION_CACHE_MAX = 2000;
 
 function spellSuggestions(word, context = {}) {
-    const key = `${word}|${context.person ?? ""}|${context.infinitive ? "Y" : ""}|${context.notFinite ? "N" : ""}|${context.gerund ? "P" : ""}|${context.number ?? ""}|${context.auxiliary ? "A" : ""}`;
+    const key = `${word}|${context.person ?? ""}|${context.infinitive ? "Y" : ""}|${context.notFinite ? "N" : ""}|${context.gerund ? "P" : ""}|${context.number ?? ""}|${context.auxiliary ? "A" : ""}|${context.subject ?? ""}`;
     const cached = suggestionCache.get(key);
     if (cached) {
         return cached;
@@ -570,6 +582,105 @@ function contextVerbForm(word, context) {
     return best && best.distance <= (context.person || context.gerund ? 2.5 : 1.5) ? best : null;
 }
 
+// Campagne 13 : forme verbale inventée. Celui qui se trompe de conjugaison garde un vrai radical du verbe et lui
+// met la terminaison d'un autre modèle : « maintena » (mainten + a → maintint), « s'asseyèrent » (assey + èrent →
+// assirent), « vidrons » (vid + rons → viderons), « croivait » (croiv, à une lettre de croi + ait → croyait). On
+// coupe le mot en radical et terminaison, on cherche le verbe qui a ce radical, et on lit le temps et la personne
+// dans la terminaison ; la personne du sujet, quand on le trouve, l'emporte (« les dockers déchargait » →
+// déchargeaient). Les terminaisons faibles (e, s, t, a…), communes à trop de mots, ne servent qu'avec un sujet.
+const C13_ENDINGS = [
+    [/^(?:è|e)rent$|^(?:i|î|u|û)rent$/, ":Is", ["3p"]],
+    [/^(?:a|â|i|î|u|û)mes?$/, ":Is", ["1p"]],
+    [/^(?:a|â|î|û)tes$|^utes$/, ":Is", ["2p"]], [/^ites$/, ":Ip", ["2p"]],
+    [/^e?raient$/, ":K", ["3p"]], [/^e?rait$/, ":K", ["3s"]], [/^e?rais$/, ":K", ["1s", "2s"]], [/^e?rions$/, ":K", ["1p"]], [/^e?riez$/, ":K", ["2p"]],
+    [/^e?ront$/, ":If", ["3p", "1p"]], [/^e?rons$/, ":If", ["1p"]], [/^e?rez$/, ":If", ["2p"]], [/^e?ras$/, ":If", ["2s"]], [/^e?ra$/, ":If", ["3s"]], [/^e?rai$/, ":If", ["1s"]],
+    [/^aient$/, ":Iq", ["3p"]], [/^ait$/, ":Iq", ["3s"]], [/^ais$/, ":Iq", ["1s", "2s"]], [/^ions$/, ":Iq", ["1p"]], [/^iez$/, ":Iq", ["2p"]],
+    [/^on[st]$/, ":Ip", ["1p"]], [/^ez$/, ":Ip", ["2p"]], [/^ent$/, ":Ip", ["3p"]],
+    [/^(?:a|â|î|û)t$/, ":Is", ["3s"]],
+];
+const C13_WEAK_ENDINGS = [[/^(?:a|it|ut)$/, ":Is", ["3s"]], [/^(?:ire|ure|ère|ere)$/, ":Is", ["3p"]], [/^(?:|e|es|s|t|d|ds|x|ts)$/, ":Ip", ["3s", "1s", "2s"]]];
+// Radicaux comparés à l'oreille : « mang » et « mange(ons) », « ennui » et « ennuy(ons) », « commenc » et « commenç ».
+// (Le « y » d'un verbe s'écrit souvent « i », pas l'inverse : « paryons » n'est pas « parions ».)
+// (Le « s » simple et le « ss » n'ont pas le même son entre voyelles : « fesait » n'est pas « fessait ».)
+const c13Stem = (stem) => stripAccents(stem).replace(/([bcdfglmnprt])\1/g, "$1").replace(/ge$/, "g");
+let c13StemIndex = null;
+function c13VerbsNear(word) {
+    if (!c13StemIndex) {
+        c13StemIndex = new Map();
+        for (const verb of Object.keys(conj._dVerb)) {
+            const key = stripAccents(verb[0]);  // (« buvat » → boire : la première lettre seule est sûre)
+            if (!c13StemIndex.has(key)) {
+                c13StemIndex.set(key, []);
+            }
+            c13StemIndex.get(key).push({ verb, stems: null });
+        }
+    }
+    const list = c13StemIndex.get(stripAccents(word[0])) ?? [];
+    for (const entry of list) {
+        if (!entry.stems) {
+            const form = (tense, who) => conj.getConj(entry.verb, tense, who) || "";
+            entry.stems = new Set([
+                form(":Ip", ":1p").replace(/ons$/, ""), form(":Ip", ":3p").replace(/ent$/, ""), form(":Ip", ":3s").replace(/[etd]$/, ""),
+                form(":Iq", ":3s").replace(/ait$/, ""), form(":Is", ":3p").replace(/(?:è|i|u|în|in)rent$/, ""), entry.verb.replace(/(?:er|ir|re|oir)$/, ""),
+            ].filter((stem) => stem.length >= 2).map(c13Stem).flatMap((stem) => (stem.endsWith("y") ? [stem, `${stem.slice(0, -1)}i`] : [stem])));
+        }
+    }
+    return list;
+}
+function c13InventedForm(word, context) {
+    const lower = word.toLowerCase();
+    if (lower.length < 4 || !/^\p{Ll}+$/u.test(lower) || context.notFinite || context.gerund || typeof conj === "undefined") {
+        return null;
+    }
+    // Infinitif suivi d'une lettre muette, là où un infinitif est attendu (« pour prendrent », « n'as qu'à prendres »).
+    if (context.infinitive) {
+        const stripped = /^(.+(?:er|ir|re|oir))(?:nt|s|t|e|es)$/.exec(lower)?.[1];
+        return stripped && conj._dVerb[stripped] ? { form: stripped, cost: 0 } : null;
+    }
+    const subject = (context.person ?? context.subject ?? "").replace(":", "");
+    const persons = /^[123][sp]$/.test(subject) ? subject : null;
+    let best = null;
+    const endings = persons ? [...C13_ENDINGS, ...C13_WEAK_ENDINGS] : C13_ENDINGS;
+    const verbs = c13VerbsNear(lower);
+    for (let cut = Math.max(2, lower.length - 7); cut <= lower.length; cut++) {
+        const found = endings.filter(([re]) => re.test(lower.slice(cut)));
+        if (!found.length) {
+            continue;
+        }
+        const stem = c13Stem(lower.slice(0, cut));
+        for (const { verb, stems } of verbs) {
+            let near = stems.has(stem) ? 0 : null;
+            if (near === null && !(best?.near === 0) && stem.length >= 4 && verb[1] === lower[1] && [...stems].some((s) => s.length >= 3 && damerau(stem, s, 1) <= 1)) {
+                near = 0.7;
+            }
+            if (near === null) {
+                continue;
+            }
+            for (const [, tense, own] of found) {
+                if (near && own.length === 3) {
+                    continue;  // terminaison faible et radical approché : trop de mots y répondraient
+                }
+                // (« -ons », « -ez » ne se mettent pas pour une 3e personne du singulier : « Nous espérons que la réponse
+                // vous conviendra et restont » garde « nous ».)
+                const who = persons && !(persons === "3s" && ["1p", "2p"].includes(own[0]) && own.length === 1) ? persons : own[0];
+                const form = conj.getConj(verb, tense, `:${who}`);
+                // (À une lettre d'une vraie forme, avec un radical approché : une faute de frappe, que l'orthographe et le
+                // contexte départagent mieux.)
+                if (!form || form === lower || (near && damerau(lower, form, 1) <= 1)) {
+                    continue;
+                }
+                // Le verbe le plus courant d'abord, puis le radical le plus long (« vid + rons » avant « vidr + ons »).
+                // (« peind » : tout le radical de peindre, plutôt que « pein » + d.)
+                const cost = near + (own.includes(who) ? 0 : 0.2) + (own.length === 3 ? 0.4 * (lower.length - cut) : 0) + 1.2 * (1 - commonness(form)) + 0.05 * damerau(stripAccents(lower), stripAccents(form), 4);
+                if (!best || near < best.near || (near === best.near && cost < best.cost)) {
+                    best = { form, cost, near };
+                }
+            }
+        }
+    }
+    return best;
+}
+
 function barbarismSuggestions(word) {
     const lower = word.toLowerCase();
     const found = [];
@@ -675,6 +786,15 @@ function computeSpellSuggestions(word, context = {}) {
             .map(([candidate, cost]) => [candidate, cost - (nativeRank.has(candidate) ? 0.15 - 0.02 * Math.min(nativeRank.get(candidate), 5) : 0)])
             .sort((a, b) => a[1] - b[1]);
         c11spNoteEdit(word, context, scored);  // campagne 11 : pour la seconde passe (voir c11spBestEdit)
+    }
+    // Campagne 13 : forme inventée, dont le radical est vraiment celui d'un verbe (« maintena » → maintint). Pas quand
+    // il ne manque au mot que des accents (« repeta » → répéta, pas une autre forme). Un radical à une lettre près
+    // (« croivait ») seulement si aucune retouche simple ne donne un verbe à la personne du sujet.
+    const invented = c13InventedForm(word, context);
+    const accentFix = scored.find(([candidate, cost]) => cost <= 0.5 && stripAccents(candidate) === stripAccents(word.toLowerCase()));
+    if (invented && !accentFix && (invented.near !== 0.7 || invented.cost < 1.3)) {
+        const others = [...barbarism.list, ...(barbarism.confident ? [] : scored.map(([c]) => matchCase(word, c)))];
+        return [...new Set([matchCase(word, invented.form), ...others])].slice(0, MAX_SUGGESTIONS);
     }
     if (barbarism.confident) {
         // « faisez » → faites, sans « baisez » ni « taisez » ; sauf un simple accent oublié (« reparez » → réparez).
@@ -1355,7 +1475,10 @@ function addHomophones(line, grammar) {
     const WEAK = /_(pluriel_nom|accord_attribut|accord_sujet_verbe|ppas_relative|a_ete|a_verbe_avoir|prep_infinitif|et_est_attribut|a_prep|imperatif_consigne|couleur_pluriel|futur_conditionnel|imperatif_2s|ppas_cod_avant|ppas_avoir_invariable|accord_nom_adjectif|pluriel_nombre|elision)$/;
     // Campagne 10 : participe mis au pluriel sans connaître le genre (« Les VLAN 10, 20 et 30 seront
     // basculé ») : cède aussi la place à Grammalecte, sans changer l'ordre de ses propositions.
-    const weak = (h) => WEAK.test(h.rule) || /_ppas_pluriel$/.test(h.rule);
+    // Campagne 13 : une règle de conjugaison qui dit la même chose que Grammalecte (« rien ne vous obliges » : oblige)
+    // lui laisse sa faute, sur laquelle s'appuie la recherche d'un homophone voisin (voir « _voisin »).
+    const same = (h) => /_c13_personne_temps_choisi$/.test(h.rule) && grammar.some((e) => e.start === h.start && e.end === h.end && e.suggestions[0]?.toLowerCase() === h.suggestions[0].toLowerCase());
+    const weak = (h) => WEAK.test(h.rule) || /_ppas_pluriel$/.test(h.rule) || same(h);
     const found = all.filter((h) => !weak(h) || !grammar.some((e) => e.start < h.end && e.end > h.start));
     // Accords de la campagne 10 qui ont cédé la place à Grammalecte : ils serviront à classer ses
     // corrections regroupées (voir preferAriaAgreement).
@@ -2941,6 +3064,61 @@ function c11cjUnelide(line, match) {
     return { ...match, start: match.start - written.length, suggestions };
 }
 
+// Campagne 13 : à l'oreille, deux formes du même verbe se confondent (« il connais » : connaît ; « il dû » : dut ;
+// « on paies » : paie ; « quand j'étai » : étais). Parmi les formes à la personne du sujet, celle qui se prononce comme
+// le mot écrit passe devant : Grammalecte range les siennes par temps (« doit », « devait », puis « dut »).
+const c13Sound = (word) => {
+    const plain = word.toLowerCase().replace(/[îï]/g, "i").replace(/[ûù]/g, "u").replace(/â/g, "a").replace(/ê/g, "è");
+    const spoken = plain.replace(/(?:aient|aies?|ais|ait|ai|êt|ès|et)$/, "è");
+    if (spoken !== plain) {
+        return spoken;
+    }
+    return plain.replace(/(?:ez|er|ée?s?)$/, "é").replace(/(?:ent|es|e)$/, "").replace(/[stdxp]+$/, "");
+};
+const C13_GRATEFUL = /^\s+(?:\p{L}+\s+)?(?:reconnaissante?|ravie?|heureux|heureuse|contente?|enchantée?|honorée?|curieux|curieuse|désireux|désireuse|intéressée?|obligée?|soulagée?|disposée?|tentée?)s?(?!\p{L})/iu;
+function c13ByEar(line, match) {
+    const original = line.slice(match.start, match.end);
+    // (Pas la règle qui propose aussi de changer le pronom, « elle progresse | elles progressent ».)
+    if (match.kind !== "grammaire" || !/conj|_non_verbe|gn_|ppas|homophone_(?:contexte|conj)/.test(match.rule) || ARIA_TENSE_CHOSEN.test(match.rule) || !/^\p{L}+$/u.test(original) || !match.suggestions.length || match.suggestions.some((s) => /\s/.test(s))) {
+        return match;
+    }
+    const before = line.slice(0, match.start);
+    const subject = Homophones.sujetAvant(line, match.start);
+    const person = subject?.person;
+    if (!/^[123][sp]$/.test(person ?? "") || (subject.by === "groupe" && (subject.heads !== 1 || /gn_|ppas/.test(match.rule))) || SUBJUNCTIVE_BEFORE.test(before)) {
+        return match;
+    }
+    // Un subjonctif déjà en tête (« que tu voie » : voies, « impossible qu'il ai » : ait), un conditionnel de politesse
+    // déjà en tête (« je vous serait reconnaissant », « je serait ravi ») : le classement précédent a vu plus loin.
+    const top = c11cjMorph(match.suggestions[0]).filter((m) => /:V/.test(m));
+    if (top.length && (top.every((m) => /:S[pq]/.test(m) && !/:(?:Ip|Iq|Is|If|K)(?=[:/])/.test(m))
+        || (top.every((m) => /:K(?=[:/])/.test(m)) && C13_GRATEFUL.test(line.slice(match.end))))) {
+        return match;
+    }
+    const lower = original.toLowerCase();
+    // Le verbe écrit, sinon ceux des corrections proposées (« le lion ne cour » : court, courent, courre).
+    const lemmasOf = (word) => c11cjMorph(word).filter((m) => /:V/.test(m)).map((m) => m.slice(1, m.indexOf("/")));
+    const own = lemmasOf(lower);
+    const lemmas = [...new Set(own.length ? own : match.suggestions.flatMap(lemmasOf))].slice(0, 4);
+    const sound = c13Sound(lower);
+    // (« Je pourrait » : le conditionnel de politesse, et celui d'une hypothèse, avant le futur, qui sonne pareil.)
+    const wish = lemmas.some((lemma) => ["pouvoir", "vouloir", "devoir", "aimer", "souhaiter", "préférer"].includes(lemma)) || /(?:^|[\s,])s(?:i|['’](?=ils?\s))/i.test(line);
+    const forms = lemmas.flatMap((lemma) => [":Ip", ":Iq", ":Is", ...(wish ? [":K", ":If"] : [":If", ":K"])].map((tense) => conj.getConj(lemma, tense, `:${person}`)))
+        .filter((form) => form && form !== lower && c13Sound(form) === sound);
+    // « vous contredites », « vous interdites » : seuls dire et redire font -dites ; le présent, pas le passé simple.
+    if (person === "2p" && /dites$/.test(lower)) {
+        forms.unshift(...lemmas.map((lemma) => conj.getConj(lemma, ":Ip", ":2p")).filter((form) => /disez$/.test(form ?? "")));
+    }
+    if (!forms.length) {
+        return match;
+    }
+    // Entre « connait » et « connaît », la graphie traditionnelle, la plus courante, d'abord.
+    const known = forms.find((form) => match.suggestions.some((s) => s.toLowerCase() === form)) ?? forms[0];
+    const best = [...forms, ...match.suggestions.map((s) => s.toLowerCase())].find((form) => /î/.test(form) && form.replace("î", "i") === known) ?? known;
+    const first = followCase(original, /^\p{Lu}/u.test(original) ? best[0].toUpperCase() + best.slice(1) : best);
+    return { ...match, suggestions: [first, ...match.suggestions.filter((s) => s.toLowerCase() !== best)] };
+}
+
 function c11cjOrder(line, grammar) {
     return grammar.map((match) => {
         const original = line.slice(match.start, match.end);
@@ -2952,7 +3130,7 @@ function c11cjOrder(line, grammar) {
             suggestions = c11cjInfinitive(line, match, original) ?? c11cjAfterSi(line, match, original);
         }
         suggestions ??= c11cjCircumflex(line, match, original);
-        return c11cjUnelide(line, suggestions ? { ...match, suggestions } : match);
+        return c11cjUnelide(line, suggestions ? { ...match, suggestions } : c13ByEar(line, match));
     });
 }
 
@@ -3097,7 +3275,7 @@ function analyzeLine(line, previous, technical, spelling = true) {
             continue;  // jargon informatique courant (switch, backup, firewall…), outils, mots familiers (placo)
         }
         const before = line.slice(0, err.nStart);
-        const context = spellingContext(before);
+        const context = c13SpellingContext(before);
         if (technical && toolName(err.sValue, context)) {
             continue;  // nom d'outil inconnu dans un passage technique (« sur web-prod-03, nginx refusait »)
         }
@@ -3113,13 +3291,18 @@ function analyzeLine(line, previous, technical, spelling = true) {
         if (vetoes.some((v) => v.rule?.test("spelling") && v.start <= err.nStart && err.nEnd <= v.end)) {
             continue;  // campagne 12 : mot qu'une règle de précision juge juste (« le fichier .bashrc »), voir familles/precision.js
         }
+        const ranked = spellSuggestions(err.sValue, context);
+        // (Campagne 13 : une forme reconstruite sur le vrai radical du verbe, à la personne de son sujet, garde la tête :
+        // le modèle de langue ne connaît guère les passés simples, « maintint » passerait derrière « maintenu ».)
+        const rebuilt = (context.person || context.subject) && ranked[0] && c13InventedForm(err.sValue, context);
+        const sure = rebuilt && rebuilt.near === 0 && ranked[0].toLowerCase() === rebuilt.form;
         matches.push({
             start: err.nStart,
             end: err.nEnd,
             kind: "orthographe",
             detail: "spelling",
             message: "Mot absent du dictionnaire.",
-            suggestions: withApostrophe(fitInSentence(line, err.nStart, err.nEnd, c11cjKeepPerson(context, spellSuggestions(err.sValue, context), contextRerank(line, err.nStart, err.nEnd, spellSuggestions(err.sValue, context))))),
+            suggestions: withApostrophe(sure ? ranked : fitInSentence(line, err.nStart, err.nEnd, c11cjKeepPerson(context, ranked, contextRerank(line, err.nStart, err.nEnd, ranked)))),
             rule: "spelling",
         });
     }
