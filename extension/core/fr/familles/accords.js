@@ -1036,10 +1036,22 @@ Homophones.famille("accords", (outils) => {
                 previous = k;
             }
         };
+        const c13PastCopula = (v) => {
+            let k = v + 1;
+            while (C10_ADVERBS.has(text(k)) && text(k) !== "un") {
+                k++;
+            }
+            return AVOIR_FORMS.has(text(v)) && morph(tokens[k]).some((m) => /:Q/.test(m) && ["paraître", "sembler", "demeurer"].includes(lemmaOf(m))) ? k : -1;
+        };
         const c11acAttribute = (v, subject, entry, add, weak = false) => {
             const number = subject.number ?? "p";
             const rule = weak ? "accord_attribut" : "attribut_sujet_loin";
             let a = v + 1;
+            // Campagne 13 : temps composé de « paraître », « sembler », « rester » (« m'ont paru injuste » → injustes).
+            const past = c13PastCopula(v);
+            if (past > 0) {
+                return c11acAttribute(past, subject, morph(tokens[past]).find((m) => /:Q/.test(m)), add, weak);
+            }
             const modal = C10_MODALS.has(lemmaOf(entry)) || text(a) === "beau";
             if (modal) {
                 let k = a;
@@ -1112,7 +1124,7 @@ Homophones.famille("accords", (outils) => {
             complementEnd, looseHead, excludedHead, groupAt, pluralSubject, opensClause, verbEntry, singularVerb,
             verbish, opensGroup, groupBefore,
             c11acTimeLead, c11acGroupEnd, c11acClauseTail, c11acRelative, c11acIncise, c11acPluralSubject, c11acSingularSubject, c11acSingularOpens, c11acPluralVerb, c11acInvertedAfter, c11acAttribute,
-            thirdFinite, c13Tail, c13SingularSubject, c13AfterEt
+            thirdFinite, c13Tail, c13SingularSubject, c13AfterEt, c13PastCopula
         };
     }
 
@@ -1135,7 +1147,7 @@ Homophones.famille("accords", (outils) => {
             complementEnd, looseHead, excludedHead, groupAt, pluralSubject, opensClause, verbEntry, singularVerb,
             verbish, opensGroup, groupBefore,
             c11acTimeLead, c11acGroupEnd, c11acClauseTail, c11acRelative, c11acIncise, c11acPluralSubject, c11acSingularSubject, c11acSingularOpens, c11acPluralVerb, c11acInvertedAfter, c11acAttribute,
-            thirdFinite, c13Tail, c13SingularSubject, c13AfterEt
+            thirdFinite, c13Tail, c13SingularSubject, c13AfterEt, c13PastCopula
         } = c10AccordsTools(tokens);
 
         tokens.forEach((token, i) => {
@@ -1393,7 +1405,7 @@ Homophones.famille("accords", (outils) => {
                             const own = plurals.find(copulaOf) ?? plurals[0];
                             // (Campagne 13 : aussi collé au sujet, « Ces melons deviennent mous et fade », et derrière
                             // « pouvoir », « devoir »… + « être », « avoir beau être ».)
-                            if (copulaOf(own) || (own && (C10_MODALS.has(lemmaOf(own)) || (next?.lower === "beau" && AVOIR_FORMS.has(verb.lower))))) {
+                            if (copulaOf(own) || (own && c13PastCopula(v) > 0) || (own && (C10_MODALS.has(lemmaOf(own)) || (next?.lower === "beau" && AVOIR_FORMS.has(verb.lower))))) {
                                 c11acAttribute(v, subject, own, add, !separated);
                             }
                         }
@@ -1458,7 +1470,8 @@ Homophones.famille("accords", (outils) => {
                     let g = sentenceStart(i);
                     g += ["ce", "c'"].includes(text(g)) ? 1 : 99;
                     g += ["ne", "n'"].includes(text(g)) ? 1 : 0;
-                    const plural = ["sont", "étaient", "seront", "seraient", "furent"].includes(text(g));
+                    // (Campagne 13 : aussi « C'est les pompiers qui a ouvert », tour familier ; le groupe est au pluriel.)
+                    const plural = ["sont", "étaient", "seront", "seraient", "furent", "est", "était"].includes(text(g));
                     g++;
                     g += ["pas", "plus", "jamais", "donc", "bien", "surtout", "justement", "toujours", "aussi", "souvent", "encore"].includes(text(g)) ? 1 : 0;
                     const focus = plural && g < i ? pluralSubject(g) : null;
@@ -1886,7 +1899,7 @@ Homophones.famille("accords", (outils) => {
             }
         };
         const {
-            text, finiteRe, sentenceStart, isNumber, verbEntry, c11acPluralVerb, c11acAttribute, groupBody, complementEnd, adjReadings, agrees, genderOf, ownGender
+            text, finiteRe, sentenceStart, sentenceEnd, isNumber, verbEntry, c11acPluralVerb, c11acAttribute, c13PastCopula, groupBody, complementEnd, adjReadings, agrees, genderOf, ownGender
         } = c10AccordsTools(tokens);
         const isDet = (t) => !!t && !t.punct && (ALL_DETS.has(t.lower) || ["des", "au", "aux"].includes(t.lower) || C13_SINGULAR_DETS.has(t.lower) || isNumber(t));
         const third = (t, number) => !!t && !t.punct && morph(t).some((m) => finiteRe.test(m) && new RegExp(`:3${number}`).test(m));
@@ -2112,7 +2125,7 @@ Homophones.famille("accords", (outils) => {
                     number = "p";
                 }
                 gender ??= all === "toutes" ? "f" : all === "tous" ? "m" : null;
-                const own = number && tokens[v] && morph(tokens[v]).find((m) => finiteRe.test(m) && /:(?:3[sp]|1p)/.test(m) && (C10_COPULAS.has(lemmaOf(m)) || C10_MODALS.has(lemmaOf(m)) || (lemmaOf(m) === "avoir" && text(v + 1) === "beau")));
+                const own = number && tokens[v] && morph(tokens[v]).find((m) => finiteRe.test(m) && /:(?:3[sp]|1p)/.test(m) && (C10_COPULAS.has(lemmaOf(m)) || C10_MODALS.has(lemmaOf(m)) || (lemmaOf(m) === "avoir" && (text(v + 1) === "beau" || c13PastCopula(v) > 0))));
                 if (own && (["on", "nous"].includes(token.lower) || third(tokens[v], number))) {
                     c11acAttribute(v, { head: i, label: token.text, gender, number, sure: true }, own, add, true);
                 }
@@ -2135,6 +2148,21 @@ Homophones.famille("accords", (outils) => {
                 c13Retire(token, /_accord_sujet_verbe$/);
             }
             nounGroup(token, i);
+            // E6. « Une dizaine de minutes suffis » → suffisent : derrière un nom de quantité, le pluriel et le
+            //     singulier se disent, pas la 1re ni la 2e personne.
+            if (["un", "une", "la", "le"].includes(token.lower) && COLLECTIVE_FR.has(text(i + 1)) && ["de", "d'", "des"].includes(text(i + 2)) && sentenceStart(i) === i) {
+                const body = groupBody(i + 3);
+                const verb = body && pluralNoun(tokens[body.head]) ? tokens[body.end] : null;
+                const finite = verb && !verb.punct ? morph(verb).filter((m) => finiteRe.test(m)) : [];
+                if (finite.length && finite.every((m) => /:[12]s/.test(m) && !/:3[sp]/.test(m)) && !has(verb, /:[AQGRDWY]/)
+                    // (Un nom homographe, « participes », seulement si la phrase n'a pas d'autre verbe conjugué.)
+                    && (!has(verb, /:N/) || !tokens.slice(body.end + 1, sentenceEnd(i)).some((t) => !t.punct && has(t, finiteRe)))) {
+                    const forms = [":3p", ":3s"].flatMap((p) => personForms(finite[0], p, verb.lower, tokens, body.end).slice(0, 1));
+                    if (forms.length) {
+                        add(verb, verb.end, forms, `Le sujet « ${token.text} ${tokens[i + 1].text} ${tokens[i + 2].text} ${tokens[body.head].text} » est à la 3e personne : « ${forms[0]} ».`, "accord_sujet_verbe", "conjugaison");
+                    }
+                }
+            }
             // E3. « sains et sauf » → saufs : les deux adjectifs de la locution s'accordent ensemble.
             const safe = { sains: "saufs", saine: "sauve", saines: "sauves", sain: "sauf" }[token.lower];
             if (safe && text(i + 1) === "et" && /^sau(?:f|ve)s?$/.test(text(i + 2)) && text(i + 2) !== safe && (!tokens[i + 3] || tokens[i + 3].punct || !isDet(tokens[i + 3]))) {
