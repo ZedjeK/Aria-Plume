@@ -167,8 +167,11 @@ fn etat_de(commun: &Commun, telechargements: &Path, pieces: &[Piece]) -> EtatMot
             .iter()
             .filter(|piece| !piece.installee(commun))
             .map(|piece| {
-                let recu =
-                    fs::metadata(telechargement::partiel(&piece.zip(telechargements))).map_or(0, |m| m.len());
+                // Reçu en entier et vérifié, il a pris son nom ; sinon, c'est encore un partiel.
+                let zip = piece.zip(telechargements);
+                let recu = fs::metadata(&zip)
+                    .or_else(|_| fs::metadata(telechargement::partiel(&zip)))
+                    .map_or(0, |m| m.len());
                 ATelecharger {
                     nom: piece.nom(),
                     version: ecrire_version(piece.version),
@@ -653,7 +656,11 @@ mod tests {
             || arret.get(),
         );
         assert_eq!(issue, Err(ANNULEE.to_owned()));
-        assert!(!etat_de(&commun, &telechargements, paquets).pret);
+        let coupee = etat_de(&commun, &telechargements, paquets);
+        assert!(!coupee.pret);
+        // Son zip est entier et vérifié : il n'est plus annoncé comme à télécharger.
+        let restes: Vec<_> = coupee.a_telecharger.iter().map(|a| (a.nom, a.reste)).collect();
+        assert_eq!(restes, [("Moteur de correction", 0)]);
 
         let mut derniere = 0.0;
         let bilan = installer_dans(

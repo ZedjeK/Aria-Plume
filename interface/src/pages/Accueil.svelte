@@ -45,9 +45,9 @@
   }
 
   // À l'ouverture de la page, et chaque fois qu'une installation s'arrête : réussie ou coupée, elle a changé ce qui
-  // reste à recevoir.
+  // reste à recevoir. Rouverte pendant l'installation, la page ne sait encore rien : elle lit aussi.
   $effect(() => {
-    if (!installation) void lireMoteur();
+    if (!installation || !moteur) void lireMoteur();
   });
 
   async function installer(): Promise<void> {
@@ -130,8 +130,7 @@
       <ul>
         {#each fautes as { mot, faute } (`${faute.start}-${faute.rule}`)}
           <li>
-            <strong>{mot}</strong>{#if faute.suggestions.length}
-              → {faute.suggestions.slice(0, 3).join(', ')}{/if}
+            <strong>{mot}</strong>{#if faute.suggestions.length}{' → '}{faute.suggestions.slice(0, 3).join(', ')}{/if}
             <span class="discret">{faute.message}</span>
           </li>
         {/each}
