@@ -1698,6 +1698,121 @@ Homophones.famille("accords", (outils) => {
         });
     }
 
+    // --- Campagne 13 (24/12/2026) : ce qui ne part pas d'un sujet placé juste devant son verbe ---
+    // E1. Deuxième verbe coordonné, sans sujet à lui : « elle dort mieux, mange mieux et râlent moins » →
+    //     râle ; « Les joueurs se sont battus comme des lions et mérite leur place » → méritent. Il faut un
+    //     premier verbe dont le sujet est sûr (pronom, groupe qui ouvre sa proposition) et aucun verbe de la
+    //     phrase au nombre du deuxième : « Les voisins dont le fils travaille arrivent et déballent » reste.
+    //     Épargnés : le sujet inversé (« Le vent se lève et tombent les premières gouttes »), les quantités
+    //     (« La moitié des coureurs abandonne et rentrent »), un nom coordonné (« Ils aiment chant et danse »).
+    function campagne13Accords(tokens, push, line) {
+        if (!hasConj) {
+            return;
+        }
+        const add = (token, end, fix, message, rule, detail) => {
+            if (!outils.currentResults.some((r) => r.start < end && token.start < r.end)) {
+                push(token, end, fix, message, rule, detail);
+                outils.currentResults.at(-1).prefer = true;
+            }
+        };
+        const {
+            text, finiteRe, sentenceStart, isNumber, verbEntry, c11acPluralVerb
+        } = c10AccordsTools(tokens);
+        const isDet = (t) => !!t && !t.punct && (ALL_DETS.has(t.lower) || ["des", "au", "aux"].includes(t.lower) || C13_SINGULAR_DETS.has(t.lower) || isNumber(t));
+        const third = (t, number) => !!t && !t.punct && morph(t).some((m) => finiteRe.test(m) && new RegExp(`:3${number}`).test(m));
+        // Nombre du sujet du verbe placé en v : pronom collé, ou groupe qui ouvre la proposition. Null dans le doute.
+        const subjectNumber = (v, s0) => {
+            let p = v - 1;
+            while (p >= s0 && CLITICS.has(text(p)) && !["nous", "vous"].includes(text(p))) {
+                p--;
+            }
+            if (p < s0) {
+                return null;
+            }
+            if (["il", "elle", "on", "ça", "cela"].includes(text(p))) {
+                return "s";
+            }
+            if (["ils", "elles"].includes(text(p))) {
+                return "p";
+            }
+            let r = p;
+            while (r > s0 && tokens[r - 1].text !== "," && !C10_OPENERS.has(text(r - 1)) && !C11AC_PENDING.has(text(r - 1))) {
+                r--;
+            }
+            const first = tokens[r];
+            const own = tokens.slice(r, p + 1);
+            if (!isDet(first) || (r > s0 && ["et", "ou"].includes(text(r - 1))) || own.some((t) => COLLECTIVE.has(t.lower) || COLLECTIVE_FR.has(t.lower) || C13_PARTS.has(t.lower) || (t !== first && third(t, "p")))) {
+                return null;
+            }
+            return C10_PLURAL_DETS.has(first.lower) || isNumber(first) ? "p" : C10_SINGULAR_DETS.has(first.lower) || C13_SINGULAR_DETS.has(first.lower) ? "s" : null;
+        };
+
+        tokens.forEach((token, i) => {
+            // E1. Deuxième verbe coordonné.
+            if (["et", "ou", "puis", "mais"].includes(token.lower) && i >= 2) {
+                let v = i + 1;
+                while ((CLITICS.has(text(v)) || C10_ADVERBS.has(text(v)) || text(v) === "puis") && v - i <= 4) {
+                    v++;
+                }
+                const verb = tokens[v];
+                const s0 = sentenceStart(i);
+                const known = (number) => {
+                    let sure = false;
+                    for (let k = s0; k < i; k++) {
+                        if (third(tokens[k], number === "s" ? "p" : "s") && !isDet(tokens[k - 1]) && !third(tokens[k], number)) {
+                            return false;
+                        }
+                        if (third(tokens[k], number) && !isDet(tokens[k - 1]) && subjectNumber(k, s0) === number) {
+                            sure = true;
+                        }
+                    }
+                    return sure;
+                };
+                const plural = c11acPluralVerb(verb);
+                // Mot qui est aussi un nom, un adjectif ou un participe : un complément d'objet (« et mérite leur
+                // place ») montre un verbe ; pour le participe, si le premier verbe n'est pas un temps composé (« ils
+                // ont vu et construit leur maison »). Sinon, un nom ou un adjectif nu ne se coordonne qu'à un autre :
+                // « consomment peu et dure », « grimpent mais reste » ; après un nom, il faut un adverbe (« ont vendu
+                // l'appartement et vit maintenant », mais « la vente et pose de cuisines »).
+                const verbHere = () => {
+                    if (AVOIR_FORMS.has(verb.lower) || BE_FORMS.has(verb.lower)) {
+                        return true;
+                    }
+                    if (["le", "la", "les", "l'", "leur"].includes(text(v - 1)) && has(verb, /:N/)) {
+                        return false;  // « elles sont dehors et la peinture s'écaille » : un article, pas un pronom
+                    }
+                    if (has(verb, /:[GWRY]/)) {
+                        return false;
+                    }
+                    const object = !!tokens[v + 1] && (C10_SINGULAR_DETS.has(text(v + 1)) || C10_DEFINITE_PLURAL.has(text(v + 1))) && has(tokens[v + 2], /:[NA]/);
+                    if (has(verb, /:Q/)) {
+                        return object && !tokens.slice(s0, i).some((t) => AVOIR_FORMS.has(t.lower) || BE_FORMS.has(t.lower));
+                    }
+                    const before = tokens[i - 1];
+                    const adverb = isAdverb(tokens[v + 1]) && !has(tokens[v + 1], /:[NA]/);
+                    return !has(verb, /:[NA]/) || object || CLITICS.has(text(v - 1)) || adverb || (!has(before, /:[NAQ]/) && !BE_FORMS.has(before.lower));
+                };
+                const singular = plural || !verb || verb.punct || !verbHere() ? null : verbEntry(verb, "3s");
+                // (« et ont perd l'historique » : sans participe ni complément derrière, « ont » est mis pour « on ».)
+                const next = tokens[v + 1];
+                const homophone = !!verb && ["ont", "a", "est", "sont"].includes(verb.lower) && (!next || next.punct || has(next, finiteRe) && !has(next, /:[NAQ]/));
+                // (« ma grand-mère et lui s'étaient rencontrés » : « lui », « nous », « vous » sont ici des sujets.)
+                const entry = homophone || ["lui", "nous", "vous"].includes(text(i + 1)) ? null : plural ?? singular;
+                if (entry && !C11AC_FROZEN.has(verb.lower) && !(/:Sp/.test(entry) && !/:Ip/.test(entry)) && known(plural ? "s" : "p")) {
+                    const presence = morph(verb).some((m) => /:V/.test(m) && C11AC_PRESENCE.has(lemmaOf(m))) || ["se", "s'"].includes(text(v - 1));
+                    let o = v + 1;
+                    while (C10_ADVERBS.has(text(o)) || C10_ADVERB_WORDS.has(text(o)) || c10MentAdverb(tokens[o])) {
+                        o++;
+                    }
+                    const forms = presence && isDet(tokens[o]) ? [] : personForms(entry, plural ? ":3s" : ":3p", verb.lower, tokens, v);
+                    if (forms.length) {
+                        add(verb, verb.end, forms, `Ce verbe a le même sujet que le verbe placé avant « ${token.text} » : « ${forms[0]} ».`, "accord_sujet_verbe", "conjugaison");
+                    }
+                }
+            }
+        });
+    }
+
     // --- Campagne 11 (15/12/2026) : accords, repérage du sujet et du nom accordé ---
     // Le gros du travail est dans R1 et R2 de campagne10Accords, élargis (sujet au singulier, incises,
     // relatives, « dont », « où », compléments de temps en tête, phrases clivées) et dans leurs outils
@@ -2511,5 +2626,5 @@ Homophones.famille("accords", (outils) => {
         });
     }
 
-    return { campagne10Accords, campagne11Accords, campagne12Accords };
+    return { campagne10Accords, campagne11Accords, campagne12Accords, campagne13Accords };
 });
