@@ -2753,6 +2753,331 @@ Homophones.famille("homophones", (outils) => {
     const C13HO_OPINION = new Set(["croire", "penser", "trouver", "estimer", "imaginer", "supposer"]);
     const C13HO_AVOIR_SUBJ = { est: "ait", es: "aies", sont: "aient", suis: "aie", sommes: "ayons", "êtes": "ayez" };
 
+    // Homophones de sens : la tournure ne laisse de place qu'à l'un des deux mots (« prise de sang », « voie
+    // ferrée », « hôtel de ville »). Chaque ligne : formes écrites, forme juste, ce qui précède, ce qui suit
+    // (null : indifférent). Une ligne n'entre que si la forme écrite y est fausse à coup sûr : pas de mot isolé, une
+    // locution, un déterminant du mauvais genre ou un complément qui ne va qu'avec l'autre mot. Lu en minuscules,
+    // au plus à 70 caractères de part et d'autre ; les motifs sont ancrés sur le mot, sans répétition libre.
+    const C13HO_MASC = "(?:^|[\\s(«\"'’])(?:le|un|du|au|ce|mon|ton|son|aucun|quel)";
+    const C13HO_NUM = "(?:\\d+|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|vingt|cent|mille|quelques|plusieurs)";
+    const C13HO_SENS = [
+        // compte, conte, comte
+        ["conte", "compte", /(?:bout du|en fin de|rend[a-zé]*(?: pas| plus| bien| enfin)?|prises? en|prend(?:re|s|ait|ra)? en|pris en|ten(?:ir|u|ait|ant)|tien(?:t|s|nent)|mise en|numéro de|relevé de|solde d[eu]|mot de passe d[eu]|laissée?s? pour|ouvr[a-z]+ un|ouvert un|ferm[a-zé]+ (?:mon|ton|son|le|un)|travaille[a-z]* à son|à bon) $/, /^(?! (?:de (?:fées?|noël|perrault|grimm|andersen)|pour enfants|merveilleux|populaire))/],
+        ["conte", "compte", /(?:^| )tout $/, /^ fait\b/],
+        ["contes", "comptes", /(?:^| )tous $/, /^ faits\b/],
+        ["conte", "compte", null, /^ (?:bancaire|courant|épargne|joint|en banque|client|utilisateur|administrateur|de résultat|de dépôt|à rebours|à découvert|est (?:à découvert|bloqué|vide|créditeur|débiteur)|tenu de|rendu)\b/],
+        ["contes", "comptes", /(?:cour des|règl[a-zé]+ (?:ses|leurs|nos|mes|les|des)|règlement de|rend[a-zé]+ des|expert en|vérifi[a-zé]+ (?:les|ses|nos)|fai[a-z]+ (?:les|ses|nos|mes)|arrêt[a-zé]* des|approuv[a-zé]+ les|en fin de|au bout de nos) $/, null],
+        ["contes", "comptes", null, /^ (?:annuels|bancaires|publics|en banque|courants|rendus|sont (?:à jour|justes|bons|faux|certifiés|approuvés|équilibrés)|de (?:résultat|campagne|gestion|(?:l'|la )(?:association|société|entreprise|copropriété|mairie|commune|coopérative))|du (?:syndicat|club|foyer|ménage))\b/],
+        ["compte", "conte", /racont[a-zé]*(?:-(?:moi|leur|lui|nous|toi))?(?: encore| souvent| toujours)? (?:un|le|ce) (?:petit |vieux |beau |joli )?$/, null],
+        ["compte", "conte", /(?:lis(?:ait|ent|ez)?|lire|lit|lu|inventer?) (?:un|le|ce) (?:petit |vieux |beau |joli )?$/, /^ (?:avant (?:la sieste|de (?:dormir|se coucher)|le coucher)|pour (?:enfants|les enfants|s'endormir)|aux enfants)\b/],
+        ["compte", "conte", null, /^ (?:de fées?|de (?:perrault|grimm|andersen)|pour enfants|merveilleux|philosophique|populaire)\b/],
+        ["comptes", "contes", null, /^ (?:de fées?|de (?:perrault|grimm|andersen|noël)|pour enfants|merveilleux|philosophiques|populaires|et légendes)\b/],
+        ["compte", "comte", null, /^ (?:de monte-cristo|de paris|et la comtesse|dracula|orlof|palatin)\b/],
+        ["conte", "comte", null, /^ (?:de monte-cristo|et la comtesse|dracula|palatin)\b/],
+        // voie, voix
+        ["voix", "voie", null, /^ (?:\d+|[a-d]\b(?!')|ferrée|publique|lactée|express|verte|navigable|hiérarchique|sans issue|d'(?:eau|accès|urgence)|de (?:bus|garage|circulation|dépassement|secours|recours|disparition|guérison|développement|construction|chemin|tram(?:way)?)|du (?:milieu|tram|métro|train))/],
+        ["voix", "voie", /(?:sur la bonne|en bonne|ouv(?:re|rir|ert|rent) la) $/, /^ (?:pour|à|aux?|vers)\b/],
+        ["voix", "voie", /sur la bonne $/, /^[.,;!?]/],
+        ["voie", "voix", null, /^ (?:grave|rauque|cassée|douce|off|aigu[eë]|tremblante|éraillée|enrouée|mélodieuse|chevrotante|nasillarde|de (?:fausset|stentor|ténor|soprano|velours|crécelle))\b/],
+        ["voie", "voix", /(?:à haute|de vive|extinction de|perdu (?:la|sa|ma|ta)|perdre (?:la|sa|ma|ta)|à mi-|élev[a-zé]+ la|hauss[a-zé]+ la|baiss[a-zé]+ la|son de (?:sa|ta|la|votre)|timbre de|ton de|écouter la|le son de|d'une seule) ?$/, null],
+        ["voies", "voix", /(?:majorité des|(?:%|pour cent) des|recueilli \S+|obtenu \S+) $/, null],
+        // cœur, chœur
+        ["cœur", "chœur", /(?:enfants? de|chef de) $/, null],
+        ["cœur", "chœur", /(?:chant[a-zé]+|répond[a-z]+|repris|reprennent|reprirent|cri[a-zé]+|exclam[a-zé]+|ri[a-z]+|entonn[a-zé]+|protest[a-zé]+|récit[a-zé]+)(?: tous| toutes)? en $/, null],
+        ["cœur", "chœur", null, /^ (?:d'(?:hommes|enfants)|de (?:femmes|gospel|chambre)|mixte|amateur|paroissial|gospel|de l'(?:église|abbaye|abbatiale|opéra)|de la cathédrale)\b/],
+        ["chœur", "cœur", /(?:par|mal au|de bon|de tout|coup de|crise de|battements? de|opér[a-zé]+ du|problèmes? de|au plus profond de (?:son|mon)|bien à|cur) $/, null],
+        ["chœur", "cœur", null, /^ (?:bat|battait|battant|brisé|net|de (?:pierre|cible|métier))\b/],
+        ["chœur", "cœur", /(?:^| )(?:au|le) $/, /^ (?:du (?:problème|sujet|débat|réacteur|métier|projet)|de (?:métier|la (?:question|discussion|polémique|cible)|l'(?:affaire|intrigue|action)))\b/],
+        // ancre, encre
+        ["encre", "ancre", /(?:jet(?:er|é|te|tent|ait|èrent|a|ons|tez|ez) l'|lev(?:er|é|ait|èrent|a|ons|ez) l'|lève(?:nt)? l'|bateau à l'|mouillé à l'|voilier à l')$/, null],
+        ["ancre", "encre", null, /^ (?:de chine|sympathique|violette|indélébile|de seiche|d'imprimerie|de l'imprimante|du stylo)\b/],
+        ["ancre", "encre", /(?:cartouches? d'|taches? d'|bouteilles? d'|flacons? d'|jet d'|écri[a-zè]+ à l'|niveaux? d'|flaques? d'|fait couler (?:beaucoup |tant )?d')$/, null],
+        ["ancre", "encre", /(?:plus|pas|manque|reste|assez|trop) d'$/, /^ (?:dans|pour)(?: \S+){0,2} (?:imprimantes?|stylos?|photocopieuse|cartouches?|plume)\b/],
+        // foi, fois, foie
+        ["fois", "foi", /(?:de bonne|de mauvaise|sa bonne|sa mauvaise|votre bonne|perd(?:re|u|ait)? la|gard(?:er|é|e|ait|ent) la|avoir la|digne de|dignes de|profession de|acte de|homme de|femme de|par ma) $/, /^(?!(?: (?:où|que|qu'|de|d'|prochaine|suivante|dernière|par|sur|en trop)\b|-))/],
+        ["fois", "foi", null, /^ (?:chrétienne|catholique|religieuse|protestante|inébranlable|en (?:dieu|lui|elle|toi|moi|l'avenir|l'homme|la (?:justice|vie|science)))\b/],
+        ["foi", "fois", new RegExp(`(?:${C13HO_NUM}|chaque|encore une|plus d'une|première|dernière|prochaine|maintes|combien de|autres?) $`), /^(?! (?:en|chrétienne|catholique|religieuse|gras))/],
+        ["foi", "fois", /(?:^|[ '’])(?:une|cette) $/, /^(?:[.,;!?]|$| (?:de plus|par|encore|que|où|sur|pour toutes|et demie|l'an|à|dans|je|tu|il|elle|on|nous|vous|c'est|arrivé|rentré|le|les)\b)/],
+        ["foi", "fois", /à la $/, /^ (?!en\b|chrétienne\b|catholique\b)(?:[^ .,;!?]+ ){1,4}et\b/],
+        ["fois", "foi", /sans $/, /^ ni loi\b/],
+        ["foi", "fois", /il était une $/, null],
+        ["fois", "foie", null, /^ (?:gras|de (?:veau|volailles?|génisse|morue|canard))\b/],
+        ["foi", "foie", null, /^ (?:gras|de (?:veau|volailles?|génisse|morue|canard))\b/],
+        ["fois", "foie", /(?:crises? de|cancer du|greffe d[eu]|maladies? du|mal au|cirrhose du|le) $/, null],
+        // faim, fin
+        ["fin", "faim", /(?:(?:^|[ '’])(?:ai|as|a|ont|avons|avez|avait|avais|avaient|aurai|auras|aura|aurais|aurait|avoir|ayant|eu)(?: très| trop| encore| si| tellement| plus| pas| toujours| vraiment| déjà| super| aussi)?|mort[es]* de|meur(?:s|t|ent) de|mourir de|mourait de|crèv[a-z]+ de|crever de|grève de la|laiss[a-zé]+ sur (?:ma|ta|sa|notre|votre|leur)|rest[a-zé]+ sur (?:ma|ta|sa|notre|votre|leur)|demeur[a-zé]+ sur (?:ma|ta|sa|notre|votre|leur)|tromp[a-zé]+ (?:sa|ma|leur|la)|mang[a-zé]+ à sa|calm[a-zé]+ (?:ma|sa|la)) $/, /^(?!(?: (?:de|du|des|d'|prêt|août|juin|juillet|mai|mars|avril|janvier|février|septembre|octobre|novembre|décembre|heureuse|tragique|cuisinier|connaisseur|gourmet|nez|palais|et (?:mince|élancé))\b))/],
+        ["fin", "faim", null, /^ de loup\b/],
+        ["faim", "fin", /(?:(?:^| )à la|(?:^| )en|vers la|depuis la|avant la|jusqu'à la|touch[a-zé]+ à sa) $/, /^ (?:du|de (?!loup|la terre)|des|août|juin|juillet)\b/],
+        ["faim", "fin", /(?:^| )la $/, /^ (?:du (?:monde|mois|film|match|jour|trimestre|siècle|livre|roman|repas|concert|projet|chantier|spectacle)|de (?:l'(?:année|été|hiver|histoire)|la (?:semaine|journée|saison|guerre|soirée|séance|réunion|partie)))\b/],
+        ["faim", "fin", /(?:prend(?:re)?|pris|mettre|mis|mettra) $/, /^(?:[.,!?;]| (?:à|aux?|le|la|hier|demain)\b)/],
+        // cour, cours, court
+        ["court", "cours", /(?:^|[ ])en $/, /^(?!(?:[- ](?:circuit|métrage|bouillon|terme)))/],
+        ["court", "cours", /(?:^|[ ])au $/, /^ (?:de|du|des|d')\b/],
+        ["cour", "cours", /(?:^|[ ])(?:en|au) $/, /^(?: (?:de (?!cassation|justice)|du|des|d'(?!appel|assises|honneur))|[.,;!?]|$)/],
+        ["court", "cour", /côté $/, /^(?: (?:ou|et|avec|donne|est)\b|[.,;!?]|$)/],
+        ["court", "cour", null, /^ (?:de récréation|de récré|d'(?:appel|assises|honneur)|de cassation|des (?:comptes|miracles)|intérieure|pavée|suprême)\b/],
+        ["cours", "cour", /(?:^| )(?:la|une|cette|sa|ma|leur basse-|basse-) ?$/, null],
+        ["cour", "court", null, /^ (?:de tennis|de terre battue|métrage|terme)\b/],
+        ["cour", "court", /(?:^| )(?:plus|très|trop|si|assez|aussi|tout|un peu) $/, /^(?! (?:de|d')\b)/],
+        ["cour", "cours", /(?:^| )(?:le|un|ce|mon|ton|son|du|au|aucun|dernier|prochain|premier) $/, /^(?! (?:de tennis|central)\b)/],
+        ["cour", "court", /(?:coup[a-zé]+|(?:^| )tout) $/, /^(?: (?:à|aux?)\b|[.,;!?]|$)/],
+        ["cour", "court", /(?:^| )(?:à|pris[es]* de|prendre de) $/, /^ (?:de|d')/],
+        [["court", "cour"], "cours", /(?<!à )$/, /^ (?:de (?:maths|mathématiques|français|anglais|espagnol|allemand|piano|guitare|danse|natation|yoga|soutien|physique|chimie|musique|cuisine|dessin|judo|sport|conduite|rattrapage|la bourse)|particuliers?|magistral|du (?:dollar|blé|pétrole)|d'(?:histoire|anglais|eau(?! chaude)|allemand|espagnol|informatique))\b/],
+        // tâche, tache
+        ["tache", "tâche", /(?:rude|lourde|noble|cha[cq]un[a-z]* (?:à|a) sa|facilit[a-zé]+ (?:la|sa|ma)|compliqu[a-zé]+ (?:la|sa|ma)|accompli[a-z]* (?:sa|la|une|cette)|se tuer à la|mourir à la|à la hauteur de la|achev[a-zé]+ (?:sa|la|cette)) $/, /^(?! (?:de|d'|sur)\b)/],
+        ["tâche", "tache", /(?:enlev[a-zé]+|nettoy[a-zé]+|frott[a-zé]+|ôt[a-zé]+|détach[a-zé]+) (?:la|une|cette|ma) $/, null],
+        ["tache", "tâche", null, /^ (?:ménagère|planifiée|répétitive|quotidienne|administrative|difficile(?! à (?:enlever|nettoyer|ravoir|faire partir|effacer|ôter|détacher|frotter|laver))|ardue|ingrate|urgente|prioritaire|suivante|à (?:faire|accomplir|effectuer|finir|réaliser|venir)|de fond|terminée|accomplie|en (?:cours|retard|attente))\b/],
+        ["taches", "tâches", /(?:barre des|listes? (?:des|de)|gestionnaire (?:des|de)|partag[a-zé]+ (?:les|des)|réparti[a-z]* (?:les|des)|répartition des|planificateur de|planning des) $/, null],
+        ["taches", "tâches", null, /^ (?:ménagères|planifiées|répétitives|quotidiennes|administratives|urgentes|prioritaires|suivantes|à (?:faire|accomplir|effectuer|finir|réaliser|venir)|en (?:cours|retard|attente))\b/],
+        ["tâche", "tache", null, /^ (?:de (?:vin|café|gras|sang|naissance|peinture|graisse|sauce|tomate|chocolat|moisissure|boue|rouille|thé|confiture)|d'(?:encre|huile|humidité)|indélébile|brune|sur (?:ma|sa|la|ta|mon|son|le) (?:chemise|robe|nappe|cravate|veste|pull|tapis|moquette|mur|pantalon|canapé|plafond|jupe|manteau))\b/],
+        ["tâches", "taches", null, /^ (?:de (?:vin|café|gras|sang|naissance|rousseur|peinture|graisse|sauce|moisissure|boue|rouille)|d'(?:encre|huile|humidité)|solaires|brunes)\b/],
+        // pâte, patte
+        ["patte", "pâte", null, /^ (?:feuilletée?|brisée?|sablée?|levée?|à (?:pizza|pain|tarte|crêpes?|choux|tartiner|modeler|beignets?|gâteau|sel|dentifrice)|d'amandes?|de (?:fruits?|coings?))\b/],
+        ["patte", "pâte", /(?:étal[a-zé]+ la|pétri[a-z]* la|repos[a-zé]+ la|rouleau à|main à la|boule de|fouett[a-zé]+ la) $/, null],
+        ["pattes", "pâtes", null, /^ (?:à la (?:carbonara|bolognaise|crème|tomate|sauce)|fraîches|carbonara|bolognaise|complètes|al dente|bolo|au (?:pesto|beurre|saumon|fromage|gorgonzola))\b/],
+        ["pattes", "pâtes", /(?:plats? de|assiette de|paquets? de|salade de|cuisson des|eau des|mang[a-zé]+ des|fai(?:re|t) (?:cuire )?des|cuire (?:les|des)) $/, /^(?! (?:de|d')\b)/],
+        [["pâte", "pâtes"], (word) => word.replace("pâte", "patte"), null, /^ (?:arrière|avant (?:gauche|droite)|cassée|du (?:chien|chat|cheval|lapin)|de velours|d'(?:éléphant|ours|oie|araignée|eph))\b/],
+        [["pâte", "pâtes"], (word) => word.replace("pâte", "patte"), /(?:graiss[a-zé]+ la|coups? de|à quatre|traîn[a-zé]+ la|montr[a-zé]+ |bas les) ?$/, null],
+        // parti, partie
+        ["partie", "parti", new RegExp(`${C13HO_MASC} $`), null],
+        ["partie", "parti", /(?:pren(?:dre|d|ds|nent)|pris|tir(?:er|é|e|ent|ait)) $/, /^ (?:pour|contre|de|du|des|d')/],
+        ["partie", "parti", /(?:^| )(?:de|sans|aucun) $/, /^ pris\b/],
+        ["parti", "partie", /(?:^|[ '’])(?:une|la|cette|ma|ta|sa|en|fai(?:re|t|s|sait|sais|saient|sons)|font|fera|ferait|grande|majeure|première|deuxième|seconde|dernière|bonne) $/, /^ (?:de|du|des|d'|intégrante|remise|gratuite|du)/],
+        ["parti", "partie", /(?:en|fai(?:t|s|sait|re)|font) (?:grande |bonne )?$/, /^[.,;]/],
+        ["parti", "partie", /(?:prise?s? à|prendre à) $/, null],
+        // sang, sans
+        ["sans", "sang", /(?:prises? de|dons? (?:de|du)|transfusions? de|gouttes? de|taches? de|mare de|flaque de|donn(?:eurs?|euses?|er|é) (?:de|du|son|mon)|banque de|bain de|analyses? de|litres? de|perd(?:re|u|ait)? (?:du|beaucoup de)|à feu et à|couvert[es]* de|crach[a-zé]+ du) $/, /^(?!(?:[- ](?:plomb|gluten|fil|faute|abri|papiers|sucre|contact|alcool|emploi|domicile|lui|elle|eux|moi|toi|nous|vous|un|une|le|la|les|aucun[e]?|\S+(?:er|ir|re)\b)))/],
+        [["cent", "sang"], "sans", null, /^ (?:doute|cesse|arrêt|exception|faute|hésiter|rien dire|le savoir|le vouloir|importance|intérêt|abri|issue|blague|domicile|plomb|gluten|sucre)\b/],
+        // rênes, rennes, reines
+        [["rennes", "reines"], "rênes", /(?:ten(?:ir|ait|ant|u|aient)|tien(?:s|t|nent|dra)|prendre|prend|prit|pris|reprise?s?|reprendre|reprend|lâch[a-zé]+|tir[a-zé]+ sur)(?: [a-zé]+ment)? les $/, null],
+        ["rennes", "rênes", /(?:^| )(?:les|des) $/, /^ (?:du (?:pouvoir|pays|club|service)|de (?:l'(?:entreprise|attelage|équipe)|la (?:société|maison|mairie|boutique|boîte|ville)))\b/],
+        // session, cession
+        [["cession", "cessions"], (word) => word.replace("cession", "session"), null, /^ (?:a expiré|expirée?s?|ouvertes?|de (?:formation|rattrapage|juin|septembre|printemps|travail|jeu|yoga|questions)|utilisateur|d'(?:examens?|entraînement|enregistrement)|extraordinaire|du (?:conseil|parlement|matin|soir)|est (?:ouverte|fermée|expirée|terminée|verrouillée)|parlementaire|windows)\b/],
+        ["cession", "session", /(?:ouvr[a-z]+ (?:une|ta|sa|votre|la|ma)|ferm[a-zé]+ (?:la|ta|sa|votre|ma)|verrouill[a-zé]+ (?:la|ta|sa|votre|ma)|mot de passe de|nouvelle|prochaine) $/, /^(?! (?:de|des|du|d')\b)/],
+        ["session", "cession", null, /^ (?:de (?:bail|parts|créances?|droits?|fonds|véhicule|actions|titres|licence)|du (?:bail|véhicule|fonds|terrain|local)|d'(?:actifs|un (?:véhicule|bien)))\b/],
+        ["session", "cession", /(?:certificat|acte|prix) de $/, null],
+        // fond, fonds, font
+        ["font", "fond", /(?:^|[ '’])(?:au|à|dans le|sur le|du|un) $/, null],
+        ["fonds", "fond", /(?:^|[ '’])à $/, null],
+        ["fonds", "fond", /(?:^|[.,;] ?|mais |et )(?:au|dans le) $/, /^,/],
+        ["fonds", "fond", null, /^ (?:en comble|d'écran|de teint|sonore)\b/],
+        [["font", "fonds"], "fond", /(?:bruits? de|musique de|ski de|course de|coureurs? de|article de|toile de|lame de|double) $/, null],
+        ["fond", "fonds", /(?:^| )(?:des|les|nos|leurs|ses|aux|vos) $/, null],
+        ["fond", "fonds", null, /^ (?:de (?:commerce|pension|roulement|garantie|solidarité|investissement|placement|tiroirs?|dotation)|d'(?:investissement|urgence)|européens?|publics|monétaire|propres|spéculatifs?)\b/],
+        ["fond", "fonds", /(?:lev(?:er|é|ée|ées) (?:des|de)|appels? de|débloqu[a-zé]+ (?:des|les)|transferts? de|collectes? de|collect[a-zé]+ des|vers[a-zé]+ des|récolt[a-zé]+ des|réuni[a-z]* (?:les|des)|dans (?:ses|leurs|nos|mes)|détournements? de|mises? de) $/, /^(?! (?:de|du|en)\b)/],
+        // hôtel, autel
+        ["autel", "hôtel", null, /^ (?:de (?:ville|police|luxe|la (?:gare|plage|poste))|des (?:ventes|impôts|finances|voyageurs)|restaurant|particulier|(?:trois|quatre|cinq|deux|\d) étoiles|du (?:centre|port|lac))\b/],
+        ["autel", "hôtel", /(?:chambres? d'|réserv[a-zé]+ (?:un |l')|maîtres? d'|nuits? (?:d'|à l')|nuitées? d'|dorm[a-z]+ à l')$/, null],
+        ["hôtel", "autel", /(?:condui[a-z]+ (?:sa fille|sa sœur|la mariée) (?:devant|à) l'|men[a-zé]+ (?:sa fille|sa sœur|la mariée) à l'|sacrifi[a-zé]+ sur l')$/, null],
+        // statue, statut : le genre du déterminant
+        ["statue", "statut", new RegExp(`${C13HO_MASC} (?:nouveau |bon |seul )?$`), null],
+        ["statut", "statue", /(?:^| )(?:la|une|cette|petite|grande|belle) $/, null],
+        // père, paire, pair
+        ["père", "paire", /(?:^| )(?:une|la|cette|ma|sa|ta|bonne|nouvelle|deuxième|autre) $/, /^ (?:de|d')/],
+        [["paire", "père"], "pair", /(?:^| )(?:hors|(?:va|vont|allant|aller|allait|allaient) de|nombre) $/, null],
+        // foret, forêt ; tôle, taule
+        ["forêt", "foret", /(?:^| )(?:un|le|ce|mon|du|au) (?:nouveau |petit |gros )?$/, null],
+        ["foret", "forêt", /(?:^| )(?:la|une|cette|en|pleine) (?:belle |vieille |grande )?$/, null],
+        ["taule", "tôle", null, /^ (?:ondulée|galvanisée|froissée|rouillée|d'acier|d'aluminium)\b/],
+        ["taule", "tôle", /(?:perc[a-zé]+ (?:la|une|cette)|pli[a-zé]+ (?:la|une)|découp[a-zé]+ (?:la|une)|plaques? de|toits? (?:de|en)|toiture (?:de|en)|hangar en|abri en|cabane en|froiss[a-zé]+ (?:de |d'un peu de )?(?:la )?|feuille de|vis à) $/, null],
+        // mètre, mettre, maître
+        ["mettre", "mètre", new RegExp(`(?:${C13HO_NUM}|un|demi|chaque|dernier|premier|centième de|au) $`), null],
+        ["mettres", "mètres", null, null],
+        ["mettre", "mètre", /(?:^|[.!?] )le $/i, /^ (?:ruban|carré|cube|étalon|de (?:tissu|couturière)|est\b|laser)/],
+        ["mètre", "mettre", /(?:^|[ '’])(?:faut|fallait|faudra|jamais|pas|à|de|pour|sans|v[ao][a-z]*|peu[a-z]*|pouvoir|veu[a-z]*|voul[a-z]*|doi[a-z]*|devr[a-z]+|devez|devons|rien|bien|aller|les|se|me|te|y|en|nous|vous) $/, /^ (?:le|la|les|l'|un|une|des|du|de la|son|sa|ses|mon|ma|mes|ton|ta|tes|ce|cette|ces|leur|en (?:place|route|marche|ordre|vente|ligne)|à (?:jour|table|l'abri|part)|fin|au|dans|sur|de côté|d'accord)\b/],
+        ["maître", "mettre", /(?:^|[ '’])(?:faut|fallait|faudra|jamais|va|vais|vas|allons|allez|vont|peux|peut|veux|veut|doit|dois|pouvoir|vouloir|y|se) $/, /^ (?:le|la|les|l'|un|une|des|du|son|sa|ses|mon|ma|mes|ton|ta|tes|ce|cette|ces|leur|en (?:place|route|marche|ordre|vente|ligne)|à (?:jour|table|l'abri|part)|fin)\b/],
+        // pêcheur, pécheur
+        [["pécheur", "pécheurs"], (word) => word.replace("éch", "êch"), null, /^ (?:de (?:truites?|saumons?|thons?|moules|coquilles|homards?|perles|l'île|la côte)|à (?:la ligne|pied)|en (?:mer|rivière)|du (?:port|village|dimanche)|bretons?|professionnels?|amateurs?|rest(?:e|ent|eront|era|aient) (?:au port|à quai)|rentr[a-zé]+|ramèn[a-z]+|jet[a-z]+|répar[a-z]+)\b/],
+        ["pécher", "pêcher", /(?:aller|allait|allé|allés|va|vais|vont|allons|partir|part|parti|partis|apprend[a-z]* à|canne à|adore|aime|interdit de|permis de) $/, null],
+        // vers, vert, ver, verre
+        [["vert", "ver", "verre"], "vers", /(?:march[a-z]+|dirig[a-zé]+|all[a-z]+|va|vont|vais|tourn[a-zé]+|arriv[a-zé]+|part[a-z]*|roul[a-zé]+|ven[a-z]+|vien[a-z]+|regard[a-z]+|cour[a-z]+|avanc[a-zé]+|pench[a-zé]+|descend[a-z]*|mont[a-zé]+|rentr[a-zé]+|finir[a-z]*|fini|commenc[a-zé]+|pass[a-zé]+|appel[a-z]+|appelle) $/, /^ (?:le|la|les|l'|un|une|toi|moi|lui|eux|nous|vous|mon|ton|son|sa|ma|cette|ce|midi|minuit|\d|onze|dix|neuf|huit|sept|six|cinq|quatre|trois|deux)\b/],
+        [["vers", "ver"], "verre", null, /^ (?:à (?:pied|vin|eau|dents|moitié (?:vide|plein))|d'(?:eau|alcool)|de (?:vin|lait|jus|bière|limonade|champagne|contact|lunettes?|montre|sirop|rosé|rouge)|brisé|trempé|cassé|dépoli)\b/],
+        ["vert", "verre", null, /^ (?:à (?:pied|vin|dents|moitié (?:vide|plein))|de (?:vin|lait|jus|bière|champagne|contact|lunettes?|montre))\b/],
+        ["verre", "ver", null, /^ (?:de terre|solitaire|luisant|à soie)\b/],
+        // cuir, cuire
+        ["cuir", "cuire", /(?:laiss[a-zé]+|fai(?:re|t|tes|s|sons|sant)|(?:mets|mettre|mettez|mis|met) à)(?:[- ](?:le|la|les))? $/, /^(?!(?: (?:de|du|et|noir|souple|véritable|marron)\b))/],
+        // nom, non
+        ["non", "nom", /(?:^|[ '’])(?:au|le|un|mon|ton|son|votre|notre|leur|du) $/, /^(?: (?:de (?:famille|jeune fille|domaine|code|scène|la (?:rue|société|loi|liberté)|l'(?:auteur|entreprise|école|équipe))|et (?:prénom|adresse|votre)|complet|commun|propre)\b)/],
+        ["non", "nom", /(?:^| )au $/, /^ (?:de|du|des|d')/],
+        ["non", "nom", /(?:quel est|c'est quoi|connais|connaît|oublié|donne[a-z-]*|écri[a-z]+|cherche|changé|retenir|retenu) (?:le|son|leur|votre|ton) $/, null],
+        ["nom", "non", /(?:^|[ '’])(?:mais|moi|toi|lui|bien sûr que|que|dit|répondu|ça) $/, /^(?: plus\b|[.,;!?]|$)/],
+        ["nom", "non", /(?:^| )ou $/, /^ \?/],
+        ["nom", "non", null, /^ (?:plus[.,;!?]|merci\b|seulement\b|compris(?:es?)?\b)/],
+        // toi, toit
+        ["toi", "toit", /(?:^| )(?:le|un|du|au|sous le|ton|mon|son|notre|leur|ce|sur le) $/, null],
+        ["toit", "toi", /(?:^| )(?:avec|chez|pour|à|comme|c'est|que|contre|vers|derrière|devant) $/, /^(?:[.,;!?]|$| (?:aussi|qui|non)\b)/],
+        // fait, fête ; en fait, au fait
+        ["faite", "fête", /(?:organis[a-zé]+|prépar[a-zé]+|invit[a-zé]+ à|gâch[a-zé]+|vien[a-z]* à) (?:une|la|ma|ta|sa|notre|votre|leur|cette)(?: petite| grande| belle)? $/, null],
+        ["faite", "fête", /(?:^| )(?:une|cette|bonne|belle|ma|ta|sa|petite|grande|jour de|salle de) $/, /^(?: (?:de|du|des|d'|foraine|nationale|surprise|était|sera|est|chez|samedi|demain)\b|[.,;!?]|$)/],
+        ["faite", "fête", /(?:^| )la $/, /^ (?:de (?:noël|la musique|famille|fin|l'école|village)|du (?:village|travail|sport|club)|des (?:mères|pères|voisins|morts|rois)|d'anniversaire|foraine|nationale)\b/],
+        ["faite", "fait", /(?:^| )en $/, null],
+        ["faite", "fait", /(?:^| )au $/, /^(?:[.,;]| (?:je|tu|il|elle|on|nous|vous|ils|elles|c'est|j'|as-tu|avez-vous|quand|pourquoi|comment)\b)/],
+        [["faites", "faits"], "fait", /(?:^|[.,;] ?|mais |et )(?:en|au) $/, /^(?:[.,;]| (?:je|tu|il|elle|on|c'est|j'|ça|cela)\b)/],
+        // temps, tant
+        ["tant", "temps", /(?:^| )(?:le|du|ce|mon|ton|son|notre|votre|leur|au même|quel|beau|mauvais|peu de|combien de|perte de|manque de|gagner du|plein|dans le|de tout) $/, /^(?:[.,;!?]|$| (?:de|d'|que|qu'|sur|passe|passait|est|était|s'|où|pour|libre|avec|en|au|dans)\b)/],
+        ["tant", "temps", /de temps en $/, null],
+        ["tant", "temps", /(?:^| )à $/, /^(?: (?:pour|et|partiel|plein)\b|[.,;!?]|$)/],
+        ["temps", "tant", /(?<!de temps )en $/, /^ (?:que|qu')/],
+        ["temps", "tant", null, /^ (?:mieux|pis|bien que mal|qu'à)\b/],
+        // maux, mots
+        ["maux", "mot", /(?:^| )(?:le|un|du|ce|mon|ton|son|votre|notre|quel|aucun) $/, /^ (?:de passe|clé|doux|d'(?:excuse|ordre))\b/],
+        ["maux", "mal", /(?:^| )(?:le|un|du|ce|mon|ton|son|quel|aucun) $/, null],
+        ["maux", "mots", null, /^ (?:de passe|clés?|croisés|doux|fléchés|d'(?:excuse|ordre))\b/],
+        ["mots", "maux", null, /^ de (?:tête|ventre|gorge|dents?|dos|crâne|estomac)\b/],
+        // plein, plaine ; sain, saint, sein
+        ["plain", "plein", null, /^(?![- ](?:pied|chant))/],
+        ["plaine", "pleine", null, /^ (?:lune|forme|nuit|mer|rue|face|santé|figure|ville|croissance|page|charge|saison|conscience|nature|campagne|à craquer|de (?:monde|vie|bonne volonté|courage))\b/],
+        [["sain", "saint"], "sein", /(?:^| )au $/, /^ (?:de|du|des (?!saints)|d')/],
+        ["saint", "sain", null, /^ (?:et sauf|d'esprit)\b/],
+        [["saint", "sain"], "sein", /(?:cancer du|donn[a-zé]+ le) $/, null],
+        // salle, sale
+        ["sale", "salle", null, /^ (?:de (?:bains?|réunions?|classe|sport|concerts?|cinéma|séjour|spectacles?|jeux?|restaurant|conférences?|repos|musculation|douche|crise)|d'(?:attente|eau|opération|audience|étude|armes)|des (?:fêtes|profs|professeurs|machines)|à manger|polyvalente)\b/],
+        ["maire", "maître", null, /^ (?:nageur|d'(?:école|hôtel|œuvre|ouvrage|armes)|chien|chanteur|de (?:conférences|maison|cérémonie))\b/],
+        ["salle", "sale", null, /^ (?:temps|gosse|type|gamin|caractère|bête|boulot|quart d'heure)\b/],
+        ["salle", "sale", /(?:^| )(?:est|était|trop|très|si|tout|un peu|plus|toute) $/, /^(?:[.,;!?]|$)/],
+        // plan, plant ; palier, pallier ; flanc, flan ; fil, file
+        ["plan", "plant", null, /^ de (?:tomates?|salades?|fraisiers?|courgettes?|vigne|lavande|basilic|menthe|poivrons?|aubergines?|choux?)\b/],
+        ["plant", "plan", null, /^ (?:de (?:table|travail|métro|secours|sauvetage|carrière|(?:la|cette) (?:ville|maison|salle|rue|cuisine|gare)|l'(?:appartement|immeuble|étage|usine)|vol|paris|lyon)|du (?:métro|quartier|site|bâtiment)|b\b|d'(?:action|épargne|accès|urgence|occupation))/],
+        ["pallier", "palier", /(?:^| )(?:du|au|un|ce|mon|notre|sur le|dernier|même|voisins? de|chaque|premier) $/, /^(?:[.,;!?]|$| (?:de|du|des|est|et)\b)/],
+        ["flan", "flanc", null, /^ (?:gauche|droit|ouest|nord|sud|de (?:la (?:montagne|colline|falaise)|coteau)|du (?:volcan|cheval|navire))\b/],
+        ["flanc", "flan", null, /^ (?:au (?:caramel|chocolat)|aux (?:œufs|légumes|poireaux)|à la vanille|pâtissier|parisien)\b/],
+        ["fil", "file", null, /^ (?:d'attente|indienne)\b/],
+        ["file", "fil", null, /^ (?:de (?:fer|soie|pêche|laine|l'eau|nylon)|à (?:coudre|linge|plomb|couper le beurre)|dentaire|conducteur|barbelé)\b/],
+        // auteur, hauteur ; quart, car
+        ["hauteur", "auteur", /(?:droits? d'|l')$/, /^ (?:du (?:livre|roman|texte|message|crime|meurtre|poème|film|vol|courrier)|de (?:l'(?:article|ouvrage|attentat|agression)|ce (?:livre|roman|texte|message|film)|cette (?:lettre|chanson|blague)|la (?:lettre|chanson|pièce|bande dessinée)|bd|romans|polars))\b/],
+        ["auteur", "hauteur", /(?:^| )(?:à la|de la|saut en) $/, null],
+        ["car", "quart", null, /^ (?:d'heure(?! en heure)|de (?:finale|siècle))\b/],
+        // soi, sois, soit, soie ; vœux, veux
+        [["sois", "soit", "soie"], "soi", /(?:^| )(?:chez|confiance en|maîtrise de|estime de|hors de|autour de|repli sur) $/, null],
+        [["soi", "sois", "soit"], "soie", /(?:foulards?|robes?|écharpes?|cravates?|chemisiers?|chemises?|draps?|pyjama|papier|rideaux|tissu|route|vers?) (?:de la|de|en|à) $/, null],
+        ["veux", "vœux", /(?:^| )(?:meilleurs|mes|nos|vos|tes|ses|leurs|carte de|cartes de|des|tous (?:mes|nos)|cérémonie des|présent[a-zé]+ (?:ses|mes|nos|leurs)) $/, null],
+        ["veux", "vœu", /(?:^| )(?:un|pieux|mon|son|ton) $/, null],
+        // poing, point ; bond, bon ; trot, trop
+        ["point", "poing", /(?:coups? de|dormir à|serr[a-zé]+ (?:le|les|des)|le revolver au|tap[a-zé]+ du) $/, null],
+        ["poing", "point", /fai[a-z]+ (?:un|le)(?: petit| dernier)? $/, /^ (?:sur|avec)\b/],
+        ["poing", "point", null, /^ (?:de (?:vue|départ|côté|suture|repère|chute|rencontre|vente)|du jour|commun|faible|fort|final|virgule|d'(?:interrogation|exclamation|eau|appui))\b/],
+        ["bon", "bond", null, /^ en (?:avant|arrière)\b/],
+        ["bon", "bond", /faux $/, /^(?:[.,;!?]|$| (?:au|à)\b)/],
+        // cap, divers : une seule tournure possible
+        ["port", "porc", /(?:rôtis?|côtes?|côtelettes?|échine|filets? mignons?|filet mignon|épaule|graisse|langue|viande|oreilles?|jarret|travers) de $/, null],
+        [["maire", "mère"], "mer", /(?:^| )(?:bord de|bord de la|en haute|fruits? de|bains? de|en pleine|niveau de la|vue sur la) $/, null],
+        ["tante", "tente", /(?:sous|mont[a-zé]+|plant[a-zé]+|démont[a-zé]+|pli[a-zé]+) (?:la|une|notre|cette|sa|ma|leur) $/, null],
+        ["golf", "golfe", null, /^ (?:de gascogne|de guinée|persique|du mexique|stream)\b/],
+        ["tord", "tort", /(?:à|(?:ai|as|a|avez|avons|ont|avait|avais|eu|avoir)(?: pas| jamais| bien| toujours| souvent| tout à fait| complètement| peut-être)?|donn[a-zé]+|fai[a-z]+ (?:du|le plus grand)) $/, null],
+        ["sceptique", "septique", /fosses? $/, null],
+        ["acquis", "acquit", /par $/, /^ de conscience\b/],
+        ["fort", "for", /(?:^| )(?:mon|son|ton|leur|notre) $/, /^ intérieur\b/],
+        ["éminent", "imminent", /(?:danger|départ|orage|risque) $/, null],
+        ["emprunt", "empreint", /(?:est|était|regard|sourire|texte|visage) $/, /^ de\b/],
+        ["dessin", "dessein", /(?:fait|faire|agi|agir|laissé|venu|choisi|dit|mis|oublié|exprès,) à $/, /^(?:[.,;!?]|$)/],
+        ["dessein", "dessin", null, /^ (?:animé|au (?:crayon|fusain|feutre)|technique|d'enfant|humoristique|de presse)\b/],
+        ["seaux", "sceaux", /garde des $/, null],
+        [["saut", "sceau", "sot"], "seau", null, /^ (?:d'eau|à (?:champagne|glace|glaçons)|de (?:sable|peinture|plage|pop-corn))\b/],
+        ["seau", "saut", null, /^ (?:en (?:hauteur|longueur|parachute)|à (?:la (?:perche|corde|élastique)|l'élastique|ski)|périlleux)\b/],
+        ["côte", "cote", null, /^ (?:de popularité|d'(?:alerte|amour)|argus|en bourse|boursière)\b/],
+        ["cote", "côte", null, /^ (?:d'azur|de (?:bœuf|porc|veau|granit)|bretonne|atlantique|à côte|normande|sauvage|fêlée|cassée|ouest)\b/],
+        ["cotes", "côtes", null, /^ (?:de (?:porc|veau|bœuf|bretagne)|bretonnes|fêlées|cassées|d'agneau|du rhône)\b/],
+        ["jeûne", "jeune", null, /^ (?:homme|femme|fille|couple|garçon|public|diplômée?|conducteur|parent|maman|retraitée?)\b/],
+        ["jeûnes", "jeunes", null, null],
+        ["jeune", "jeûne", null, /^ (?:intermittent|du ramadan|thérapeutique|de (?:\d+|trois|deux|quelques) jours)\b/],
+        ["hôte", "hotte", null, /^ (?:aspirante|du père noël|de cuisine)\b/],
+        ["fard", "phare", null, /^ (?:avant|arrière|breton|d'(?:ouessant|une voiture)|de la (?:voiture|moto|pointe|jument))\b/],
+        ["fards", "phares", null, /^ (?:avant|arrière|antibrouillard|allumés|éteints|de (?:la (?:voiture|moto)|ma voiture|voiture)|du (?:camion|car|bus))\b/],
+        ["phare", "fard", null, /^ à (?:paupières|joues)\b/],
+        ["thym", "teint", null, /^ (?:pâle|frais|hâlé|clair|bronzé|mat)\b/],
+        ["teint", "thym", /(?:branches? de|brins? de|bouquet de|feuilles? de) $/, null],
+        ["puis", "puits", /(?:^| )(?:le|un|au|du|vieux|ce) $/, /^(?: (?:de|du|des|est|était|à|au|artésien|sec|profond|et|qui|pour|sans)\b|[.,;!?]|$)/],
+        [["puit", "puits"], "puis", /(?:^| )(?:et|,) $/, /^ (?:je|tu|il|elle|on|nous|vous|ils|elles|le|la|les|un|une|des|j'|c'est|ce|plus|quoi|rien)\b/],
+        [["puit", "puits"], "puis", /, $/, /^ (?:je|tu|il|elle|on|nous|vous|ils|elles|le|la|les|un|une|des|j'|c'est|ce|plus)\b/],
+        ["trop", "trot", /(?:^| )au (?:petit )?$/, /^(?:[.,;!?]|$| (?:enlevé|dans|sur)\b)/],
+        ["butte", "but", /(?:^| )(?:le|mon|son|ton|un|notre|leur|dans le|marqu[a-zé]+ (?:un|le)) $/, null],
+        ["but", "butte", /(?:^| )en $/, /^ (?:à|aux?)\b/],
+        ["serre", "sert", /(?:^| )(?:ça|cela|ne|qui|me|te|lui|ce qui|y) $/, /^ (?:à (?:rien|quoi|quelque chose|tout)|de (?:bureau|chambre|table|prétexte)|plus à|pas à)\b/],
+        ["panser", "penser", null, /^ (?:à|que|qu')/],
+        ["penser", "panser", null, /^ (?:une|la|les|ses|mes|leurs) (?:plaies?|blessures?)\b/],
+        ["père", "perd", /(?:^| )(?:il|elle|on|qui|se) $/, null],
+        ["près", "prêts", /(?:sont|étaient|sommes|étions|seront|êtes tous|semblent)(?: pas| tous| toujours| enfin| fin| presque| déjà)? $/, /^ à\b/],
+        ["prêt", "près", /(?:[a-zà-ÿ]*(?:é|ée|és|ées)|est|sont|était|étaient|habit[a-z]+|gar[a-z]+|pass[a-z]+|tout|très|trop|plus|assez|viv[a-z]+|si|rest[a-z]+|viens?|assise?s?|là) $/, /^ (?:du|des|de (?:la|l'|chez|mon|ma|son|sa|notre|vous|nous|moi|toi|lui)\b)/],
+    ];
+    // Par forme écrite : les lignes qui la concernent. Ce qui précède doit commencer au début d'un mot (« seule
+    // fois » n'est pas « le fois »).
+    const C13HO_SENS_INDEX = new Map();
+    // \b ignore les lettres accentuées (« d » de « dénuée » lui paraît un mot) : fin de mot, ou élision.
+    const wordEnd = (source) => source.replaceAll("\\b", "(?:(?<=')|(?!\\p{L}))");
+    const wordStart = (regex) => regex && new RegExp(`(?<!\\p{L}(?=\\p{L}))(?:${wordEnd(regex.source)})`, "u");
+    for (const [forms, fix, before, after] of C13HO_SENS) {
+        for (const form of [forms].flat()) {
+            C13HO_SENS_INDEX.set(form, [...(C13HO_SENS_INDEX.get(form) ?? []), { fix, before: wordStart(before), after: after && new RegExp(wordEnd(after.source), "u") }]);
+        }
+    }
+
+    // Homophones de sens que le genre départage : « la pot » n'est pas « le pot » mal écrit, c'est « la peau ». Le
+    // déterminant se trompe rarement, il s'entend. [masculin, féminin] ; « * » : la forme est aussi un verbe, et
+    // « le », « la » peuvent y être des pronoms (« il le grille ») : seuls « un », « ma », « cette »… comptent alors.
+    const C13HO_GENDER_PAIRS = ["pot peau", "sel selle*", "sol sole", "col colle*", "bal balle*", "chêne chaîne*", "tribut tribu", "foret forêt", "moral morale", "fil file*", "gril grille*",
+        "bout boue", "renne reine", "foie foi", "statut statue", "père paire", "maire mère", "gaz gaze", "capital capitale", "tic tique", "vice* vis*"];
+    const C13HO_GENDER_SWAP = new Map();
+    for (const pair of C13HO_GENDER_PAIRS) {
+        const [masculine, feminine] = pair.split(" ");
+        const forms = [masculine, feminine].map((form) => form.replace("*", ""));
+        C13HO_GENDER_SWAP.set(forms[1], { det: feminine.endsWith("*") ? /^(?:un|du|au|ce|mon|ton)$/ : /^(?:le|un|du|au|ce)$/, fix: forms[0] });
+        // (« la maire » se dit d'une femme : le masculin n'y est pas une faute.)
+        if (forms[0] !== "maire") {
+            C13HO_GENDER_SWAP.set(forms[0], { det: masculine.endsWith("*") ? /^(?:une|cette|ma|ta)$/ : /^(?:la|une|cette|ma|ta|sa)$/, fix: forms[1] });
+        }
+    }
+
+    // Homophones de sens : à défaut de tournure, le champ lexical de la phrase tranche. « Il n'y a plus d'ancre
+    // dans l'imprimante » : une imprimante va avec l'encre, jamais avec l'ancre. Chaque ligne : formes écrites,
+    // forme juste, ce qui précède (null : indifférent), débuts de mots propres à la forme juste, débuts de mots
+    // propres à la forme écrite. Un seul mot du second champ dans la phrase, et la règle se tait.
+    const C13HO_FIELDS = [
+        ["ancre", "encre", /(?:d'|l'|une )$/, "imprim|styl(?:o|et)|plume|cartouche|papier|toner|photocop|buvard|calligraph|encrier", "bateau|navire|voilier|mouill|marin|quai|port\\b|chaîne|mer\\b|capitaine|tatou|barque|jet(?:er|é)|lev"],
+        ["encre", "ancre", /(?:d'|l'|une )$/, "bateau|navire|voilier|mouillage|capitaine|matelot|barque|catamaran|équipage|skipper", "imprim|styl|papier|écri|dessin|tatou|poulpe|seiche|calmar|pieuvre|plume|journal|carte|lettre"],
+        ["conte", "compte", /(?:le|un|mon|ton|son|notre|votre|leur|ce|du|au|de) $/, "loyer|virement|banqu|bancaire|solde|euros?\\b|débit|crédit|factur|identifiant|connexion|connect|mots? de passe|abonnement|utilisateur", "fées?\\b|histoire|li[rst]|lu\\b|enfant|racont|loup|roi|princ|noël|livre|film|auteur|écri"],
+        ["compte", "conte", /(?:un|ce|vieux|joli|beau|petit|célèbre) $/, "fées?\\b|loups?\\b|princesse|sorcière|ogre|dragon|conteu|il était une", "banqu|euro|argent|solde|virement|ligne|jeu|joueur|personnage|utilisateur|connect|crée|mot de passe"],
+        ["voie", "voix", /(?:ma|ta|sa|leur|votre|notre|plus de) $/, "chant|cri(?:er|é|ait|e)\\b|choral|micro\\b|enrou|murmur|chuchot|aphone|gorge", "trouv|cherch|choisi|trac|sui[tv]|trains?\\b|rout|voitur|quai|gare|circul|march|rail|tram|tranch|carrière|travaux|camion|vélo|libre"],
+        ["voix", "voie", /(?:deux|trois|quatre|sur la|sur une) $/, "circul|autoroute|gendarme|camion|bretelle|chaussée|rails?\\b|voitures?\\b|roul|embouteill|bouchon|dépanneu", "chant|parl|entend|écout|radio|annonc|gps|haut-parleur|cri|dit|dis|téléph|enregistr|élect|vot|micro|personnage"],
+        ["chœur", "cœur", /(?:mon|ton|son) $/, "médecin|cardiolog|infarctus|bat(?:tre|tement)|palpit|poumon|artère|stéthoscope|opér(?:er|é|ation)", "chant|répét|concert|sopran|ténor|chorist|église|abb|cathédral|orchestr|musi|chef|voix"],
+        ["pâte", "patte", /(?<!dans (?:la|une) )(?:la|une|sa|leur) $/, "chiens?\\b|chats?\\b|chienne|chatte|chaton|chiot|vétérinaire|boit(?:e|ait|er)\\b|griffe|oiseau|araignée|lapin", "farine|four|gâteau|pizza|tarte|levure|crêpe|pain|manger|mang|vol|léch|renvers|cuisin|beurre|croquette|dentifrice"],
+        ["patte", "pâte", /(?:la|une|cette|sa) $/, "farine|four\\b|levure|pizza|gâteau|tarte|crêpe|boulang|pétri|frigo|rouleau|au frais|lever", "chien|chat|animal|vétérin|griffe|oiseau|poule|canard|cheval|os\\b|poulet|lapin"],
+        ["rennes", "rênes", /(?:les|des|sur les) $/, "cavali|galop|jument|poney|cheval|attelage|cocher|au trot", "noël|traîneau|laponi|troupeau|bretagne|neige|ville|train|élan|forêt|parc|nourri|élev"],
+        [["cession", "cessions"], (word) => word.replace("cession", "session"), null, "inactivité|connexion|reconnect|navigateur|onglet|ordinateur|rattrapage|stagiaire|mot de passe", "bail|vente|vend|parts?\\b|contrat|notaire|fonds|achet|acquér|propriét|actif|entreprise|droit"],
+        ["autel", "hôtel", /(?:un|l'|d'|cet|petit|notre|bon) ?$/, "dorm|chambre|réserv|réception|séjour|vacances|piscine|nuits?\\b|touris|ascenseur|petit-déjeuner|bagage|valise|aéroport", "prêtre|curé|mari|église|sacri|messe|dieu|temple|cierge|bougie|chapelle|pri|statue|fleur|dress|pierre|offrande"],
+        ["hôtel", "autel", /(?:vers|sur|derrière|pied de) l'$/, "prêtre|curé|cierge|bénédiction|messe|sacrifi|communion|enfants? de chœur", "chambre|réserv|dorm|nuit|séjour|ville|gare|restaurant|vacances|loge|tourist|arriv|rentr"],
+        [["pécheur", "pécheurs"], (word) => word.replace("éch", "êch"), null, "poissons?\\b|filets?\\b|port\\b|bateau|barque|rivière|étang|lac\\b|truite|hameçon|marée|chalut|casier|la ligne|thon|cannes?\\b", "dieu|confess|péché|prêtre|pardon|église|christ|jésus|repent|âme|évangile|apôtre|seigneur"],
+        ["tache", "tâche", /(?:une|cette|sa|ma|ta|la|leur|votre|notre) $/, "planning|délégu|déléguer|assign|échéance|logiciel|répart|confi(?:er|é|ée|ait)\\b", "chemis|nappe|lav|savon|encre|vin\\b|sang|huile|graiss|gras|nettoy|frott|rob|tapis|pantalon|peau|peinture|mur|canapé|part|naissance|visage|main|sol\\b|table|café|sauce|écran"],
+        ["tâche", "tache", /(?:une|cette|la|petite|grosse) $/, "chemis|nappe|pressing|cravate|détach|pantalon|bicarbonate|moquette", "travail|équipe|chef|projet|confi|difficile|fin|accompli|mission|ménag|achev|liste|repass|lav|rang|suivant|prochain"],
+        ["tâches", "taches", /(?:des|les|ces) $/, "chemis|nappe|pressing|cravate|détach|pantalon|bicarbonate|moquette|lessive", "travail|équipe|chef|projet|confi|difficile|fin|accompli|mission|ménag|achev|liste|repass|lav|rang|suivant|prochain|répart|partag"],
+        ["poing", "point", /(?:un|le|ce|dernier|premier|au) $/, "ordre du jour|réunion|discu|abord|match|score|dossier|statistique", "serr|frapp|coup|main|lev|tap|visage|fig|table|boxe"],
+        ["dessein", "dessin", /(?:un|le|ce|son|mon|du|en|au|cours de) $/, "crayon|feutre|croquis|gomme|coloria?|aquarelle|encadr|esquiss", "roi|divin|dieu|secret|noir|projet|politique|funeste"],
+        ["cygne", "signe", /(?:un|bon|mauvais|aucun|ce|faire|fait|le|en) $/, "de la main|sourd|langue|zodiaque|astrolog|de vie|chance|fatigue|malentendant", "lac|étang|plum|oiseau|canard|nag|blanc|aile|ballet"],
+        ["signe", "cygne", /(?:un|le|ce|deux) $/, "étang|lac\\b|canard|plumage|plumes\\b|nid\\b|ailes?\\b|nénuphar", "contrat|papier|document|zodiaque|main|vie|annonc|présag"],
+        [["dates", "date"], (word) => word.replace("date", "datte"), /(?:des|les|une|de|aux) $/, "figues?\\b|abricots?\\b|palmier|noyaux?\\b|confites?|fourrées?|fruits? secs?", "calendrier|rendez-vous|naissance|réunion|limite|mariage|anniversaire|jour|mois|année"],
+        [["amande", "amandes"], (word) => word.replace("amande", "amende"), /(?:une|l'|d'|des|son|mon|cette|payer l') ?$/, "gendarme|polici|police|stationn|contravention|excès|radar|contrôleur|tribunal|pv\\b|verbali", "gâteau|lait|tarte|huile|pâte|noi|recette|chocolat|sucre|kilo|sachet|marché|poudre|croissant|frangipane"],
+        [["amende", "amendes"], (word) => word.replace("amende", "amande"), /(?:aux|des|en|l'|d'|une) ?$/, "gâteau|tarte|chocolat|noisettes?\\b|poudre|croissants?\\b|grillées?|frangipane|biscuit|effilées?|pâtissi", "polic|gendarm|payer|euro|stationn|radar|tribunal|infraction|écop|vol"],
+        ["porc", "port", /(?:le|au|du|un|ce) $/, "bateaux?\\b|navire|voilier|pêcheur|amarr|quais?\\b|ferry|digue|marina|cargo|docker", "viande|côte|rôti|élev|cochon|bœuf|mang|assiett|ferme|filet|boucher|cui"],
+        ["vain", "vin", /(?:du|le|un|de|verre de|ce) $/, "bouteille|verre|rouge|blanc|rosé|cave|vigne|bouchon|sommelier|vendange|tonneau|bordeaux|bourgogne", "effort|espoir|tent|combat|en vain"],
+        ["poids", "pois", /(?:petits|à|des) $/, "carottes?\\b|chiches?|cassés?|gourmands?|robe|légumes?\\b|foulard|jardinière|cravate|haricot", "lourd|mesure|kilo|deux|balance|muscul|haltère|perd|pes|lever|soulev"],
+        ["pois", "poids", /(?:du|le|son|mon|en|ton|de) $/, "kilos?\\b|balance|régime|maigri|grossi|mincir|haltères?|pes(?:er|é|ait|ée)\\b|grammes?\\b|poids", "petit|chiche|carott|légum|robe|purée|soupe|cassé"],
+        ["chant", "champ", /(?:le|un|du|au|ce|son) $/, "tracteur|blé\\b|maïs|labour|vaches?\\b|semé|clôture|colza|tournesol", "chor|oiseau|coq|musi|voix|chœur|chanteu|mélod|entend|écout|cigale|note"],
+        ["champ", "chant", /(?:le|du|au|de|un|cours de) $/, "choral|chanteu|mélodi|vocalis|grégorien|karaoké|soprano|rossignol|partition|gospel", "blé|tracteur|vache|maïs|agricult|vision|bataille|ferme|course|herbe|magnét|libre"],
+        ["tente", "tante", /(?:ma|ta|sa|notre|votre|leur) $/, "oncle|neveu|nièce|marraine|veuve", "camp|piquet|mont|toile|plant|dorm|sac|pli|sardine|festival|prêt|achet|offert"],
+        ["balai", "ballet", /(?:un|le|du|ce|de) $/, "danseu|opéra|chorégraph|tutu|étoile|tchaïkovski|spectacle", "balay|pouss|sorcière|placard|ménage|serpill|poil|pelle|sol\\b"],
+        ["ballet", "balai", /(?:un|le|coup de|du|manche à) $/, "poussière|serpillière|ménage|pelle|placard|balay|sorcière|carrelage|miettes?\\b", "dans(?:e|eu)|opéra|chorégr|scène|spectacle|musi"],
+        ["laid", "lait", /(?:du|le|de|au) $/, "vache|céréales|bouteille|frigo|biberon|café|crème|fromage|litres?\\b|chocolat|boi(?:t|re|s)\\b|yaourt|traire", "beau|moche|visage|immeuble|batiment|plus laid|chien"],
+        ["mur", "mûr", /(?:est|trop|pas|plus|assez|bien|avocat|melon|fruit|encore) $/, "avocat|melon|abricot|cueill|fruit|bananes?\\b|raisin|tomate|mangue|pêche\\b", "peint|briques?|papier|grimp|maison|jardin|colle"],
+        ["maire", "mère", /(?:ma|ta|sa) $/, "père|enfants?\\b|bébé|accouch|grand-mère|fils|fille|sœur|frère|maman", "commune|mairie|élu|municip|conseil|ville|village|adjoint|vot|écharpe|maire de"],
+        ["pain", "pin", /(?:un|le|vieux|grand|de|du|en) $/, "aiguilles?\\b|sapin|résine|landes|cônes?\\b|écorce|parasol|maritime", "boulang|mang|beurre|farine|four|tranche|baguette|mie|miette|confiture|sésame"],
+        ["pin", "pain", /(?:du|le|un|de) $/, "boulang|beurre|farine|tranches?\\b|baguette|miettes?\\b|confiture|grille-pain|croûte|levain|fromage|tartin", "arbre|forêt|aiguille|sapin|résine|bois|planch|parquet|meuble"],
+    ].map(([forms, fix, before, other, own]) => ({ forms: [forms].flat(), fix, before: wordStart(before), other: new RegExp(`(?<!\\p{L})(?:${wordEnd(other)})`, "u"), own: new RegExp(`(?<!\\p{L})(?:${wordEnd(own)})`, "u") }));
+    const C13HO_FIELD_INDEX = new Map();
+    for (const row of C13HO_FIELDS) {
+        for (const form of row.forms) {
+            C13HO_FIELD_INDEX.set(form, [...(C13HO_FIELD_INDEX.get(form) ?? []), row]);
+        }
+    }
+
     function campagne13Homophones(tokens, push, line) {
         const text = (k) => tokens[k]?.lower ?? "";
         const word = (k) => !!tokens[k] && !tokens[k].punct;
@@ -3469,6 +3794,45 @@ Homophones.famille("homophones", (outils) => {
             }
         };
 
+        // 16. Homophones de sens d'après leur tournure (C13HO_SENS).
+        const senseWord = (i) => {
+            const token = tokens[i];
+            const swap = C13HO_GENDER_SWAP.get(token.lower);
+            if (swap && swap.det.test(text(i - 1)) && token.text === token.lower && line[token.end] !== "-") {
+                add(token, token.end, swap.fix, `Homophones : après « ${tokens[i - 1].text} », c'est « ${swap.fix} » ; « ${token.lower} » n'a pas ce genre.`, "genre", true);
+                quiet(tokens[i - 1], /gn_/);
+                quiet(token, /gn_|conf/);
+                return;
+            }
+            const rows = C13HO_SENS_INDEX.get(token.lower);
+            const fields = C13HO_FIELD_INDEX.get(token.lower);
+            if ((!rows && !fields) || (/^\p{Lu}/u.test(token.text) && i > 0 && !tokens[i - 1].punct)) {
+                return;
+            }
+            const before = line.slice(Math.max(0, token.start - 70), token.start).toLowerCase().replace(/’/g, "'");
+            const after = line.slice(token.end, token.end + 70).toLowerCase().replace(/’/g, "'");
+            const row = rows?.find((r) => (!r.before || r.before.test(before)) && (!r.after || r.after.test(after)));
+            if (row) {
+                const fix = typeof row.fix === "function" ? row.fix(token.lower) : row.fix;
+                add(token, token.end, fix, `Homophones : dans cette tournure, c'est « ${fix} », pas « ${token.lower} ».`, "sens", true);
+                quiet(token, /gn_|ppas|conj|conf/);
+                quiet(tokens[i + 1], /gn_/);
+                return;
+            }
+            if (!fields) {
+                return;
+            }
+            // La phrase, sans le mot lui-même ; au-delà d'un point, le champ ne compte plus.
+            const sentence = `${line.slice(0, token.start).split(/[.!?;]/).at(-1)} ${line.slice(token.end).split(/[.!?;]/)[0]}`.toLowerCase().replace(/’/g, "'");
+            const field = fields.find((f) => (!f.before || f.before.test(before)) && f.other.test(sentence) && !f.own.test(sentence));
+            const fix = typeof field?.fix === "function" ? field.fix(token.lower) : field?.fix;
+            // Les deux formes dans la même phrase : l'auteur les distingue.
+            if (field && !sentence.split(/[^\p{L}]+/u).includes(fix)) {
+                add(token, token.end, fix, `Homophones : le reste de la phrase parle de « ${fix} », pas de « ${token.lower} ».`, "champ", true);
+                quiet(token, /gn_|conf/);
+            }
+        };
+
         // Dernier mot d'une ligne coupée (« …la fusion d'une PR à sa ») : la suite est à la ligne d'après, rien n'est
         // sûr de ce mot-outil.
         const lastWord = tokens.at(-1);
@@ -3481,6 +3845,7 @@ Homophones.famille("homophones", (outils) => {
                 return;
             }
             linkers(i);
+            senseWord(i);
             switch (token.lower) {
                 case "ses":
                 case "ces":
