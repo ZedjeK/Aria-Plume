@@ -262,5 +262,21 @@
         "total": 569,
         "falseAlerts": 27,
         "oneClick": 212
+    },
+    "textes13": {
+        "found": 1348,
+        "fixed": 1273,
+        "firstRank": 1234,
+        "total": 1675,
+        "falseAlerts": 43,
+        "oneClick": 510
+    },
+    "controle13": {
+        "found": 648,
+        "fixed": 627,
+        "firstRank": 601,
+        "total": 799,
+        "falseAlerts": 11,
+        "oneClick": 196
     }
 }
