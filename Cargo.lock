@@ -52,8 +52,8 @@ dependencies = [
 
 [[package]]
 name = "aria-coeur"
-version = "2.20.0"
-source = "git+https://github.com/ZedjeK/Aria-Modele?tag=v2.20.0#983b154394a721af22022f66aa594cdbf62ca6ce"
+version = "2.21.0"
+source = "git+https://github.com/ZedjeK/Aria-Modele?tag=v2.21.0#4eb3e38dcb0275a5f6b6ceb05643c1c88ae6ab64"
 dependencies = [
  "serde",
  "serde_json",
@@ -3453,7 +3453,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
