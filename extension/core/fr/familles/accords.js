@@ -169,6 +169,10 @@ Homophones.famille("accords", (outils) => {
     const C13_LEADS = new Set(["à", "au", "aux", "dans", "sur", "sous", "devant", "derrière", "avec", "entre", "parmi", "contre", "chez", "vers", "de", "du", "d'", "en", "par", "après", "avant", "depuis", "pendant", "dès", "autour", "près", "hors", "face", "au-dessus", "au-dessous", "au-delà", "vis-à-vis"]);
     // Noms de parents qui s'emploient sans déterminant, comme un nom propre.
     const C13_KIN = new Set(["papa", "maman", "papi", "papy", "mamie", "mamy", "tonton", "tata", "tatie", "pépé", "mémé", "pépère", "mémère"]);
+    // Verbes qui donnent un attribut à leur complément (« je les veux propres »), et adjectifs qui restent alors
+    // invariables (« je les ai eus bon marché »).
+    const C13_OBJECT_ATTRIBUTE = new Set(["vouloir", "trouver", "rendre", "croire", "juger", "estimer", "préférer", "garder", "laisser", "imaginer", "savoir", "sentir", "supposer", "penser", "servir", "aimer"]);
+    const C13_FIXED_ATTRIBUTE = new Set(["cher", "bon", "possible", "nécessaire", "utile", "fort", "haut", "bas", "clair", "ferme"]);
     // Nuances qui rendent une couleur invariable.
     const C13_SHADES = new Set(["clair", "foncé", "cassé", "vif", "pâle", "sombre", "marine", "ciel", "pomme", "bouteille", "nuit", "perle", "olive", "roi", "sapin", "anthracite", "canard", "citron", "bordeaux", "ardoise"]);
     const C13_NUMBERS = /^(?:quatorze|seize|soixante|cents|vingts|(?:dix|vingt|trente|quarante|cinquante|soixante|quatre)-\p{L}+(?:-\p{L}+)*)$/u;
@@ -2148,6 +2152,85 @@ Homophones.famille("accords", (outils) => {
                 c13Retire(token, /_accord_sujet_verbe$/);
             }
             nounGroup(token, i);
+            // E7. « Trop de voiture circulent » → voitures : le verbe au pluriel dit que le nom se compte ;
+            //     Grammalecte corrigeait le verbe. Pas « monde » (« Beaucoup de monde sont venus » → est).
+            if (C10_QUANTITY_ADVERBS.has(token.lower) && ["de", "d'"].includes(text(i + 1)) && (i === 0 || tokens[i - 1].punct || C10_OPENERS.has(text(i - 1)))) {
+                const n = i + 2;
+                const noun = tokens[n];
+                let v = n + 1;
+                while (["ne", "n'", "se", "s'", "y", "en"].includes(text(v)) && v - n <= 3) {
+                    v++;
+                }
+                const plural = noun && !noun.punct && has(noun, /:N[^/]*:s/) && !has(noun, /:N[^/]*:[pi]/) && !has(noun, /:[GRDM]/) && noun.lower !== "monde" ? nounPlural(noun) : null;
+                const verb = tokens[v];
+                // (« Beaucoup de blé avaient été vendu » : le participe au singulier dit que c'est le verbe qui est fautif.)
+                const mass = [v + 1, v + 2, v + 3].some((k) => tokens[k] && has(tokens[k], /:Q[^/]*:m:s/) && !["été", "eu", "pu", "dû", "su", "voulu", "fait"].includes(text(k)));
+                if (plural && verb && !mass && !verb.punct && has(verb, /:3p/) && !has(verb, /:3s/) && !has(verb, /:[NAG]/)) {
+                    add(noun, noun.end, plural, `Le verbe « ${verb.text} » est au pluriel : on compte plusieurs choses, « ${token.text} ${tokens[i + 1].text}${/'$/.test(tokens[i + 1].text) ? "" : " "}${plural} ».`, "accord_groupe_sujet", "accord");
+                    outils.currentResults.vetoes.push({ start: verb.start, end: verb.end, rule: /conj_/, inside: true });
+                }
+            }
+            // E8. Attribut du pronom « les » : « Ces outils, je les veux propre » → propres.
+            if (token.lower === "les" && tokens[i + 1] && !tokens[i + 1].punct && morph(tokens[i + 1]).some((m) => finiteRe.test(m) && C13_OBJECT_ATTRIBUTE.has(lemmaOf(m))) && !has(tokens[i + 1], /:[NA]/)) {
+                let a = i + 2;
+                while (((C10_ADVERBS.has(text(a)) && text(a) !== "un") || c10MentAdverb(tokens[a]) || ["tous", "toutes"].includes(text(a))) && a - i <= 5) {
+                    a++;
+                }
+                const adjective = tokens[a];
+                const after = tokens[a + 1];
+                if (adjective && !adjective.punct && adjReadings(adjective).length && !has(adjective, /:[GRDW]/) && !agrees(adjective, null, "p") && !C13_FIXED_ATTRIBUTE.has(adjective.lower)
+                    && (!after || after.punct || ["et", "ou", "mais", "pour", "quand", "avec", "depuis", "dans", "ce", "aujourd'hui"].includes(after.lower))) {
+                    const form = inflectAdjective(adjective, text(a - 1) === "toutes" ? "f" : ownGender(adjective), "p");
+                    if (form && form !== adjective.lower) {
+                        add(adjective, adjective.end, form, `L'adjectif se rapporte à « les », au pluriel : « ${form} ».`, "accord_attribut", "accord");
+                    }
+                }
+            }
+            // E9. « La couleur des rideaux envahis la pièce » → envahit : un complément d'objet suit et la phrase n'a pas
+            //     d'autre verbe, ce n'est donc pas un participe accordé avec « rideaux ».
+            if (["le", "la", "l'", "mon", "ma", "ton", "ta", "son", "sa", "notre", "votre", "leur", "ce", "cet", "cette", "un", "une"].includes(token.lower) && sentenceStart(i) === i) {
+                const body = groupBody(i + 1);
+                let e = body ? body.end : -1;
+                for (let n = 0; e > 0 && n < 3; n++) {
+                    const c = complementEnd(e);
+                    if (c < 0) {
+                        break;
+                    }
+                    e = c;
+                }
+                // (Le participe a pu être pris dans le groupe du complément.)
+                const at = e > 0 && has(tokens[e - 1], /:Q/) && has(tokens[e - 1], /:[12]s/) ? e - 1 : e;
+                const verb = tokens[at];
+                const compound = e > 0 && tokens.slice(i, at).some((t) => AVOIR_FORMS.has(t.lower) || BE_FORMS.has(t.lower));  // « le moral en a pris un coup »
+                const finite = body && verb && !compound && at > body.head + 1 && !verb.punct ? morph(verb).filter((m) => finiteRe.test(m)) : [];
+                const object = tokens[at + 1];
+                if (finite.length && has(verb, /:Q/) && finite.every((m) => /:[12]s/.test(m) && !/:3[sp]/.test(m)) && !has(verb, /:[NG]/) && !COLLECTIVE_FR.has(text(body.head))
+                    && object && ["le", "la", "l'", "les", "son", "sa", "ses", "leur", "leurs", "un", "une", "nos", "notre", "vos", "votre", "mon", "ma", "mes"].includes(object.lower) && !TIME_NOUNS.has(text(at + 2)) && has(tokens[at + 2], /:[NA]/)
+                    && !tokens.slice(at + 2, sentenceEnd(i)).some((t) => !t.punct && has(t, finiteRe) && !has(t, /:[NA]/))) {
+                    const forms = personForms(finite[0], ":3s", verb.lower, tokens, at);
+                    if (forms.length) {
+                        add(verb, verb.end, forms, `Le sujet « ${token.text} ${tokens[body.head].text} » est au singulier, 3e personne : « ${forms[0]} ».`, "accord_sujet_loin", "conjugaison");
+                    }
+                }
+            }
+            // E10. « Chacun ont son avis » → a : « chacun », seul sujet, est au singulier.
+            if (["chacun", "chacune"].includes(token.lower) && sentenceStart(i) === i) {
+                const verb = tokens[i + 1];
+                const entry = c11acPluralVerb(verb);
+                const forms = entry ? personForms(entry, ":3s", verb.lower, tokens, i + 1) : [];
+                if (forms.length) {
+                    add(verb, verb.end, forms, `« ${token.text} » est au singulier : « ${forms[0]} ».`, "accord_sujet_verbe", "conjugaison");
+                }
+            }
+            // E11. « Joyeuse fêtes à tous » → Joyeuses : adjectif en tête d'une formule, collé à un nom au pluriel.
+            const wish = tokens[i + 1];
+            if (sentenceStart(i) === i && wish && token.lower !== "autre" && !wish.punct && adjReadings(token).length && morph(token).every((m) => /:A/.test(m)) && !agrees(token, null, "p") && !has(wish, /:[AGQ]|:3[sp]/) && has(wish, /:N[^/]*:p/) && !has(wish, /:N[^/]*:[si]/)
+                && (C10_PRENOMINAL.test(token.lower) || /eu(?:x|se)$/.test(token.lower))) {
+                const form = inflectAdjective(token, genderOf(wish) ?? ownGender(token), "p");
+                if (form && form !== token.lower) {
+                    add(token, token.end, /^\p{Lu}/u.test(token.text) ? form[0].toUpperCase() + form.slice(1) : form, `L'adjectif s'accorde avec « ${wish.text} » : « ${form} ».`, "accord_nom_adjectif", "accord");
+                }
+            }
             // E6. « Une dizaine de minutes suffis » → suffisent : derrière un nom de quantité, le pluriel et le
             //     singulier se disent, pas la 1re ni la 2e personne.
             if (["un", "une", "la", "le"].includes(token.lower) && COLLECTIVE_FR.has(text(i + 1)) && ["de", "d'", "des"].includes(text(i + 2)) && sentenceStart(i) === i) {
