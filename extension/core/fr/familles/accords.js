@@ -173,6 +173,11 @@ Homophones.famille("accords", (outils) => {
     // invariables (« je les ai eus bon marché »).
     const C13_OBJECT_ATTRIBUTE = new Set(["vouloir", "trouver", "rendre", "croire", "juger", "estimer", "préférer", "garder", "laisser", "imaginer", "savoir", "sentir", "supposer", "penser", "servir", "aimer"]);
     const C13_FIXED_ATTRIBUTE = new Set(["cher", "bon", "possible", "nécessaire", "utile", "fort", "haut", "bas", "clair", "ferme"]);
+    // Adjectifs qui vont par paires opposées, ou qui classent : au singulier derrière un pluriel, ils peuvent désigner
+    // une chose chacun (« des versions longue et courte », « des textes ancien et moderne », « des codes civil et pénal »).
+    const C13_CONTRASTS = new Set(["long", "court", "grand", "petit", "gros", "haut", "bas", "large", "étroit", "chaud", "froid", "tiède", "sec", "humide", "lent", "rapide", "fort", "faible", "lourd", "léger", "simple", "double", "triple", "complexe", "composé", "public", "privé", "ouvert", "fermé", "droit", "gauche", "premier", "second", "dernier", "prochain", "plein", "creux", "vide", "direct", "indirect", "jeune", "vieux", "âgé", "riche", "pauvre", "mince", "épais", "clair", "foncé", "sombre", "doux", "amer", "salé", "sucré", "interne", "externe", "civil", "mobile", "fixe", "liquide", "gazeux", "solide", "convexe", "concave", "majeur", "mineur", "ancien", "moderne", "contemporain", "nouveau", "récent", "futur", "passé", "présent", "actuel", "classique", "bon", "mauvais", "vrai", "faux", "écrit", "oral", "nord", "sud", "est", "ouest", "pair", "impair", "religieux", "laïc", "laïque", "grec", "turc", "russe", "belge", "suisse", "corse", "arabe", "turque", "espagnol", "allemand", "dur", "mou", "cru", "cuit", "blanc", "singulier", "pluriel", "bref", "avant", "arrière", "gratuit", "payant", "vivant", "mort", "montant", "descendant", "entrant", "sortant", "gagnant", "perdant", "abstrait", "concret", "libre", "commun"]);
+    const C13_RELATIONAL = /(?:al|el|ique|aire|ien|éen|ais|ois|ain|in|if|eur|ier)$/;
+    const C13_STATES = (entry) => C12AC_STATES.has(lemmaOf(entry));
     // Nuances qui rendent une couleur invariable.
     const C13_SHADES = new Set(["clair", "foncé", "cassé", "vif", "pâle", "sombre", "marine", "ciel", "pomme", "bouteille", "nuit", "perle", "olive", "roi", "sapin", "anthracite", "canard", "citron", "bordeaux", "ardoise"]);
     const C13_NUMBERS = /^(?:quatorze|seize|soixante|cents|vingts|(?:dix|vingt|trente|quarante|cinquante|soixante|quatre)-\p{L}+(?:-\p{L}+)*)$/u;
@@ -1040,6 +1045,20 @@ Homophones.famille("accords", (outils) => {
                 previous = k;
             }
         };
+        // Campagne 13 : adjectif détaché vers le sujet, « Elle quitta les lieux fière et droite », « Il regardait ses
+        // sœurs inquiet » : il a le genre du pronom sujet et pas celui du nom pluriel d'à côté. Au masculin, qui est
+        // aussi la forme qu'on laisse par oubli (« Il peint des maisons blanc »), seulement un adjectif d'état.
+        const c13Detached = (i) => {
+            let n = i - 1;
+            while (n > 0 && (["et", "mais"].includes(text(n)) || (adjReadings(tokens[n]).length > 0 && !has(tokens[n], /:N[^/]*:p/) && agrees(tokens[n], null, "s")))) {
+                n--;
+            }
+            const gender = genderOf(tokens[n]);
+            const lead = text(sentenceStart(i));
+            const own = lead === "elle" ? "f" : lead === "il" ? "m" : null;
+            return !!own && !!gender && own !== gender && has(tokens[n], /:N[^/]*:p/) && agrees(tokens[i], own, "s") && !agrees(tokens[i], gender, "s")
+                && (own === "f" || C12AC_STATES.has(text(i)) || adjReadings(tokens[i]).some((m) => C12AC_STATES.has(lemmaOf(m))));
+        };
         const c13PastCopula = (v) => {
             let k = v + 1;
             while (C10_ADVERBS.has(text(k)) && text(k) !== "un") {
@@ -1128,7 +1147,7 @@ Homophones.famille("accords", (outils) => {
             complementEnd, looseHead, excludedHead, groupAt, pluralSubject, opensClause, verbEntry, singularVerb,
             verbish, opensGroup, groupBefore,
             c11acTimeLead, c11acGroupEnd, c11acClauseTail, c11acRelative, c11acIncise, c11acPluralSubject, c11acSingularSubject, c11acSingularOpens, c11acPluralVerb, c11acInvertedAfter, c11acAttribute,
-            thirdFinite, c13Tail, c13SingularSubject, c13AfterEt, c13PastCopula
+            thirdFinite, c13Tail, c13SingularSubject, c13AfterEt, c13PastCopula, c13Detached
         };
     }
 
@@ -1151,7 +1170,7 @@ Homophones.famille("accords", (outils) => {
             complementEnd, looseHead, excludedHead, groupAt, pluralSubject, opensClause, verbEntry, singularVerb,
             verbish, opensGroup, groupBefore,
             c11acTimeLead, c11acGroupEnd, c11acClauseTail, c11acRelative, c11acIncise, c11acPluralSubject, c11acSingularSubject, c11acSingularOpens, c11acPluralVerb, c11acInvertedAfter, c11acAttribute,
-            thirdFinite, c13Tail, c13SingularSubject, c13AfterEt, c13PastCopula
+            thirdFinite, c13Tail, c13SingularSubject, c13AfterEt, c13PastCopula, c13Detached
         } = c10AccordsTools(tokens);
 
         tokens.forEach((token, i) => {
@@ -1903,7 +1922,7 @@ Homophones.famille("accords", (outils) => {
             }
         };
         const {
-            text, finiteRe, sentenceStart, sentenceEnd, isNumber, verbEntry, c11acPluralVerb, c11acAttribute, c13PastCopula, groupBody, complementEnd, adjReadings, agrees, genderOf, ownGender
+            text, finiteRe, sentenceStart, sentenceEnd, isNumber, verbEntry, c11acPluralVerb, c11acAttribute, c13PastCopula, c13Detached, groupBody, complementEnd, adjReadings, agrees, genderOf, ownGender
         } = c10AccordsTools(tokens);
         const isDet = (t) => !!t && !t.punct && (ALL_DETS.has(t.lower) || ["des", "au", "aux"].includes(t.lower) || C13_SINGULAR_DETS.has(t.lower) || isNumber(t));
         const third = (t, number) => !!t && !t.punct && morph(t).some((m) => finiteRe.test(m) && new RegExp(`:3${number}`).test(m));
@@ -2037,6 +2056,78 @@ Homophones.famille("accords", (outils) => {
             }
         };
 
+        // E12. Deux adjectifs ou plus, coordonnés, restés tous au singulier derrière un nom au pluriel : « des histoires
+        //      drôle et émouvante » → drôles, émouvantes. Grammalecte et D1 s'abstiennent, à cause des adjectifs
+        //      distribués (« des versions longue et courte », « les langues française et anglaise ») : ceux-là
+        //      opposent ou classent, et on les épargne.
+        const contrasts = (t) => adjReadings(t).some((m) => C10_COLORS.has(lemmaOf(m)) || C13_CONTRASTS.has(lemmaOf(m)) || C13_RELATIONAL.test(lemmaOf(m)));
+        // « des articles défini et indéfini » : l'un est le contraire de l'autre.
+        const opposed = (list) => list.some((a) => list.some((b) => a !== b && /^(?:i[nmlr]|non-?|mal|dé|dis|anti|sur|sous)$/.test(b.lower.endsWith(a.lower) ? b.lower.slice(0, -a.lower.length) : "")));
+        // Adjectif qui juge ou décrit (« agréable », « émouvant », « tortueux ») : il ne distribue guère.
+        const descriptive = (t) => /(?:able|ible|eux|ant)$/.exec(lemmaOf(adjReadings(t)[0]))?.[0] ?? null;
+        const twoAdjectives = (token, i) => {
+            // (Derrière « les », « ses »…, l'adjectif se détache trop souvent vers le sujet ou distribue : « Il quitta
+            // ses amis déçu et amer », « les marchés immobilier et financier ».)
+            if (!["des", "quelques", "plusieurs"].includes(token.lower)) {
+                return;
+            }
+            let h = i + 1;
+            while (h - i <= 2 && tokens[h] && C10_PRENOMINAL.test(text(h)) && agrees(tokens[h], null, "p")) {
+                h++;
+            }
+            const head = tokens[h];
+            if (!head || head.punct || !has(head, /:N[^/]*:p/) || !pluralNoun(head) || has(head, /:[GRDMB]/)) {
+                return;
+            }
+            const adverb = (k) => (C10_ADVERBS.has(text(k)) && text(k) !== "un") || c10MentAdverb(tokens[k]);
+            const single = (t) => !!t && !t.punct && adjReadings(t).length > 0 && !has(t, /:[GRDB]/) && !agrees(t, null, "p") && !/^\p{Lu}/u.test(t.text);
+            const list = [];
+            let k = h + 1;
+            let joined = false;
+            let certain = false;
+            for (let n = 0; n < 4; n++) {
+                while (adverb(k)) {
+                    k++;
+                    certain = true;
+                }
+                if (!single(tokens[k])) {
+                    return;
+                }
+                list.push(tokens[k]);
+                k++;
+                if (joined || !["et", "mais", ","].includes(text(k))) {
+                    break;
+                }
+                joined = text(k) !== ",";
+                certain ||= text(k) === "mais";
+                k++;
+            }
+            const next = tokens[k];
+            if (list.length < 2 || !joined || list.every(contrasts) || opposed(list)
+                // Un « mais » ou un adverbe de degré (« fade et trop salé ») exclut deux choses distinctes ; sinon il
+                // faut un adjectif qui décrit et aucun qui oppose (« des traductions littérale et libre » reste).
+                || (!certain && (list.some(contrasts) || !list.some(descriptive) || (list.every(descriptive) && new Set(list.map(descriptive)).size === 1))) || list.every((t) => adjReadings(t).some((m) => C13_STATES(m)))) {
+                return;
+            }
+            if (next && !next.punct && !C12AC_CLOSERS.has(next.lower) && !PREPOSITIONS.has(next.lower) && !CLITICS.has(next.lower) && (!has(next, finiteRe) || has(next, /:[NA]/))) {
+                return;
+            }
+            // Un nom ou un pronom placé avant peut porter les adjectifs (« la maison des voisins, calme et discret »,
+            // « un homme avec des lunettes, grand et maigre »), sauf si le groupe est le complément du verbe.
+            const before = tokens[i - 1];
+            const direct = !before || before.punct || ["et", "ou", "mais", "que", "qu'", "avec"].includes(before.lower) || has(before, finiteRe) || has(before, /:[QY]/);
+            const carried = tokens.slice(sentenceStart(i), i).some((t) => has(t, /:N[^/]*:[si]/) && !has(t, /:[GRDV]/) && list.every((a) => agrees(a, genderOf(t), "s")));
+            if (!direct || (carried && !(before && has(before, finiteRe)))) {
+                return;
+            }
+            const gender = genderOf(head);
+            for (const t of list) {
+                const form = inflectAdjective(t, gender ?? ownGender(t), "p");
+                if (form && form !== t.lower) {
+                    add(t, t.end, form, `L'adjectif se rapporte à « ${token.text} ${head.text} », au pluriel : « ${form} ».`, "accord_groupe_sujet", "accord");
+                }
+            }
+        };
         // Pluriel régulier d'un nom, vérifié dans le dictionnaire.
         const nounPlural = (t) => [`${t.lower}s`, `${t.lower}x`, t.lower.replace(/al$/, "aux")].find((f) => f !== t.lower && morph({ text: f, punct: false }).some((m) => /:N[^/]*:p/.test(m)));
         // E5. Groupe nominal : ce que ni Grammalecte ni les règles D ne voient.
@@ -2057,6 +2148,18 @@ Homophones.famille("accords", (outils) => {
                     if (forms.length) {
                         add(tokens[v], tokens[v].end, forms, `Le sujet « ${form} ${next.text} » est au pluriel : « ${forms[0]} ».`, "accord_sujet_verbe", "conjugaison");
                     }
+                }
+            }
+            // « Divers raisons » → Diverses ; « Tel sont les faits » → Tels.
+            if (token.lower === "divers" && next && !next.punct && has(next, /:N[^/]*:p/) && !has(next, /:[AGRD]/) && genderOf(next) === "f") {
+                add(token, token.end, token.text === "divers" ? "diverses" : "Diverses", `Devant « ${next.text} », féminin : « diverses ».`, "accord_groupe_sujet", "accord");
+            }
+            if (/^tel(?:le)?s?$/.test(token.lower) && sentenceStart(i) === i && ["sont", "étaient", "furent", "seront", "seraient"].includes(text(i + 1)) && C10_PLURAL_DETS.has(text(i + 2))) {
+                const body = groupBody(i + 3);
+                const gender = body && genderOf(tokens[body.head]);
+                const form = gender === "f" || (!gender && /^telle/.test(token.lower)) ? "telles" : "tels";
+                if (body && form !== token.lower) {
+                    add(token, token.end, /^\p{Lu}/u.test(token.text) ? form[0].toUpperCase() + form.slice(1) : form, `« ${form} » s'accorde avec le sujet placé après le verbe, « ${tokens[body.head].text} ».`, "accord_groupe_sujet", "accord");
                 }
             }
             // « libérée de tous véhicule » → tout : derrière une préposition, sans article, au singulier.
@@ -2152,6 +2255,13 @@ Homophones.famille("accords", (outils) => {
                 c13Retire(token, /_accord_sujet_verbe$/);
             }
             nounGroup(token, i);
+            twoAdjectives(token, i);
+            // (Grammalecte et les autres règles accordaient l'adjectif détaché avec le nom voisin.)
+            if (adjReadings(token).length && c13Detached(i)) {
+                c13Retire(token, /_accord_(?:nom_adjectif|adjectif_nom)$/);
+                // (Le nom d'à côté aussi : « Elle retrouva ses parents émue » → « parentes ».)
+                outils.currentResults.vetoes.push({ start: tokens[i - 1].start, end: token.end, rule: /gn_/, inside: true });
+            }
             // E7. « Trop de voiture circulent » → voitures : le verbe au pluriel dit que le nom se compte ;
             //     Grammalecte corrigeait le verbe. Pas « monde » (« Beaucoup de monde sont venus » → est).
             if (C10_QUANTITY_ADVERBS.has(token.lower) && ["de", "d'"].includes(text(i + 1)) && (i === 0 || tokens[i - 1].punct || C10_OPENERS.has(text(i - 1)))) {
@@ -2164,7 +2274,7 @@ Homophones.famille("accords", (outils) => {
                 const plural = noun && !noun.punct && has(noun, /:N[^/]*:s/) && !has(noun, /:N[^/]*:[pi]/) && !has(noun, /:[GRDM]/) && noun.lower !== "monde" ? nounPlural(noun) : null;
                 const verb = tokens[v];
                 // (« Beaucoup de blé avaient été vendu » : le participe au singulier dit que c'est le verbe qui est fautif.)
-                const mass = [v + 1, v + 2, v + 3].some((k) => tokens[k] && has(tokens[k], /:Q[^/]*:m:s/) && !["été", "eu", "pu", "dû", "su", "voulu", "fait"].includes(text(k)));
+                const mass = [v + 1, v + 2, v + 3].some((k) => tokens[k] && has(tokens[k], /:Q[^/]*:s/) && !agrees(tokens[k], null, "p") && (text(k - 1) === "été" || (BE_FORMS.has(text(k - 1)) && text(k) !== "été")));
                 if (plural && verb && !mass && !verb.punct && has(verb, /:3p/) && !has(verb, /:3s/) && !has(verb, /:[NAG]/)) {
                     add(noun, noun.end, plural, `Le verbe « ${verb.text} » est au pluriel : on compte plusieurs choses, « ${token.text} ${tokens[i + 1].text}${/'$/.test(tokens[i + 1].text) ? "" : " "}${plural} ».`, "accord_groupe_sujet", "accord");
                     outils.currentResults.vetoes.push({ start: verb.start, end: verb.end, rule: /conj_/, inside: true });
@@ -2558,7 +2668,7 @@ Homophones.famille("accords", (outils) => {
         const hint = (token, form) => outils.currentResults.hints.push({ start: token.start, end: token.end, suggestions: [form] });
         const {
             text, finiteRe, pureFinite, genderOf, adjReadings, agrees, ownGender, isNumber, labelOf, boundary, sentenceStart, sentenceEnd, nominal,
-            looseHead, c11acSingularOpens, c11acPluralVerb, c11acInvertedAfter
+            looseHead, c11acSingularOpens, c11acPluralVerb, c11acInvertedAfter, c13Detached
         } = c10AccordsTools(tokens);
         const lowerWord = (t) => !!t && !t.punct && /^\p{Ll}/u.test(t.text);
         const startsSoft = (t) => /^[aeiouyhâàäéèêëîïôöûüœæ]/i.test(t.text);
@@ -2617,7 +2727,7 @@ Homophones.famille("accords", (outils) => {
         // D1. Adjectif placé après son nom.
         const adjectiveAfterNoun = (i) => {
             const w = tokens[i];
-            if (!lowerWord(w) || i < 2 || w.text.includes("-") || !adjReadings(w).length) {
+            if (!lowerWord(w) || i < 2 || w.text.includes("-") || !adjReadings(w).length || c13Detached(i)) {
                 return;
             }
             const telQue = /^tel(?:le)?s?$/.test(w.lower) && ["que", "qu'"].includes(text(i + 1));
@@ -2797,7 +2907,9 @@ Homophones.famille("accords", (outils) => {
             }
             // Adjectifs distributifs : « les langues française et anglaise », « les drapeaux bleu et blanc ».
             const partner = ["et", "ou", ","].includes(next?.text.toLowerCase()) ? tokens[i + 2] : null;
-            if (partner && !partner.punct && adjReadings(partner).length && adjNumber(partner) === "s" && number === "p") {
+            // (Campagne 13 : « les gouvernements belge et néerlandais », dont le second a la même forme au pluriel.)
+            const sameForm = (t) => adjReadings(t).some((m) => /:i/.test(m) && C13_RELATIONAL.test(lemmaOf(m)));
+            if (partner && !partner.punct && adjReadings(partner).length && (adjNumber(partner) === "s" || sameForm(partner)) && number === "p") {
                 return;
             }
             // Adjectif au pluriel après des noms coordonnés (« l'expérience et la connaissance inhérentes »).
