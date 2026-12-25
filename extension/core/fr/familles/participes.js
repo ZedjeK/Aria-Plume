@@ -2965,8 +2965,9 @@ Homophones.famille("participes", (outils) => {
             }
         };
         tokens.forEach((token, i) => {
-            if (token.punct || !isParticiple(token) || !/^\p{Ll}/u.test(token.text) || has(token, /:[WDG]/) || line[token.end] === "-") {
-                return;
+            if (token.punct || !isParticiple(token) || !/^\p{Ll}/u.test(token.text) || has(token, /:[WDG]/) || line[token.end] === "-"
+                || (text(i + 1) === "par" && text(i + 2) === token.lower) || (text(i - 1) === "par" && text(i - 2) === token.lower)) {
+                return;  // « partie par partie » : un nom
             }
             const lower = token.lower;
             const entry = participleEntry(token);
@@ -3029,7 +3030,7 @@ Homophones.famille("participes", (outils) => {
                 }
                 if (group.number === "p" && (place || opened) && (DET_PLUR.has(text(i + 1)) || QUANTITY_DETS.has(text(i + 1)) || C10_NUMERAL.test(text(i + 1)))) {
                     const after = c11ppGroup(tokens, i + 1, to);
-                    if (after && after.number === "p" && !isTimeComplement(tokens, i + 1) && !c10Agrees(token, after.gender, "p") && !(reflexive && !c13ppTransitive(lemma))) {
+                    if (after && after.number === "p" && !isTimeComplement(tokens, i + 1) && !c10Agrees(token, after.gender, "p") && !(reflexive && (!c13ppTransitive(lemma) || C12PP_BODY_PARTS.has(text(after.head))))) {
                         add(token, c10Forms(token, after.gender, "p"), `${MESSAGES.attribut} placé après lui, « ${span(after.s, after.head + 1)} » : « % ».`, "accord_attribut");
                     }
                 }
@@ -3161,7 +3162,8 @@ Homophones.famille("participes", (outils) => {
                     }
                     const q = from + n;
                     // « si nombreux qu'ils aient été, ils n'ont servi à rien » : « que » a déjà son verbe.
-                    if (tokens.slice(q, a).some((t) => t.text === ",") && c13ppBalanced(tokens, q + 1, a) < 0) {
+                    // « une chose qu'il voit, utilise ou a demandée » : verbes coordonnés, « que » les complète tous.
+                    if (!["et", "ou", "puis", "mais", ","].includes(text(c)) && tokens.slice(q, a).some((t) => t.text === ",") && c13ppBalanced(tokens, q + 1, a) < 0) {
                         return false;
                     }
                     const p = text(q) && tokens[q - 1];
@@ -3211,6 +3213,10 @@ Homophones.famille("participes", (outils) => {
                     }
                     open += c11ppFiniteVerb(tokens[opening - 1]) && !has(tokens[opening - 1], /:[GM]/) ? 1 : 0;
                     opening--;
+                    // « La lettre brève et le ton sec l'ont surpris » : sans verbe avant « et », deux sujets.
+                    if (text(opening - 1) === "et" && !tokens.slice(from, opening - 1).some((t) => t.punct || c11ppFiniteVerb(t))) {
+                        opening--;
+                    }
                 }
                 const seen = c13ppNominals(tokens, Math.max(0, opening - 2 * C13PP_REACH), opening).map((n) => ({ ...n, gender: c13ppGender(tokens, n) }));
                 // Un nom propre ou inconnu peut être le mot repris (« Kaito tel qu'on l'a laissé »).
@@ -3257,7 +3263,12 @@ Homophones.famille("participes", (outils) => {
                     const cleft = n && ["est", "était", "sera"].includes(text((n.s ?? n.k) - 2)) && (C10_PREPS.has(text((n.s ?? n.k) - 1)) || PREPOSITIONS.has(text((n.s ?? n.k) - 1)));
                     const bare = n && has(tokens[n.k], /:V/) && !(n.s < n.k);
                     const chain = c13ppNominals(tokens, from, que, true);
-                    const unsafe = !isSure && (chain.some((x) => x.k >= (n?.s ?? n?.k ?? 0) && c10Agrees(token, x.gender, x.number)) || chain.at(-1)?.k !== (n?.k ?? -1) && !chain.at(-1)?.link || c11ppTimeLike(tokens[n?.k])
+                    // « un appartement près de la gare qu'il a rénové », « un livre sur la mer que j'ai lu » : le groupe
+                    // complète un nom placé avant, qui est peut-être l'antécédent.
+                    const start = n?.s ?? n?.k ?? 0;
+                    const completes = C10_PREPS.has(text(start - 1)) || PREPOSITIONS.has(text(start - 1)) || ["du", "des", "au", "aux"].includes(text(start));
+                    const reach = (x) => x.k >= start || (completes && !tokens.slice(x.k + 1, start).some((t) => t.punct || c10FiniteOnly(t)));
+                    const unsafe = !isSure && (chain.some((x) => reach(x) && c10Agrees(token, x.gender, x.number)) || chain.at(-1)?.k !== (n?.k ?? -1) && !chain.at(-1)?.link || c11ppTimeLike(tokens[n?.k])
                         || !(n?.s < n?.k) || ["un", "une", "peu", "nombre"].includes(text((n?.s ?? 1) - 1)));
                     // « c'est aux femmes que tu m'as présenté » : « m' » est le complément direct.
                     const other = ["à", "aux", "au"].includes(text((n?.s ?? n?.k) - 1)) || ["aux", "au"].includes(text(n?.s ?? n?.k));
@@ -3356,7 +3367,9 @@ Homophones.famille("participes", (outils) => {
                 const listed = g && nouns[0]?.bare !== false && !C11PP_DETS[text(g.s)] && g.s > from && text(g.s - 1) === "," && c10Agrees(token, "m", "s") && (!next || next.punct);
                 const collective = label || listed || g && g.nouns.some((n) => C11PP_COLLECTIVE.has(text(n.k)) || C11PP_COLLECTIVE.has(text(n.k).replace(/s$/, "")) || c11ppTimeLike(tokens[n.k]));
                 if (nouns.length && !attached && !(finite && !isSure) && nouns.every((n) => n.gender || n.number === "p") && !collective && !g.nouns.some((n) => c10Agrees(token, c13ppGender(tokens, n), n.number)) && !nouns.some((n) => c10Agrees(token, n.gender, n.number))
-                    && !(coordinated && c10Agrees(token, null, "p"))) {
+                    && !(coordinated && c10Agrees(token, null, "p"))
+                    // « Des articles défini et indéfini », « des collègues déçu et amer » : un singulier chacun.
+                    && !(["et", "ou"].includes(text(i + 1)) && nouns.every((n) => n.number === "p" && c10Agrees(token, n.gender, "s") && has(tokens[i + 2], /:[AQ]/) && c10Agrees(tokens[i + 2], n.gender, "s")) && !isSure)) {
                     const others = ((verbBefore && !indefinite) || compound || complement) && !isSure ? c13ppNominals(tokens, from, g.s, true) : [];
                     if (!others.some((n) => c10Agrees(token, n.gender, n.number))) {
                         // Plusieurs noms : celui du nombre écrit d'abord (« base de données redémarré » → redémarrée).
@@ -3440,6 +3453,12 @@ Homophones.famille("participes", (outils) => {
 
         // Le tour 1 met au pluriel sans genre (« basculé » → basculés, basculées) un participe dont le tour 2
         // sait lire le sujet : le genre trouvé passe devant.
+        // V3. « résultat partie par partie », « ligne par ligne » : le nom répété n'est ni participe ni adjectif.
+        tokens.forEach((t, i) => {
+            if (!t.punct && text(i + 1) === "par" && text(i + 2) === t.lower && has(t, /:N/)) {
+                vetoes.push({ start: t.start, end: t.end, rule: /gn_|accord_/ }, { start: tokens[i + 2].start, end: tokens[i + 2].end, rule: /gn_|accord_/ });
+            }
+        });
         c13ppGenderFirst(tokens, results);
         c13ppAgreement(tokens, push, line, new Set());
 

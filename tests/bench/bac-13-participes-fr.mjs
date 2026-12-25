@@ -504,4 +504,11 @@ export const textes = [
     j("attribut-neuf2", "Il a repeint la chambre, et ranger le garage prendra du temps."),
     j("attribut-neuf2", "La ville où est né mon grand-père a bien changé."),
     j("attribut-neuf2", "Les élèves se sont tenus prêts."),
+    // Vues sur des phrases réelles, hors des séries (assemblage).
+    j("assemblage", "Il a trouvé un appartement près de la gare qu'il a rénové."),
+    j("assemblage", "C'est un restaurant près des quais que mon frère a découvert."),
+    j("assemblage", "Elle garde une chose qu'il voit, utilise ou a demandée."),
+    j("assemblage", "C'est la voiture qu'il conduit, entretient et a payée."),
+    j("assemblage", "Le résultat partie par partie est affiché."),
+    j("assemblage", "Une règle à part épargne le complément placé après (« se sont lavé les mains »)."),
 ];

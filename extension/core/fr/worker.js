@@ -1496,8 +1496,9 @@ function addHomophones(line, grammar) {
     // Campagne 10 : participe mis au pluriel sans connaître le genre (« Les VLAN 10, 20 et 30 seront
     // basculé ») : cède aussi la place à Grammalecte, sans changer l'ordre de ses propositions.
     // Campagne 13 : une règle de conjugaison qui dit la même chose que Grammalecte (« rien ne vous obliges » : oblige)
-    // lui laisse sa faute, sur laquelle s'appuie la recherche d'un homophone voisin (voir « _voisin »).
-    const same = (h) => /_c13_personne_temps_choisi$/.test(h.rule) && grammar.some((e) => e.start === h.start && e.end === h.end && e.suggestions[0]?.toLowerCase() === h.suggestions[0].toLowerCase());
+    // lui laisse sa faute, sur laquelle s'appuie la recherche d'un homophone voisin (voir « _voisin ») ; de même un
+    // participe retrouvé (« Les enfants sont partit a la plage » : partis, et « a » → à).
+    const same = (h) => /_(?:c13_personne_temps_choisi|participe_accorde)$/.test(h.rule) && grammar.some((e) => e.start === h.start && e.end === h.end && e.suggestions[0]?.toLowerCase() === h.suggestions[0].toLowerCase());
     const weak = (h) => WEAK.test(h.rule) || /_ppas_pluriel$/.test(h.rule) || same(h);
     const found = all.filter((h) => !weak(h) || !grammar.some((e) => e.start < h.end && e.end > h.start));
     // Accords de la campagne 10 qui ont cédé la place à Grammalecte : ils serviront à classer ses
