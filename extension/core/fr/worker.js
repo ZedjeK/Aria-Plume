@@ -3067,6 +3067,17 @@ function capitalAtStart(line, previous) {
     if (/\p{Lu}/u.test(word)) {
         return null;
     }
+    // Campagne 13 : un identifiant en plusieurs morceaux (« aria-codage : … », « tauri-build compile ») garde sa minuscule
+    // comme un mot inconnu ; un composé du dictionnaire (« après-midi ») ou un verbe et son pronom (« est-ce ») prennent la majuscule.
+    if (/^\p{L}+-/u.test(match[1]) && !spellChecker.isValid(match[1]) && !/-(?:t-)?(?:je|tu|il|elle|on|nous|vous|ils|elles|ce|moi|toi|le|la|les|lui|leur|y|en|ci|là)$/.test(match[1])) {
+        return null;
+    }
+    // Un mot ou une locution cités en tête (« « que » après l'adjectif : … ») : une mention, pas le début d'une phrase.
+    // Une citation de quatre mots ou plus, qui finit par une ponctuation, ou suivie de « dit-il », en est une.
+    const cited = /^\s*[«“]\s*([^«»“”]*?)\s*[»”]\s*(\S.*)/u.exec(line);
+    if (cited && !/[.!?…,]$/.test(cited[1]) && cited[1].split(/\s+/).length <= 3 && !/^,?\s*(?:\p{L}+\s)?\p{L}+-(?:t-)?(?:je|il|elle|on|ils|elles)(?![\p{L}-])/u.test(cited[2])) {
+        return null;
+    }
     let capital = word[0].toUpperCase() + word.slice(1);
     if (!spellChecker.isValid(capital) && word.length <= 3 && spellChecker.isValid(word.toUpperCase())) {
         capital = word.toUpperCase();  // « ok » → OK

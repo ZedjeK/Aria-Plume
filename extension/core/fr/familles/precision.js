@@ -790,6 +790,180 @@ Homophones.famille("precision", (outils) => {
         });
     }
 
+    // Campagne 13 : fausses alertes relevées sur la documentation et les textes d'interface du dépôt, puis vérifiées
+    // sur des textes courants. Un veto pour les remarques de Grammalecte ; pour celles d'Aria, on retire la remarque.
+    const C13_SAY = new Set(["dire", "redire", "expliquer", "annoncer", "préciser", "indiquer", "promettre", "demander", "signaler", "prévoir", "écrire", "montrer",
+        "mentionner", "souhaiter", "constater", "rappeler", "noter", "évoquer", "supposer", "craindre", "espérer", "raconter", "conseiller", "recommander"]);
+    const C13_ASKING = new Set(["savoir", "ignorer", "dire", "demander", "expliquer", "décider", "comprendre", "indiquer", "montrer"]);
+
+    function campagne13Precision(tokens, push, line) {
+        const vetoes = outils.currentResults.vetoes ?? [];
+        const veto = (token, rule, end = token.end) => vetoes.push({ start: token.start, end, rule });
+        const text = (k) => tokens[k]?.lower ?? "";
+        const word = (k) => !!tokens[k] && !tokens[k].punct;
+        const finite = (t) => has(t, /:V[^/]*:(?:Ip|Iq|Is|If|K|Sp|Sq)/);
+        const lemmas = (t) => morph(t).filter((m) => /:V/.test(m)).map(lemmaOf);
+        const determiner = (k) => DET_SING.has(text(k)) || DET_PLUR.has(text(k));
+        const clauseEdge = (k) => k < 0 || (tokens[k].punct && /^[.!?;:,…«»"“”(—–-]$/.test(tokens[k].text));
+        // Retire la remarque d'Aria posée exactement sur ce mot.
+        const drop = (token, rule) => {
+            for (let n = outils.currentResults.length - 1; n >= 0; n--) {
+                const found = outils.currentResults[n];
+                if (found.start === token.start && found.end === token.end && rule.test(found.rule)) {
+                    outils.currentResults.splice(n, 1);
+                }
+            }
+        };
+
+        // A. Code et formes doubles : « tauri::command » n'est pas une ponctuation en trop, « assis(e) », « allé(e)s » et
+        //    « prénom(s) » sont l'usage des formulaires.
+        for (const m of line.matchAll(/[\p{L}\d_]::(?=[\p{L}\d_])/gu)) {
+            vetoes.push({ start: m.index, end: m.index + m[0].length, rule: /^typo_ponctuation/ });
+        }
+        for (const m of line.matchAll(/\p{L}+\((?:e|s|es|ne|le|x)\)s?/gu)) {
+            vetoes.push({ start: m.index, end: m.index + m[0].length, rule: /_écriture_(?:épicène|invariable)/ });
+        }
+
+        tokens.forEach((token, i) => {
+            if (token.punct) {
+                return;
+            }
+            const lower = token.lower;
+            const prev = tokens[i - 1];
+            const next = tokens[i + 1];
+
+            // B. Mot cité (« Le « ne » oublié », « le mot « vous » suivi d'un verbe ») : la citation est un nom à elle seule,
+            //    le mot qui la suit ne se construit pas avec elle. Une citation d'un seul mot, ou qui finit par un mot
+            //    outil (« Aller à »). De même, le mot qui ouvre une citation ne s'accorde pas avec celui d'avant (« la
+            //    marque « téléchargé depuis Internet » »), ni le déterminant avec un titre (« ce « Dune » »).
+            //    Pas devant un pronom sujet : « « duré » on un complément » (→ ont) garde sa remarque.
+            if (prev && /^[»”]$/.test(prev.text) && !SUBJECTS.has(lower)) {
+                let open = i - 2;
+                while (open >= 0 && i - open <= 6 && !/^[«“»”]$/.test(tokens[open].text)) {
+                    open--;
+                }
+                const cited = open >= 0 && /^[«“]$/.test(tokens[open].text) ? tokens.slice(open + 1, i - 1).filter((t) => !t.punct) : [];
+                if (cited.length === 1 || (cited.length > 1 && !has(cited.at(-1), /:[NAVQ]/))) {
+                    veto(token, /^g\w*__(?:conf|conj|infi|ppas|gn|imp|vmode)_/);
+                }
+            }
+            if (prev && /^[«“]$/.test(prev.text) && word(i - 2) && has(tokens[i - 2], /:N/)) {
+                veto(token, /^g\w*__gn_/);
+            }
+            if (next && /^[«“]$/.test(next.text) && determiner(i)) {
+                veto(token, /^g\w*__gn_/);
+            }
+
+            // C. Numéro suivi d'un intitulé à majuscule (« 136 Cœur et interface », « Windows 11 Famille ») : le nombre ne
+            //    compte pas le nom.
+            if (/^\d+$/.test(lower) && word(i + 1) && /^\p{Lu}\p{Ll}/u.test(next.text)) {
+                veto(next, /__gn_nombre/, (word(i + 2) ? tokens[i + 2] : next).end);
+            }
+
+            // D. « le », « la », « les » pronoms devant un verbe qui a la forme d'un nom de l'autre genre : sujet inversé
+            //    après « comme » (« comme le demande sa mère », « comme les écrit Paul »), suite d'un récit après « puis »
+            //    (« Il ouvre la porte, puis le montre à son père »), infinitif après « ne … que » (« Il ne fait que le
+            //    lire »). « Il prend la clé, puis le porte s'ouvre » garde sa remarque : un verbe suit.
+            if (["le", "la", "les"].includes(lower) && next && word(i + 1)) {
+                const third = has(next, /:V[^/]*:(?:Ip|Iq|Is|If|K)[^/]*:3[sp]/);
+                const object = tokens[i + 2];
+                const inverted = text(i - 1) === "comme" && third && object && !object.punct && (determiner(i + 2) || /^\p{Lu}/u.test(object.text));
+                const told = text(i - 1) === "puis" && third && !(object && !object.punct && (finite(object) || (has(object, /:[NA]/) && !has(object, /:[GRDW]/))))
+                    && tokens.slice(0, i - 1).some((t) => has(t, /:V[^/]*:(?:Ip|Iq|Is|If|K)[^/]*:3[sp]/));
+                const restricted = ["que", "qu'"].includes(text(i - 1)) && has(next, /:Y/) && tokens.slice(Math.max(0, i - 5), i - 1).some((t) => ["ne", "n'"].includes(t.lower));
+                if (inverted || told || restricted) {
+                    veto(token, /^g\w*__gn_l(?:e|a|es)_/, next.end);
+                    drop(next, /_pluriel_nom$/);
+                }
+            }
+
+            // E. « C'est toi qui choisis », « C'est moi qui paie » : le verbe s'accorde avec « toi », « moi ».
+            if (lower === "qui" && next && ((text(i - 1) === "toi" && has(next, /:V[^/]*:2s/)) || (text(i - 1) === "moi" && has(next, /:V[^/]*:1s/)))) {
+                veto(next, /conf_qui_/);
+            }
+
+            // F. Groupe adjectif + nom qui qualifie un nom sans préposition (« un écran haute définition », « des pages
+            //    pleine hauteur », « un chargeur grande capacité ») : l'adjectif s'accorde avec le nom qui le suit, pas avec
+            //    celui d'avant. Un adjectif qui se place devant le nom, au singulier comme lui et du même genre.
+            if (word(i - 1) && noun(prev, null) && !determiner(i - 1) && next && word(i + 1) && has(token, /:A/) && (C10_PRENOMINAL.test(lower) || /^plein/.test(lower))
+                && noun(next, "s") && !finite(next) && !hasPlural(next) && !hasPlural(token)) {
+                const gender = /^\p{L}*e$/u.test(lower) ? /:N[^/]*:[fe](?=[:/])/ : /:N[^/]*:[me](?=[:/])/;
+                if (has(next, gender)) {
+                    veto(token, /^g\w*__gn_/, next.end);
+                }
+            }
+            //    « Droits administrateur », « sans droits administrateur » : le nom épithète est au singulier, celui qu'il
+            //    qualifie garde son pluriel, sauf derrière un déterminant singulier.
+            if (prev && !determiner(i - 1) && C12PR_EPITHETS.has(lower) && !hasPlural(token) && hasPlural(prev) && has(prev, /:N/) && !DET_SING.has(text(i - 2))) {
+                veto(prev, /^g\w*__gn_/);
+            }
+
+            // G. « une valeur nulle revient au départ » : l'adjectif après son nom, puis le verbe.
+            if (lower === "nulle" && prev && has(prev, /:N[^/]*:f:s/) && next && finite(next)) {
+                veto(token, /gn_nulle/, next.end);
+            }
+
+            // H. « cent un moutons », « mille un contes » : « un » finit le nombre.
+            if (["un", "une"].includes(lower) && ["cent", "mille"].includes(text(i - 1)) && next && hasPlural(next)) {
+                veto(token, /__gn_une?_/, next.end);
+            }
+
+            // I. « puis » l'adverbe (« Ouvre le menu, puis choisis », « rapatriés puis remis à zéro ») n'est le verbe pouvoir
+            //    qu'après « je » ; « de plus en plus espacées » : une locution, pas « de » + infinitif.
+            if ((text(i - 1) === "puis" && !["je", "ne", "n'"].includes(text(i - 2))) || (["plus", "moins"].includes(text(i - 1)) && text(i - 2) === "en" && ["plus", "moins"].includes(text(i - 3)))) {
+                drop(token, /_prep_infinitif$/);
+            }
+
+            // J. « Je sais comment vous parler et quand vous laisser », « Elle voudrait savoir quand vous rappeler » : question
+            //    indirecte à l'infinitif, « vous » est le complément. Le verbe demande un complément direct et rien ne le
+            //    suit ; « quand vous mangez du pain » garde sa remarque.
+            if (text(i - 1) === "vous" && text(i - 2) === "quand" && has(token, /:V\w*t[^/]*:Y/) && !word(i + 1)
+                && tokens.slice(Math.max(0, i - 10), i - 2).some((t) => !t.punct && lemmas(t).some((l) => C13_ASKING.has(l)))) {
+                drop(token, /_vous_infinitif$/);
+            }
+
+            // K. « Tu passes ton permis » : juste après un verbe et son sujet, un déterminant, pas « t'ont ».
+            if (["mon", "ton"].includes(lower) && prev && finite(prev) && ["je", "j'", "tu", "il", "elle", "on"].includes(text(i - 2))) {
+                drop(token, /_homophone_courant$/);
+            }
+
+            // L. « La facture, comme je vous l'ai dit, est fausse », « ainsi qu'on me l'a expliqué » : « l' » reprend toute
+            //    la phrase, le participe reste au masculin.
+            if (has(token, /:Q[^/]*:m:[si]/) && lemmas(token).some((l) => C13_SAY.has(l)) && AVOIR_FORMS.has(text(i - 1)) && text(i - 2) === "l'") {
+                let k = i - 3;
+                while (k >= 0 && i - k <= 6 && (SUBJECTS.has(text(k)) || ["me", "te", "nous", "vous"].includes(text(k)))) {
+                    k--;
+                }
+                if (k < i - 3 && (text(k) === "comme" || (["que", "qu'"].includes(text(k)) && text(k - 1) === "ainsi"))) {
+                    drop(token, /_ppas_(?:l_avant|cod_avant)$/);
+                }
+            }
+
+            // N. « Sont concernés les lots 4 et 7 » : le verbe ouvre la phrase, son participe au pluriel puis le sujet ; pas
+            //    « son ». « Sont chien aboie » (un nom suit) garde sa remarque.
+            if (lower === "sont" && clauseEdge(i - 1) && next && has(next, /:Q[^/]*:[mfe]:[pi]/) && determiner(i + 2)) {
+                drop(token, /_(?:contexte|voisin)$/);
+                veto(token, /_(?:contexte|voisin)$/);
+            }
+
+            // O. « Il est difficile de se levé tôt » : entre une préposition et un participe, « se » est le pronom ; la faute
+            //    est sur le participe, pas « ce ».
+            if (lower === "se" && PREPOSITIONS.has(text(i - 1)) && next && has(next, /:Q/) && !DET_SING.has(text(i + 1))) {
+                veto(token, /_voisin$|conf_ce_se_nom/);
+            }
+
+            // M. Deux sujets reliés par « ainsi que », « comme » ou « puis » (« Mon frère ainsi que ma cousine viennent ») : le
+            //    pluriel est juste. Les deux groupes complets, déterminant et nom, en tête de proposition, puis le verbe.
+            if (has(token, /:V[^/]*:3p/) && i >= 5 && noun(prev, null) && determiner(i - 2)) {
+                const link = ["comme", "puis"].includes(text(i - 3)) ? i - 4 : text(i - 3) === "que" && text(i - 4) === "ainsi" ? i - 5 : -1;
+                if (link >= 1 && noun(tokens[link], null) && determiner(link - 1) && clauseEdge(link - 2)) {
+                    drop(token, /_accord_sujet_(?:verbe|loin)$/);
+                    veto(token, /^g\w*__(?:conj_|ppas_être_accord_sing)/, (word(i + 1) ? next : token).end);
+                }
+            }
+        });
+    }
+
     const C11PR_KIN = new Set(["fille", "fils", "frère", "sœur", "soeur", "mère", "père", "femme", "mari", "épouse", "époux", "ami", "amie", "cousin", "cousine",
         "oncle", "tante", "neveu", "nièce", "petite-fille", "petit-fils", "grand-mère", "grand-père", "collègue", "voisin", "voisine", "compagne", "compagnon", "fiancée", "fiancé"]);
 
@@ -817,5 +991,5 @@ Homophones.famille("precision", (outils) => {
         return entry ? lemmaOf(entry) : "";
     }
 
-    return { campagne11Precision, campagne12Precision };
+    return { campagne11Precision, campagne12Precision, campagne13Precision };
 });
