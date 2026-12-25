@@ -2794,7 +2794,8 @@ function orderBySubjectGender(line, matches) {
 // « Il faut que tu ais confiance » : Grammalecte propose « as » avant « aies ». Dans une proposition
 // au subjonctif (il faut que, bien que, avant que, pour que…), le subjonctif passe devant.
 // (Campagne 11 : aussi « il est donc impossible qu'il ai été » → ait, « je m'étonne que », « en attendant que »…)
-const SUBJUNCTIVE_BEFORE = /(?:^|[\s,])(?:il\s+)?(?:faut|faudrait|fallait|faudra|pour|avant|afin|sans|bien|pourvu|veux|voudrais|voulait|veut|souhaite|souhaiterais|aimerais|préfère|exige|demande|attends|doute|crains|quoique|condition|peur|crainte|important|nécessaire|possible|essentiel|dommage|normal|impossible|improbable|étonne|étonnant|surprenant|regrette|content|contente|heureux|heureuse|ravi|ravie|désolé|désolée|préférable|indispensable|souhaitable|urgent|temps|attendant)\s+qu(?:e\s+|['’])\s*(?:\S+\s+){0,2}$/iu;
+// (« Il est temps que tu viennes », pas « le temps qu'il fait ».)
+const SUBJUNCTIVE_BEFORE = /(?:^|[\s,])(?:il\s+)?(?:faut|faudrait|fallait|faudra|pour|avant|afin|sans|bien|pourvu|veux|voudrais|voulait|veut|souhaite|souhaiterais|aimerais|préfère|exige|demande|attends|doute|crains|quoique|condition|peur|crainte|important|nécessaire|possible|essentiel|dommage|normal|impossible|improbable|étonne|étonnant|surprenant|regrette|content|contente|heureux|heureuse|ravi|ravie|désolé|désolée|préférable|indispensable|souhaitable|urgent|(?<!\b(?:le|du|quel)\s)temps|attendant)\s+qu(?:e\s+|['’])\s*(?:\S+\s+){0,2}$/iu;
 
 function orderSubjunctive(line, grammar) {
     return grammar.map((match) => {
@@ -3110,6 +3111,11 @@ function c13ByEar(line, match) {
     }
     if (c11cjMorph(original.toLowerCase()).some((m) => /:G/.test(m)) || (/^\p{Lu}/u.test(original) && /\S/.test(before))) {
         return match;  // mot grammatical (« ou »), nom d'un onglet (« l'onglet Modèles »)
+    }
+    // « Il suis malade » : être, sauf devant un complément direct (« il suis le chemin » : suit).
+    if (person === "3s" && original.toLowerCase() === "suis" && ["est", "suit"].every((f) => match.suggestions.includes(f))) {
+        const first = /^\s+(?:le|la|les|l['’]|un|une|des|du|ce|cet|cette|ces|son|sa|ses|leurs?|nos|vos|notre|votre)(?![\p{L}])/iu.test(line.slice(match.end)) ? "suit" : "est";
+        return { ...match, suggestions: [first, ...match.suggestions.filter((s) => s !== first)] };
     }
     // Un subjonctif déjà en tête (« que tu voie » : voies, « impossible qu'il ai » : ait), un conditionnel de politesse
     // déjà en tête (« je vous serait reconnaissant », « je serait ravi ») : le classement précédent a vu plus loin.
