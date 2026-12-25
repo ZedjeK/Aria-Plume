@@ -864,6 +864,12 @@ export const textes = [
         "Il est grand temps que tu dormes.",
         "Le temps qu'il fasse ses valises, on sera partis."),
 
+    // Vues sur des phrases réelles, hors des séries (assemblage).
+    ...juste("reel",
+        "Écris la structure, propose-la et attends son go.",
+        "Remplace le terme par des formes plus précises plutôt que de le supprimer.",
+        "Le directeur avec ses collaborateurs sont partis."),
+
     // Les phrases justes des deux lots « silence » qui sonnent, gardées ici pour que ces lots ne paraissent pas parfaits.
     ...juste("silence-sonne",
         "Le gros des troupes dorment sous la tente.",

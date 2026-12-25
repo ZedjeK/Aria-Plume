@@ -3006,8 +3006,8 @@ Homophones.famille("conjugaison", (outils) => {
                 return;
             }
             const nominal = has(token, /:[NAQ]/);
-            // (« y compris », « tout émus ».)
-            if (nominal && ["y", "tout", "toute", "tous", "toutes"].includes(before)) {
+            // (« y compris », « tout émus », « des formes plus précises ».)
+            if (nominal && ["y", "tout", "toute", "tous", "toutes", "plus", "moins", "très", "trop", "assez", "aussi", "si", "peu", "bien"].includes(before)) {
                 return;
             }
             // (« dix timbres toujours imprimés », « discutés et éclaircis ».)
@@ -3018,10 +3018,10 @@ Homophones.famille("conjugaison", (outils) => {
             if (nominal && before === "en") {
                 return;
             }
-            // (« Ferme le jeu, lance son exe et choisis… », « nomme ce que le refus écarte, et repars ailleurs » : une suite
+            // (« Ferme le jeu, lance son exe et choisis… », « propose-la et attends son go » : une suite
             // d'ordres. Un mot qui peut être un impératif ouvre la phrase, ou suit une ponctuation.)
             if (!clitic && has(token, /:E/) && subject.by !== "relative" && subject.by !== "pronom"
-                && tokens.slice(0, i).some((t, k) => !t.punct && (k === 0 || tokens[k - 1].punct || C13_LINKS.has(text(k - 1))) && has(t, /:E(?=[:/])/))) {
+                && tokens.slice(0, i).some((t, k) => !t.punct && (k === 0 || tokens[k - 1].punct || C13_LINKS.has(text(k - 1))) && has({ text: t.text.split("-")[0], punct: false }, /:E(?=[:/])/))) {
                 return;
             }
             // (Adjectif ou participe au pluriel, sans être un nom, après un singulier : il ne peut pas s'y rapporter, si la
@@ -3076,11 +3076,11 @@ Homophones.famille("conjugaison", (outils) => {
                     return;
                 }
                 // Le nombre se lit dans le déterminant : « un paquet de gens ont », « le quels sont », « ceux ne sachant
-                // pas peuvent », « le plus souvent », « l'aveuglément persistent est » et le sujet qui suit le verbe
+                // pas peuvent », « le directeur avec ses adjoints sont », « le plus souvent », « l'aveuglément persistent est » et le sujet qui suit le verbe
                 // (« ce soir-là se présentèrent deux hommes ») n'en disent rien.
                 const span = tokens.slice(subject.at, i);
                 const quantity = ["un", "une"].includes(head.lower) && subject.by === "groupe" && span.some((t, k) => k > 1 && k < 4 && ["de", "d'"].includes(t.lower) && !DET_SING.has(span[k + 1]?.lower) && has(span[k + 1] ?? { punct: true }, /:[NA][^/]*:[pi]/));
-                const odd = span.some((t) => /^(?:quel(?:le)?s|ceux|celles|plus|moins|mieux|ainsi)$/.test(t.lower)) || /-l[aà]$/.test(text(subject.at + 1)) || (head.lower === "ce" && ["qui", "que", "qu'", "dont"].includes(text(subject.at + 1))) || isTimeComplement(tokens, subject.at);
+                const odd = span.some((t) => /^(?:quel(?:le)?s|ceux|celles|plus|moins|mieux|ainsi|avec)$/.test(t.lower)) || /-l[aà]$/.test(text(subject.at + 1)) || (head.lower === "ce" && ["qui", "que", "qu'", "dont"].includes(text(subject.at + 1))) || isTimeComplement(tokens, subject.at);
                 // (Un autre verbe possible entre le sujet et celui-ci, « les fichiers que le programme charge ensuite viennent » ;
                 // une comparaison, « plus grands que le fils des voisins sont venus » ; « le long des quais s'élèvent ».)
                 const other = span.some((t, k) => k > 1 && !t.punct && !ALL_DETS.has(span[k - 1].lower) && !["de", "d'", "à", "en"].includes(span[k - 1].lower) && c13Finite(t).some((m) => c13Persons(m).includes("3s")) && (!has(t, /:A/) || !has(t, /:N/)));
