@@ -250,7 +250,12 @@ mod tests {
 
         rattacher(&poste.dossier, Some(&poste.lien), &entrees).unwrap();
 
-        assert_eq!(raccourci::cible(&poste.lien).unwrap(), poste.installe());
+        // Windows écrit en entier un nom court (`RUNNER~1`) : c'est le fichier visé qui se compare.
+        let visee = raccourci::cible(&poste.lien).unwrap();
+        assert_eq!(
+            fs::canonicalize(visee).unwrap(),
+            fs::canonicalize(poste.installe()).unwrap()
+        );
         assert_eq!(entrees.commande(ANCIENNE_ENTREE), None);
         assert_eq!(
             entrees.commande(demarrage::nom_valeur()),
