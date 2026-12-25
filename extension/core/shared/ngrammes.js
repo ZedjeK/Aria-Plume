@@ -223,6 +223,11 @@
                 const last = words[i + entry.words.length - 1];
                 const before = words[i - 1];
                 const after = words[i + entry.words.length];
+                // Ligne coupée par un retour forcé (courriel, fichier texte) : longue, sans ponctuation finale. Son
+                // dernier mot n'est pas une fin de phrase (« …les réglages lus dans » se poursuit à la ligne d'après),
+                // ni un point d'extension (« dans .work »).
+                const rest = after ? text.slice(last.end, after.start) : text.slice(last.end);
+                const cut = lang === "fr" && (((after ? /^[^\S\n]*\n/ : /^\s*$/).test(rest) && last.end - text.lastIndexOf("\n", last.end - 1) > 60) || /^\s+\.$/.test(rest));
                 const occurrence = {
                     entry,
                     start: token.start,
@@ -235,7 +240,7 @@
                     // Coupure qui n'est pas une fin de phrase (guillemet, parenthèse, deux-points, point-virgule) :
                     // le voisin manque, mais ce n'est pas un bord de phrase (« les attributs « name » sont… »).
                     softBefore: !!before && SOFT.test(text.slice(before.end, token.start)) && !HARD.test(text.slice(before.end, token.start)),
-                    softAfter: !!after && SOFT.test(text.slice(last.end, after.start)) && !HARD.test(text.slice(last.end, after.start)),
+                    softAfter: cut || (!!after && SOFT.test(text.slice(last.end, after.start)) && !HARD.test(text.slice(last.end, after.start))),
                     first: i === 0,
                 };
                 if (onFound(occurrence)) {
@@ -424,9 +429,10 @@
     //   - homophones de sens : la paire jamais vue doit être attendue au moins une fois (« continue de
     //     résonner. » : « résonner » est trop rare pour que son absence prouve quoi que ce soit), et le mot
     //     repris ailleurs dans la phrase est voulu (« aux feuilles très vertes, un vert d'espoir ») ;
-    //   - tournures figées où la forme écrite est juste (« près ou loin ») ;
+    //   - tournures figées où la forme écrite est juste (« près ou loin », « qui et quoi », « Sont concernés les
+    //     lots 4 et 7 » : verbe avant son sujet) ;
     //   - pas de verbe proposé devant une négation sans « ne » (« le futur et pas toi »).
-    const STRICT = { fr: { minExpectedSense: 1, locutions: [/^près\s+(?:ou|et)\s+(?:de\s+)?loin\b/iu] } };
+    const STRICT = { fr: { minExpectedSense: 1, locutions: [/^près\s+(?:ou|et)\s+(?:de\s+)?loin\b/iu, /^et\s+(?:quoi|comment|pourquoi|à quel(?:le)?s?|pour quoi|combien)(?!\p{L})/iu, /^Sont\s+\p{L}+(?:és|ées|is|ies|us|ues|its|ites)\s+(?:les|des|\p{L}+\s+à)\s/u] } };
     function confusions(lang, text, options = {}) {
         const m = model(lang);
         if (!m || !confusable[lang]) {
@@ -459,11 +465,14 @@
             const expected = ([a, b]) => (m.unigrams.get(a) ?? 0) * (m.unigrams.get(b) ?? 0) / m.total;
             const minExpected = strict && !entry.grammatical ? strict.minExpectedSense : MIN_EXPECTED;
             // Un verbe devant « pas », « jamais » sans « ne » ne corrige rien (« le futur et pas toi » ↛ « est pas »).
+            // « Chaque porte franchie a sa preuve » : devant un déterminant, « a » seul verbe de la proposition le reste ;
+            // « à » la laisserait sans verbe.
+            const onlyVerb = (alternative) => !!strict && !!natureOfWord && entry.text === "a" && alternative.text === "à" && !!after && /^(?:sa|son|ses|leurs?|un|une|des)$/.test(next) && !verbNear(natureOfWord, text, start, end);
             const bareNegation = (alternative) => !!strict && /^(?:est|sont|a|ont)$/.test(alternative.text) && /^(?:pas|jamais|rien|guère|point)$/.test(next);
             if (!(strict && (looseBefore || looseAfter)) && pairs(entry).some((pair) => !seen(m, pair[0], pair[1]) && expected(pair) >= minExpected)) {
                 const own = value(entry);
                 for (const alternative of entry.alternatives) {
-                    if (!attested(alternative) || bareNegation(alternative)) {
+                    if (!attested(alternative) || bareNegation(alternative) || onlyVerb(alternative)) {
                         continue;
                     }
                     const gain = value(alternative) - own;
@@ -482,7 +491,7 @@
                 const lift = (pair) => Math.log((count(pair) + 0.1) / Math.max(expected(pair), 0.1));
                 const edges = (form) => [pairs(form)[0], pairs(form).at(-1)];
                 const own = edges(entry);
-                for (const alternative of entry.alternatives.filter((alt) => (!side.senseOnly || !alt.grammatical) && !bareNegation(alt))) {
+                for (const alternative of entry.alternatives.filter((alt) => (!side.senseOnly || !alt.grammatical) && !bareNegation(alt) && !onlyVerb(alt))) {
                     const other = edges(alternative);
                     const inner = pairs(alternative).slice(1, -1).every(([a, b]) => seen(m, a, b));
                     // Un côté qui prouve : forme écrite jamais vue là où on l'attendait, autre forme bien vue.
@@ -512,7 +521,7 @@
                 // (« à coup sûr son examen » : « coup sûr » est dans le corpus).
                 const known = (seen(m, prev, entry.words[0]) && left !== prev) || (seen(m, entry.words.at(-1), next) && right !== next);
                 if (own <= tuning.maxOwn && !known) {
-                    for (const alternative of entry.alternatives.filter((a) => a.grammatical)) {
+                    for (const alternative of entry.alternatives.filter((a) => a.grammatical && !onlyVerb(a))) {
                         const count = contexts.get(alternative.text)?.both.get(key) ?? 0;
                         if (count >= tuning.min && count >= tuning.ratio * (own + 0.1) && (!best || count > best.count)) {
                             best = { alternative, gain: Math.log(count / (own + 0.1)), count };
@@ -531,6 +540,17 @@
             return true;
         });
         return found;
+    }
+
+    // Un verbe conjugué autour de la forme, dans la même proposition (d'après la nature des mots ; les auxiliaires
+    // sont rendus tels quels par natureOf).
+    const AUXILIARY = /^(?:ai|as|a|avons|avez|ont|es|est|sommes|êtes|sont|était|étaient|avait|avaient|sera|seront|aura|auront)$/;
+    function verbNear(natureOfWord, text, start, end) {
+        const around = `${text.slice(0, start).split(/[.!?;:,\n()«»]/).at(-1)} ${text.slice(end).split(/[.!?;:,\n()«»]/)[0]}`;
+        return (around.match(/\p{L}+/gu) ?? []).some((word) => {
+            const nature = natureOfWord(word);
+            return AUXILIARY.test(nature) || (/(?:^|\+)V\d/.test(nature) && !/(?:^|\+)[NAQ]/.test(nature));
+        });
     }
 
     // Le mot écrit revient ailleurs dans la phrase, au besoin fléchi (« vertes » pour « vert ») : il est voulu.
@@ -632,6 +652,11 @@
         eachForm(lang, text, ({ entry, start, end, before, after }) => {
             const own = sense.forms.get(entry.text);
             if (!senseForm(entry) || !own) {
+                return true;
+            }
+            // Une majuscule au milieu de la phrase : nom de rubrique ou nom propre, voulu (« Médecine, Foi, Éloquence »).
+            // « le compte GitHub », « le compte de l'auteur » : le compte d'un service, même si l'auteur écrit des contes.
+            if (lang === "fr" && ((before && /^\p{Lu}\p{Ll}/u.test(text.slice(start, end))) || /^comptes?\s+(?:\p{Lu}|de\s+l['’](?:auteur|utilisat))/u.test(text.slice(start)))) {
                 return true;
             }
             // Forme employée comme verbe, juste après un pronom sujet, ou un pronom complément qui suit un
