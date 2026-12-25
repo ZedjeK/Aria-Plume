@@ -31,6 +31,8 @@
     const KINDS = ["orthographe", "grammaire", "style", "typographie"];
     const CONTEXT_CHARS = 24;
     const MAX_LIVE_CHARS = 50000;
+    // Temps laissé à un éditeur pour redessiner le texte qu'il a accepté de remplacer.
+    const EDITOR_WAIT_MS = 200;
     // Copie de core/shared/settings.js (ce script n'est pas un module) : à garder alignée.
     const DEFAULT_COLORS = { orthographe: "#ff5c7a", grammaire: "#ff8a1f", style: "#5c8bff" };
     const DEFAULTS = {
@@ -246,10 +248,41 @@
             this.model = null;
         }
 
-        // Texte de la zone éditable + correspondance position ↔ nœud texte.
+        // Texte de la zone éditable + correspondance position ↔ nœud texte. Un segment est un morceau de nœud, à partir
+        // de `from` : les retours à la ligne et l'indentation du code HTML, que la page n'affiche que comme une espace,
+        // n'entrent pas dans le texte (« a été\n   renouvèlé » se corrigeait comme deux phrases).
         buildModel() {
             const segments = [];
             let text = "";
+            const kept = new Map();
+            // Vrai si la page affiche les blancs tels quels (white-space: pre, pre-wrap, break-spaces, pre-line).
+            const keepsSpaces = (element) => {
+                if (!kept.has(element)) {
+                    const style = getComputedStyle(element);
+                    kept.set(element, /pre|break-spaces/.test(`${style.whiteSpaceCollapse ?? ""} ${style.whiteSpace ?? ""}`));
+                }
+                return kept.get(element);
+            };
+            const add = (node, from, piece) => {
+                if (piece !== "") {
+                    segments.push({ node, from, start: text.length, end: text.length + piece.length });
+                    text += piece;
+                }
+            };
+            const addText = (node) => {
+                if (!/[\t\n\r\f]/.test(node.data) || keepsSpaces(node.parentElement ?? this.host)) {
+                    add(node, 0, node.data);
+                    return;
+                }
+                for (const run of node.data.matchAll(/[ \t\n\r\f]+|[^ \t\n\r\f]+/g)) {
+                    const blank = /^[ \t\n\r\f]/.test(run[0]);
+                    if (!blank) {
+                        add(node, run.index, run[0]);
+                    } else if (text !== "" && !/[ \n]$/.test(text)) {
+                        add(node, run.index, " ");
+                    }
+                }
+            };
             const newline = () => {
                 if (text !== "" && !text.endsWith("\n")) {
                     text += "\n";
@@ -258,8 +291,7 @@
             const walk = (node) => {
                 for (const child of node.childNodes) {
                     if (child.nodeType === 3) {
-                        segments.push({ node: child, start: text.length, end: text.length + child.data.length });
-                        text += child.data;
+                        addText(child);
                     } else if (child.nodeType === 1) {
                         const tag = child.tagName;
                         if (tag === "BR") {
@@ -293,15 +325,16 @@
         pointToOffset(container, offset) {
             const { segments, text } = this.model;
             if (container.nodeType === 3) {
-                const segment = segments.find((s) => s.node === container);
+                const own = segments.filter((s) => s.node === container);
+                const segment = own.find((s) => offset <= s.from + s.end - s.start) ?? own.at(-1);
                 if (segment) {
-                    return segment.start + offset;
+                    return Math.min(segment.end, segment.start + Math.max(0, offset - segment.from));
                 }
             }
             const probe = this.ctx.doc.createRange();
             probe.setStart(container, offset);
             probe.collapse(true);
-            const next = segments.find((s) => probe.comparePoint(s.node, 0) >= 0);
+            const next = segments.find((s) => probe.comparePoint(s.node, s.from) >= 0);
             return next ? next.start : text.length;
         }
 
@@ -311,14 +344,14 @@
                 ? offset > s.start && offset <= s.end
                 : offset >= s.start && offset < s.end));
             if (inside) {
-                return [inside.node, offset - inside.start];
+                return [inside.node, inside.from + offset - inside.start];
             }
             if (isEnd) {
                 const before = [...segments].reverse().find((s) => s.end <= offset);
-                return before ? [before.node, before.node.data.length] : [this.host, 0];
+                return before ? [before.node, before.from + before.end - before.start] : [this.host, 0];
             }
             const after = segments.find((s) => s.start >= offset);
-            return after ? [after.node, 0] : [this.host, this.host.childNodes.length];
+            return after ? [after.node, after.from] : [this.host, this.host.childNodes.length];
         }
 
         rangeFor(start, end) {
@@ -344,15 +377,55 @@
             return { start: 0, end: this.model.text.length, whole: true };
         }
 
-        replaceRange(range, text) {
+        // Beaucoup d'éditeurs (Slate, Lexical…) tiennent leur propre texte et n'écoutent que « beforeinput », que
+        // execCommand n'émet pas : le mot changeait à l'écran, pas dans l'éditeur, qui remettait ou envoyait l'ancien. On
+        // leur annonce donc le remplacement comme le fait le correcteur du navigateur ; s'ils le prennent
+        // (preventDefault), c'est fait. Sinon, execCommand garde l'historique du navigateur.
+        async editorTakes(range, text) {
             const { doc } = this.ctx;
+            const data = new DataTransfer();
+            data.setData("text/plain", text);
+            // L'éditeur suit la sélection par cet évènement, que le navigateur n'enverrait qu'après coup.
+            doc.dispatchEvent(new Event("selectionchange"));
+            const before = this.host.textContent;
+            const taken = !this.host.dispatchEvent(new InputEvent("beforeinput", {
+                bubbles: true,
+                cancelable: true,
+                composed: true,
+                inputType: text === "" ? "deleteContentBackward" : "insertReplacementText",
+                data: text === "" ? null : text,
+                dataTransfer: text === "" ? null : data,
+                targetRanges: [new StaticRange(range)],
+            }));
+            if (!taken) {
+                return false;
+            }
+            for (let waited = 0; waited < EDITOR_WAIT_MS; waited += 10) {
+                if (this.host.textContent !== before) {
+                    return true;
+                }
+                await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+            return this.host.textContent !== before;  // refusé sans rien faire : on s'en charge
+        }
+
+        // html : la même chose mise en forme, pour un texte de plusieurs lignes.
+        async replaceRange(range, text, html = null) {
+            const { doc } = this.ctx;
+            const select = () => {
+                const selection = doc.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+            };
             this.host.focus();
-            const selection = doc.getSelection();
-            selection.removeAllRanges();
-            selection.addRange(range);
+            select();
+            if (await this.editorTakes(range, text)) {
+                return;
+            }
+            select();
             const done = text === ""
                 ? doc.execCommand("delete")
-                : doc.execCommand("insertText", false, text);
+                : html !== null ? doc.execCommand("insertHTML", false, html) : doc.execCommand("insertText", false, text);
             if (!done) {
                 range.deleteContents();
                 if (text !== "") {
@@ -362,9 +435,9 @@
             }
         }
 
-        replace(start, end, text) {
+        async replace(start, end, text) {
             this.buildModel();
-            this.replaceRange(this.rangeFor(start, end), text);
+            await this.replaceRange(this.rangeFor(start, end), text);
         }
 
         rect() {
@@ -555,6 +628,23 @@
     // Peintres : comment dessiner les vagues selon le type de champ
     // ---------------------------------------------------------------------
 
+    // La faute sous le pointeur, la vague comprise (3 px sous le mot). Quand les lignes sont serrées, ce débord touche le
+    // mot du dessous : à égalité, celle dont le milieu est le plus proche.
+    function closestAt(x, y, candidates) {
+        let found = null;
+        let best = Infinity;
+        for (const [item, rects] of candidates) {
+            for (const rect of rects) {
+                const distance = Math.abs(y - (rect.top + rect.bottom) / 2);
+                if (x >= rect.left && x <= rect.right && y >= rect.top - 2 && y <= rect.bottom + 3 && distance < best) {
+                    found = item;
+                    best = distance;
+                }
+            }
+        }
+        return found;
+    }
+
     // Zones éditables : surlignage natif du navigateur, le HTML de l'éditeur reste intact.
     class HighlightPainter {
         constructor() {
@@ -579,14 +669,7 @@
         }
 
         itemAt(x, y) {
-            for (const item of this.items) {
-                for (const rect of item.range.getClientRects()) {
-                    if (x >= rect.left && x <= rect.right && y >= rect.top - 2 && y <= rect.bottom + 3) {
-                        return item;
-                    }
-                }
-            }
-            return null;
+            return closestAt(x, y, this.items.map((item) => [item, item.range.getClientRects()]));
         }
 
         setActive() {}
@@ -717,14 +800,7 @@
             if (!this.active) {
                 return null;
             }
-            for (const mark of this.mirror.querySelectorAll("mark")) {
-                for (const rect of mark.getClientRects()) {
-                    if (x >= rect.left && x <= rect.right && y >= rect.top - 2 && y <= rect.bottom + 3) {
-                        return mark.item;
-                    }
-                }
-            }
-            return null;
+            return closestAt(x, y, [...this.mirror.querySelectorAll("mark")].map((mark) => [mark.item, mark.getClientRects()]));
         }
 
         clear() {
@@ -831,6 +907,7 @@
                     const item = { match, word: text.slice(match.start, match.end), start: match.start, end: match.end };
                     if (!this.isField) {
                         item.range = this.target.rangeFor(match.start, match.end);
+                        item.shown = item.range.toString();  // avec les blancs du code HTML, que `word` n'a pas
                     }
                     return item;
                 });
@@ -904,7 +981,7 @@
             bubble.close();
             const stillThere = this.isField
                 ? this.target.el.value.slice(item.start, item.end) === item.word
-                : item.range?.toString() === item.word;
+                : item.range?.toString() === item.shown;
             if (!stillThere) {
                 this.schedule(0);
                 return;
@@ -1295,7 +1372,7 @@
             return kept;
         },
 
-        applyAll() {
+        async applyAll() {
             const state = this.state;
             if (state.target.getText() !== state.checked.full) {
                 this.analyze();  // le texte a changé depuis l'analyse
@@ -1324,7 +1401,7 @@
                 // Zone éditable : une correction à la fois, de la fin vers le début (les positions
                 // avant restent justes), pour ne pas écraser la mise en forme entre deux fautes.
                 for (const match of [...fixes].reverse()) {
-                    state.target.replace(match.start, match.end, match.suggestions[0]);
+                    await state.target.replace(match.start, match.end, match.suggestions[0]);
                 }
                 undoSteps = fixes.length;
             }
@@ -1333,7 +1410,9 @@
                 state.scope.end += delta;
             }
             state.fixed = { count: fixes.length, undoSteps };
-            this.analyze();
+            if (this.state === state) {
+                this.analyze();
+            }
         },
 
         renderItem(match, full) {
@@ -1370,19 +1449,21 @@
             );
         },
 
-        apply(match, suggestion) {
+        async apply(match, suggestion) {
             const state = this.state;
             if (state.target.getText() !== state.checked.full) {
                 this.analyze();  // le texte a changé depuis l'analyse : on repart d'une analyse fraîche
                 return;
             }
-            state.target.replace(match.start, match.end, suggestion);
+            await state.target.replace(match.start, match.end, suggestion);
             recordCorrections([correction(match, match.word, suggestion, state.lang)]);
             if (!state.scope.whole) {
                 state.scope.end += suggestion.length - (match.end - match.start);
             }
             state.fixed = null;
-            this.analyze();
+            if (this.state === state) {
+                this.analyze();
+            }
         },
 
         close() {
@@ -1593,17 +1674,7 @@
                 }
                 source.target.replace(source.start, source.end, result);
             } else if (source.kind === "editable") {
-                const { doc } = source.target.ctx;
-                source.target.host.focus();
-                const selection = doc.getSelection();
-                selection.removeAllRanges();
-                selection.addRange(source.range);
-                const done = result.includes("\n")
-                    ? doc.execCommand("insertHTML", false, result.split("\n").map(escapeHtml).join("<br>"))
-                    : doc.execCommand("insertText", false, result);
-                if (!done) {
-                    source.target.replaceRange(source.range, result);
-                }
+                source.target.replaceRange(source.range, result, result.includes("\n") ? result.split("\n").map(escapeHtml).join("<br>") : null);
             }
             this.close();
         },
@@ -1731,7 +1802,7 @@
         const fixedRange = range;
         return {
             kind: editable ? "editable" : "page",
-            target: editable ? { host: editingHost(anchorElement), ctx } : null,
+            target: editable ? new EditableTarget(editingHost(anchorElement), ctx) : null,
             range: fixedRange,
             text,
             context: context.slice(0, 600),
@@ -1865,15 +1936,7 @@
                 }
                 source.target.replace(source.start, source.end, replacement);
             } else {
-                const { doc } = source.target.ctx;
-                source.target.host.focus();
-                const selection = doc.getSelection();
-                selection.removeAllRanges();
-                selection.addRange(source.range);
-                if (!doc.execCommand("insertText", false, replacement)) {
-                    source.range.deleteContents();
-                    source.range.insertNode(doc.createTextNode(replacement));
-                }
+                source.target.replaceRange(source.range, replacement);
             }
             this.close();
         },
@@ -2622,7 +2685,7 @@
         return chunks;
     }
 
-    function putText(text) {
+    async function putText(text) {
         if (!exchange) {
             return { ok: false, error: "Récupère d'abord un texte depuis la page." };
         }
@@ -2636,7 +2699,7 @@
         }
         const chunks = changedChunks(current, text);
         for (const c of [...chunks].reverse()) {
-            target.replace(start + c.start, start + c.end, c.text);
+            await target.replace(start + c.start, start + c.end, c.text);
         }
         exchange = { ...exchange, end: start + text.length, text };
         return { ok: true, changes: chunks.length };
@@ -2656,7 +2719,8 @@
         }
         if (msg.cmd === "put-text") {
             if (exchange) {
-                sendResponse(putText(String(msg.text ?? "")));
+                putText(String(msg.text ?? "")).then(sendResponse, (error) => sendResponse({ ok: false, error: String(error?.message ?? error) }));
+                return true;
             }
             return false;
         }

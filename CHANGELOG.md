@@ -23,3 +23,11 @@ sont dans `docs/releases/`.
   son avis » ne le sont plus.
 - Elle retrouve les mots collés (« Avezvous » devient « Avez-vous ») et le trait d'union oublié (« Coupe la en deux »
   devient « Coupe-la en deux »).
+
+### Corrigé
+
+- Extension : dans les éditeurs qui tiennent leur propre texte, comme ceux de certaines messageries, le mot corrigé, traduit
+  ou remplacé par un synonyme est bien pris en compte. Il changeait à l'écran, mais l'éditeur gardait l'ancien.
+- Extension : quand les lignes sont serrées, le clic droit ouvre les propositions du mot cliqué, plus celles du mot du
+  dessus.
+- Extension : une phrase coupée par des retours à la ligne dans le code de la page n'est plus corrigée comme deux phrases.
