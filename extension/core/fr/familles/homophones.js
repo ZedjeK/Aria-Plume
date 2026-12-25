@@ -2714,6 +2714,8 @@ Homophones.famille("homophones", (outils) => {
     // propriétaire ne répond pas »). Ici, tout se décide dans la proposition : de la ponctuation ou du mot de
     // liaison qui l'ouvre jusqu'à ceux qui la ferment.
     // Mots de liaison qui ouvrent une proposition avec son propre sujet.
+    // Mots lus au plus de part et d'autre : au-delà, ce n'est plus une proposition (et un texte piégé reste rapide).
+    const C13HO_REACH = 40;
     const C13HO_OPENERS = new Set(["mais", "donc", "car", "que", "qu'", "si", "quand", "lorsque", "lorsqu'", "puisque", "puisqu'", "comme", "et", "alors", "puis", "sinon", "parce", "où"]);
 
     // Adverbes qui se glissent entre l'auxiliaire et le participe ou l'attribut.
@@ -3138,20 +3140,20 @@ Homophones.famille("homophones", (outils) => {
         const strong = (t) => !!t && /^[.!?…;:«»"“”()—–]$/.test(t.text);
         const clauseStartAt = (i) => {
             let s = i;
-            while (s > 0 && !tokens[s - 1].punct && !C13HO_OPENERS.has(text(s - 1))) {
+            while (s > 0 && i - s < C13HO_REACH && !tokens[s - 1].punct && !C13HO_OPENERS.has(text(s - 1))) {
                 s--;
             }
             return s;
         };
         const clauseEndAt = (i) => {
             let e = i;
-            while (e < tokens.length && !tokens[e].punct && !["mais", "donc", "car", "que", "qu'", "qui", "dont", "où", "si", "quand", "lorsque", "lorsqu'", "puisque", "puisqu'", "et", "ou", "alors", "puis"].includes(text(e))) {
+            while (e < tokens.length && e - i < C13HO_REACH && !tokens[e].punct && !["mais", "donc", "car", "que", "qu'", "qui", "dont", "où", "si", "quand", "lorsque", "lorsqu'", "puisque", "puisqu'", "et", "ou", "alors", "puis"].includes(text(e))) {
                 e++;
             }
             return e;
         };
         const noSureVerb = (from, to) => {
-            for (let k = from; k < to; k++) {
+            for (let k = Math.max(from, to - C13HO_REACH); k < to; k++) {
                 if (sureVerb(tokens[k]) && !(k > 0 && ALL_DETS.has(text(k - 1)))) {
                     return false;
                 }
@@ -3499,7 +3501,7 @@ Homophones.famille("homophones", (outils) => {
             if (pronominal) {
                 // Un verbe pronominal a son participe : aucun jusqu'à la fin de la phrase, ni mot inconnu.
                 let stop = i + 2;
-                while (stop < tokens.length && !/^[.!?…;:]$/.test(tokens[stop].text)) {
+                while (stop < tokens.length && stop - i < C13HO_REACH && !/^[.!?…;:]$/.test(tokens[stop].text)) {
                     stop++;
                 }
                 const silent = tokens.slice(i + 2, stop).every((u) => u.punct || (!has(u, /:[QY]/) && morph(u).length > 0));
@@ -3572,7 +3574,7 @@ Homophones.famille("homophones", (outils) => {
             if (text(i) === "qu'") {
                 const plural = text(i + 1) === "elles";
                 let e = i;
-                while (e < tokens.length && !/^[.!?…;]$/.test(tokens[e].text)) {
+                while (e < tokens.length && e - i < C13HO_REACH && !/^[.!?…;]$/.test(tokens[e].text)) {
                     e++;
                 }
                 const question = tokens[e]?.text === "?" && !tokens.slice(i, e).some((t) => t.text === ",");
@@ -3723,13 +3725,13 @@ Homophones.famille("homophones", (outils) => {
                 return;
             }
             let e = i;
-            while (e < tokens.length && !/^[.!?…;:]$/.test(tokens[e].text)) {
+            while (e < tokens.length && e - i < C13HO_REACH && !/^[.!?…;:]$/.test(tokens[e].text)) {
                 e++;
             }
             const person = (k) => C12HO_PERSON[text(k)] && !PREPOSITIONS.has(text(k - 1));
             const c = prev?.text === "," ? i - 1 : i;
             let s = c;
-            while (s > 0 && !strong(tokens[s - 1]) && tokens[s - 1].text !== ",") {
+            while (s > 0 && i - s < C13HO_REACH && !strong(tokens[s - 1]) && tokens[s - 1].text !== ",") {
                 s--;
             }
             if (tokens[e]?.text === "?" && person(i + 1) && person(s) && s < i - 1) {
@@ -3859,7 +3861,7 @@ Homophones.famille("homophones", (outils) => {
                 return;
             }
             // La phrase, sans le mot lui-même ; au-delà d'un point, le champ ne compte plus.
-            const sentence = `${line.slice(0, token.start).split(/[.!?;]/).at(-1)} ${line.slice(token.end).split(/[.!?;]/)[0]}`.toLowerCase().replace(/’/g, "'");
+            const sentence = `${line.slice(Math.max(0, token.start - 400), token.start).split(/[.!?;]/).at(-1)} ${line.slice(token.end, token.end + 400).split(/[.!?;]/)[0]}`.toLowerCase().replace(/’/g, "'");
             const field = fields.find((f) => (!f.before || f.before.test(before)) && f.other.test(sentence) && !f.own.test(sentence));
             const fix = typeof field?.fix === "function" ? field.fix(token.lower) : field?.fix;
             // Les deux formes dans la même phrase : l'auteur les distingue.
@@ -4044,7 +4046,7 @@ Homophones.famille("homophones", (outils) => {
                 return false;
             }
             let e = i;
-            while (e < tokens.length && !tokens[e].punct) {
+            while (e < tokens.length && e - i < C13HO_REACH && !tokens[e].punct) {
                 e++;
             }
             const s = clauseStartAt(i);
@@ -4070,7 +4072,7 @@ Homophones.famille("homophones", (outils) => {
             let verbs = 0;
             let openers = 0;
             let k = i - 1;
-            for (; k >= 0 && !tokens[k].punct && !["et", "ou", "mais", "car", "donc", "puis", "sinon", "alors", "parce"].includes(text(k)); k--) {
+            for (; k >= 0 && i - k <= C13HO_REACH && !tokens[k].punct && !["et", "ou", "mais", "car", "donc", "puis", "sinon", "alors", "parce"].includes(text(k)); k--) {
                 if (C13HO_SUBORDINATORS.has(text(k))) {
                     // (« ne fournit que le format » : la restriction n'ouvre rien.)
                     const only = ["que", "qu'"].includes(text(k)) && tokens.slice(Math.max(0, k - 4), k).some((t) => ["ne", "n'"].includes(t.lower)) && !SUBJECTS.has(text(k + 1));
@@ -4098,7 +4100,7 @@ Homophones.famille("homophones", (outils) => {
         };
         const segmentStart = (i) => {
             let s = i;
-            while (s > 0 && !tokens[s - 1].punct && text(s - 1) !== "et") {
+            while (s > 0 && i - s < C13HO_REACH && !tokens[s - 1].punct && text(s - 1) !== "et") {
                 s--;
             }
             return s;
@@ -4106,7 +4108,7 @@ Homophones.famille("homophones", (outils) => {
         // (Les guillemets et le point d'un numéro ou d'un fichier, « la 2.17 venait », ne coupent pas la proposition.)
         const segmentEnd = (i) => {
             let e = i;
-            while (e < tokens.length && (!tokens[e].punct || /^[«»"“”]$/.test(tokens[e].text) || (/^[.\\/]$/.test(tokens[e].text) && tokens[e].end === tokens[e + 1]?.start))) {
+            while (e < tokens.length && e - i < C13HO_REACH && (!tokens[e].punct || /^[«»"“”]$/.test(tokens[e].text) || (/^[.\\/]$/.test(tokens[e].text) && tokens[e].end === tokens[e + 1]?.start))) {
                 e++;
             }
             return e;
@@ -4115,7 +4117,7 @@ Homophones.famille("homophones", (outils) => {
         // proposition ne peut être ce verbe.
         const missingVerb = (i) => {
             let s = i - 1;
-            while (s >= 0 && !tokens[s].punct && !C13HO_SUBORDINATORS.has(text(s))) {
+            while (s >= 0 && i - s < C13HO_REACH && !tokens[s].punct && !C13HO_SUBORDINATORS.has(text(s))) {
                 s--;
             }
             const opener = text(s);
@@ -4442,7 +4444,7 @@ Homophones.famille("homophones", (outils) => {
                 case "ou": {
                     // « le dossier ou ranger les photos » : un nom, « ou », un infinitif, sans infinitif avant.
                     const s = clauseStartAt(i);
-                    const infinitive = has(next, /:Y/) && !has(next, /:[NA]/) && afterWord && noun(prev, null) && !has(prev, /:Y/) && !tokens.slice(0, i).some((t) => has(t, /:Y/)) && !/^\p{Lu}/u.test(next.text);
+                    const infinitive = has(next, /:Y/) && !has(next, /:[NA]/) && afterWord && noun(prev, null) && !has(prev, /:Y/) && !tokens.slice(Math.max(0, i - C13HO_REACH), i).some((t) => has(t, /:Y/)) && !/^\p{Lu}/u.test(next.text);
                     // « on reprend ou il en était », « les lieux ou est le chef ».
                     const inPlace = SUBJECTS.has(following) && text(i + 2) === "en" && ["est", "était", "étais", "sont", "étaient", "suis", "sommes", "êtes"].includes(text(i + 3)) && endOrPunct(tokens[i + 4]);
                     const located = afterWord && noun(prev, null) && ["est", "sont", "était", "étaient"].includes(following) && ["le", "la", "l'", "les"].includes(text(i + 2)) && noSureVerb(s, i) && !["seul", "seule", "même", "plus", "premier", "première"].includes(text(i + 3));
