@@ -3148,6 +3148,66 @@ function voilaWithoutAccent(line) {
         rule: "aria_voila_accent",
     }));
 }
+// --- Campagne 13 : trait d'union remplacé par une espace, là où Grammalecte ne le voit pas ---
+// Trois cas sûrs, sans liste de mots composés : le dictionnaire dit si « A-B » existe, la place dit qu'on le voulait.
+//   1. Un mot de liaison (« après », « contre », « sous », « trop »…) juste derrière un déterminant : il ne peut pas y
+//      introduire un complément (« un trop perçu », « les sous titres », « leur arrière pensée »). « contre » et
+//      « arrière » devant un nom sans déterminant, et « après » entre deux noms, de même (« sans contre visite »,
+//      « en arrière plan », « le service après vente »). « Mettre sous tension », « après rasage » restent justes.
+//   2. La belle-famille derrière un possessif (« mes beaux parents »).
+//   3. Un ordre et son complément, quand la suite montre que « le », « la », « les », « leur » n'introduisent pas un
+//      nom (« coupez les en rondelles », « installe le sur le poste », « raconte leur un conte ») ; en début de
+//      proposition seulement, Grammalecte ne le voyant que si le verbe ouvre la phrase.
+const C13_JOINING = new Set(["après", "avant", "arrière", "contre", "sous", "trop", "non", "demi", "mi", "ex", "quasi"]);
+const C13_IN_LAWS = /^(?:père|mère|frère|sœur|parents?|frères|sœurs|pères|mères)$/;
+const C13_NOT_A_NOUN = /^(?:en|à|au|aux|sur|sous|dans|avec|pour|par|chez|vers|sans|après|avant|jusqu|dès|bien|mal|vite|tous|toutes|ensuite|encore|d'abord|et|puis|si|quand|dehors|dedans|ici|là|demain|aujourd'hui|maintenant)$/;
+function c13MissingHyphen(line) {
+    const found = [];
+    const words = [...line.matchAll(/\p{L}+(?:-\p{L}+)*['’]?|\d+|[^\s\p{L}\d]/gu)].map((m) => ({ text: m[0], lower: m[0].toLowerCase().replace("’", "'"), start: m.index, end: m.index + m[0].length, word: /^\p{L}/u.test(m[0]) }));
+    const morphOf = (token) => (token?.word ? spellChecker.getMorph(token.lower) : []);
+    const has = (token, re) => morphOf(token).some((m) => re.test(m));
+    const add = (from, to, fix, message) => found.push({ start: from.start, end: to.end, kind: "orthographe", detail: "trait d'union", message, suggestions: [matchCase(line.slice(from.start, to.end), fix)], rule: "aria_trait_union" });
+    for (let i = 0; i + 1 < words.length; i++) {
+        const [previous, a, b] = [words[i - 1], words[i], words[i + 1]];
+        if (!a.word || !b.word || a.lower.endsWith("'") || b.lower.endsWith("'") || !/^\s$/.test(line.slice(a.end, b.start))) {
+            continue;
+        }
+        const after = words[i + 2];
+        const determined = !!previous && C11CJ_DETERMINERS.has(previous.lower);
+        const compound = `${a.lower}-${b.lower}`;
+        // (« vérifié contre la 0.3 » : « contre-la » existe au dictionnaire, pour « contre-la-montre ».)
+        if (C13_JOINING.has(a.lower) && !b.lower.includes("-") && !C11CJ_DETERMINERS.has(b.lower) && has(b, /:[NQ]/) && spellChecker.isValid(compound)) {
+            // (« L'avant droit », « l'arrière gauche » d'une voiture : un nom et son adjectif.)
+            const place = /^(?:avant|arrière|après)$/.test(a.lower);
+            const nounOnly = has(b, /:N/) && !has(b, /:A/);
+            const bare = ((a.lower === "contre" && nounOnly) || (a.lower === "arrière" && (nounOnly || previous?.lower === "en"))) && !has(after, /:N/);
+            const between = a.lower === "après" && nounOnly && has(previous, /:N/) && !has(previous, /:V|:[GW]/) && (!after || !after.word || has(after, /:[AV]/));
+            if ((determined && (!place || nounOnly)) || bare || between) {
+                add(a, b, compound, `Mot composé : « ${compound} » s'écrit avec un trait d'union.`);
+                continue;
+            }
+        }
+        if (/^(?:beaux?|belles?)$/.test(a.lower) && C13_IN_LAWS.test(b.lower) && determined && /^(?:mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leurs?)$/.test(previous.lower)) {
+            add(a, b, compound, `La famille du conjoint : « ${compound} », avec un trait d'union.`);
+            continue;
+        }
+        if (/^(?:le|la|les|lui|leur)$/.test(b.lower) && has(a, /:V[^/]*:E/) && !/^(?:être|avoir)$/.test(a.lower)) {
+            const opens = !previous || /^[,;:.!?…«"“(]$/.test(previous.text) || /^(?:et|puis|alors|donc|mais|ensuite)$/.test(previous.lower);
+            // Devant « lui », « leur », un mot qui ne peut être qu'un verbe ; avec « le en », « les sur », même un nom
+            // (« coupe le en deux »), mais jamais une préposition ou un adverbe (« Entre les… », « Sauf la… »).
+            const verb = !has(a, /:[GW]/) && (/^l[ae]s?$/.test(b.lower) || !has(a, /:[NA]/));
+            const clause = c11cjTail(line.slice(0, a.start)).split(/[,;:.!?…«»"“”()]/).at(-1);
+            const subject = /(?:^|\s)(?:vous|nous|tu|qui)(?=\s)/i.test(clause);
+            const free = !after || !after.word ? /^[,;.!?…)]?$/.test(after?.text ?? "") : C13_NOT_A_NOUN.test(after.lower.replace("'", "")) || (has(after, /:Y/) && !has(after, /:[NA]/));
+            const object = !!after && (C11CJ_DETERMINERS.has(after.lower) || after.lower === "que" || after.lower === "qu'");
+            if (opens && verb && !subject && (/^(?:lui|leur)$/.test(b.lower) ? object : free)) {
+                add(a, b, compound, `Un ordre et son complément se lient par un trait d'union : « ${compound} ».`);
+            }
+        }
+    }
+    return found;
+}
+
 // --- Campagne 11 (15/12/2026) : classement des suggestions de conjugaison ---
 // Grammalecte et les règles d'Aria trouvent souvent la faute mais mettent en tête un autre temps, un
 // autre mode ou une autre personne que ceux que la phrase appelle. Ces retouches ne changent que
@@ -3554,6 +3614,17 @@ function analyzeLine(line, previous, technical, spelling = true) {
             suggestions: withApostrophe(sure ? ranked : fitInSentence(line, err.nStart, err.nEnd, c11cjKeepPerson(context, ranked, c13RankInContext(line, err.nStart, err.nEnd, err.sValue, context) ?? contextRerank(line, err.nStart, err.nEnd, ranked)))),
             rule: "spelling",
         });
+    }
+    for (const joined of c13MissingHyphen(line)) {
+        // (Une remarque de Grammalecte sur l'accord du groupe, « image en arrière plan », ou sur un de ses deux mots,
+        // « arrière plan » → plane, vient du trait d'union oublié ; s'il propose lui-même le trait d'union, il a la main.)
+        const crossing = matches.filter((m) => m.start < joined.end && joined.start < m.end);
+        if (crossing.every((m) => /__gn_/.test(m.rule) || (m.start >= joined.start && m.end <= joined.end && !m.suggestions.some((s) => s.includes("-")))) && !vetoes.some((v) => v.rule?.test(joined.rule) && v.start < joined.end && joined.start < v.end)) {
+            for (const m of crossing) {
+                matches.splice(matches.indexOf(m), 1);
+            }
+            matches.push(joined);
+        }
     }
     for (const voila of voilaWithoutAccent(line)) {
         if (!matches.some((m) => m.start < voila.end && voila.start < m.end)) {
