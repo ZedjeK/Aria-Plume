@@ -15,3 +15,7 @@ sont dans `docs/releases/`.
 ### Modifié
 
 - Nouveau logo, aux couleurs de la famille Aria, avec la plume sur sa bande orange : application et extension.
+- La correction française repère plus de fautes d'accord, de conjugaison, d'homophones et de participes, et propose plus
+  souvent le bon mot en premier.
+- Elle retrouve les mots collés (« Avezvous » devient « Avez-vous ») et le trait d'union oublié (« Coupe la en deux »
+  devient « Coupe-la en deux »).
