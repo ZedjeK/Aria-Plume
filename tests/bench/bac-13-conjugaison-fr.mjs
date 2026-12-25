@@ -863,4 +863,13 @@ export const textes = [
         "Il est temps qu'elle fasse une pause.",
         "Il est grand temps que tu dormes.",
         "Le temps qu'il fasse ses valises, on sera partis."),
+
+    // Les phrases justes des deux lots « silence » qui sonnent, gardées ici pour que ces lots ne paraissent pas parfaits.
+    ...juste("silence-sonne",
+        "Le gros des troupes dorment sous la tente.",
+        "Il croit que le prix comme la qualité comptent.",
+        "Le trio de musiciens jouent ce soir.",
+        "Je sais comment vous parler et quand vous laisser.",
+        "Prend en charge ton casque sans réglage.",
+        "Clique sur le menu, puis choisis la langue."),
 ];
