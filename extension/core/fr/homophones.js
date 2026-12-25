@@ -1710,8 +1710,8 @@ const Homophones = (() => {
             }
             // « plus tôt bien » → plutôt ; « partir plutôt pour éviter » → plus tôt.
             // (« Plus tôt tu pars, plus tôt tu arrives » : les deux vont ensemble.)
-            const paired = tokens.filter((t, k) => t.lower === "plus" && tokens[k + 1]?.lower === "tôt").length > 1;
-            if (!paired && token.lower === "plus" && next?.lower === "tôt" && prev?.lower !== "le" && tokens[i + 2] && tokens[i + 2].lower !== "possible" && (["bien", "mal", "content", "contente", "contents", "contentes", "facile", "difficile", "bon", "bonne", "sympa", "rare", "rapide", "lent", "lente"].includes(tokens[i + 2].lower) || (isPureAdjective(tokens[i + 2]) && !has(tokens[i + 2], /:N/)))) {
+            const paired = () => tokens.filter((t, k) => t.lower === "plus" && tokens[k + 1]?.lower === "tôt").length > 1;
+            if (token.lower === "plus" && next?.lower === "tôt" && !paired() && prev?.lower !== "le" && tokens[i + 2] && tokens[i + 2].lower !== "possible" && (["bien", "mal", "content", "contente", "contents", "contentes", "facile", "difficile", "bon", "bonne", "sympa", "rare", "rapide", "lent", "lente"].includes(tokens[i + 2].lower) || (isPureAdjective(tokens[i + 2]) && !has(tokens[i + 2], /:N/)))) {
                 push(token, next.end, "plutôt", MESSAGES.plutot, "plus_tot_plutot", "homophone");
             }
             // « ce qui est dit plutôt qu'à la personne », « plutôt que de partir » : « plutôt que » + préposition
