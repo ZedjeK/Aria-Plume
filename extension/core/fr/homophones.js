@@ -186,7 +186,8 @@ const Homophones = (() => {
     function create(getMorph) {
         const cache = new Map();
         function morph(token) {
-            if (!token || token.punct) {
+            // (« tokens[i + 2] ?? {} » en fin de ligne : un jeton vide n'a pas de nature.)
+            if (!token?.text || token.punct) {
                 return [];
             }
             const word = token.text.replace("’", "'");
@@ -2310,7 +2311,7 @@ const Homophones = (() => {
                 if (token.lower === "taches" && (["urgentes", "importantes", "ménagères", "quotidiennes", "prioritaires"].includes(text(i + 1)) || (text(i + 1) === "à" && tokens[i + 2] && has(tokens[i + 2], /:Y/)))) {
                     push(token, token.end, "tâches", "Un travail à faire : « tâches ».", "tache_tache", "homophone");
                 }
-                if (token.lower === "plutôt" && text(i + 1) === "que" && ["d'habitude", "prévu", "d'ordinaire", "hier", "la", "les", "moi", "toi", "lui", "nous", "vous", "eux", "elle", "elles", "les autres"].includes(text(i + 2)) && verbLemmas(prev ?? {}).some((l) => EARLY_VERBS.has(l))) {
+                if (token.lower === "plutôt" && text(i + 1) === "que" && ["d'habitude", "prévu", "d'ordinaire", "hier", "la", "les", "moi", "toi", "lui", "nous", "vous", "eux", "elle", "elles", "les autres"].includes(text(i + 2)) && prev && verbLemmas(prev).some((l) => EARLY_VERBS.has(l))) {
                     push(token, token.end, "plus tôt", MESSAGES.plusTot, "plutot_que_plus_tot", "homophone");
                 }
                 if (token.lower === "plutôt" && text(i + 1) === "que" && text(i + 2) === "d'" && text(i + 3) === "habitude") {
