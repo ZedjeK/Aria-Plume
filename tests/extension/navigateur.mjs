@@ -1,7 +1,8 @@
 // Pilote un navigateur Chromium du poste (Edge, Chrome, Chromium) avec l'extension chargée, par son protocole de
 // débogage, sans aucun paquet à installer. Profil jetable, sans fenêtre : le navigateur de l'utilisateur n'est pas touché.
 //     const nav = await ouvrir({ page: "<!doctype html>…" }); …; await nav.fermer();
-// NAVIGATEUR=<chemin de l'exe> pour en choisir un autre ; FENETRE=1 pour le voir travailler.
+// NAVIGATEUR=<chemin de l'exe> pour en choisir un autre ; EXTENSION=<dossier> pour une autre version de l'extension 
+// FENETRE=1 pour le voir travailler.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -9,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const EXTENSION = fileURLToPath(new URL("../../extension", import.meta.url));
+const EXTENSION = process.env.EXTENSION ?? fileURLToPath(new URL("../../extension", import.meta.url));
 // Edge désinstallé laisse son moteur entier dans EdgeCore\<version> : il suffit.
 const COEUR = "C:/Program Files (x86)/Microsoft/EdgeCore";
 const CONNUS = [

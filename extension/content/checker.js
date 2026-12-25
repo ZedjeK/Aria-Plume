@@ -845,6 +845,11 @@
                 this.schedule();
             };
             this.el.addEventListener("input", this.onInput);
+            // Slate, Lexical… réécrivent eux-mêmes leur zone, sans évènement « input » : ce qu'on y tape ou y corrige ne
+            // serait pas relu, et un message envoyé laisserait ses vagues. On suit donc le texte lui-même.
+            this.watchTimer = null;
+            this.watcher = this.isField ? null : new MutationObserver(() => this.watch());
+            this.watcher?.observe(this.el, { childList: true, characterData: true, subtree: true });
             this.savedSpellcheck = undefined;
             this.updateSpellcheck();
         }
@@ -874,7 +879,21 @@
 
         schedule(delay = prefs.debounceMs) {
             clearTimeout(this.timer);
-            this.timer = setTimeout(() => this.check(), delay);
+            this.timer = setTimeout(() => {
+                this.timer = null;
+                this.check();
+            }, delay);
+        }
+
+        // Une fois la zone calme : une analyse seulement si son texte a vraiment changé et qu'aucune n'est déjà prévue
+        // (un éditeur redessine aussi un curseur ou une mise en forme).
+        watch() {
+            clearTimeout(this.watchTimer);
+            this.watchTimer = setTimeout(() => {
+                if (!this.disposed && this.timer === null && this.target.getText() !== this.text) {
+                    this.check();
+                }
+            }, prefs.debounceMs);
         }
 
         async check() {
@@ -1001,6 +1020,8 @@
         dispose() {
             this.disposed = true;
             clearTimeout(this.timer);
+            clearTimeout(this.watchTimer);
+            this.watcher?.disconnect();
             this.el.removeEventListener("input", this.onInput);
             this.restoreSpellcheck();
             this.painter.dispose();

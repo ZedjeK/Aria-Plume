@@ -28,6 +28,8 @@ sont dans `docs/releases/`.
 
 - Extension : dans les éditeurs qui tiennent leur propre texte, comme ceux de certaines messageries, le mot corrigé, traduit
   ou remplacé par un synonyme est bien pris en compte. Il changeait à l'écran, mais l'éditeur gardait l'ancien.
+- Extension : dans ces mêmes éditeurs, ce qui est tapé ou corrigé est toujours relu, et les soulignements disparaissent quand
+  la page vide le champ, après un envoi par exemple.
 - Extension : quand les lignes sont serrées, le clic droit ouvre les propositions du mot cliqué, plus celles du mot du
   dessus.
 - Extension : une phrase coupée par des retours à la ligne dans le code de la page n'est plus corrigée comme deux phrases.

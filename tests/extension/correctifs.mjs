@@ -2,15 +2,11 @@
 // texte obtenu, dans chaque sorte de champ. Les corrections s'enchaînent sans attendre la nouvelle analyse, dans le
 // désordre, puis « Tout corriger » fait le même travail d'un coup.
 //     node tests/extension/correctifs.mjs [-v] [champ …]      (CAPTURES=<dossier> pour des images)
-import path from "node:path";
-import { attendre, jusqua, ouvrir } from "./navigateur.mjs";
+import { dire, finir, jouer } from "./gestes.mjs";
+import { jusqua, ouvrir } from "./navigateur.mjs";
 
 const args = process.argv.slice(2);
-const bavard = args.includes("-v");
 const choisis = args.filter((a) => !a.startsWith("-"));
-const FAUTIF = "L'agent a trouvé un porfeuille noir. La convention a été renouvèlé hier. Fau-t-il prévenir le gardien ?";
-const JUSTE = "L'agent a trouvé un portefeuille noir. La convention a été renouvelée hier. Faut-il prévenir le gardien ?";
-const ORDRE = ["renouvèlé", "Fau-t-il", "porfeuille"];
 
 const PAGE = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>Essai</title>
 <style>body{font:16px/1.5 sans-serif;margin:12px} textarea,input,[contenteditable]{display:block;width:900px;margin:8px 0;padding:6px;border:1px solid #888;font:inherit}</style>
@@ -64,92 +60,14 @@ document.querySelector("#hote").attachShadow({ mode: "open" }).innerHTML = '<tex
 </script></html>`;
 
 const CHAMPS = {
-    zone: { annuler: true }, ligne: {}, simple: { editable: true, annuler: true }, brut: { editable: true },
+    zone: { annuler: "navigateur" }, ligne: {}, simple: { editable: true, annuler: "navigateur" }, brut: { editable: true },
     riche: { editable: true, pose: true }, retrait: { editable: true, pose: true },
     pilotee: {}, modele: { editable: true, lire: "modeleTexte()" }, sourd: { editable: true }, ombre: { chemin: "document.querySelector('#hote').shadowRoot.querySelector('#ombre')" },
 };
-const lisse = (t) => t.replace(/[\s\u00a0\u200b]+/g, " ").replace(/’/g, "'").trim();
-let echecs = 0;
-const dire = (ok, champ, quoi, detail = "") => {
-    echecs += ok ? 0 : 1;
-    console.log(`${ok ? "OK   " : "ÉCHEC"} ${champ.padEnd(8)} ${quoi}${detail && (!ok || bavard) ? ` : ${detail}` : ""}`);
-};
 
-for (const [champ, { editable, pose, lire, annuler, chemin = `document.querySelector("#${champ}")` }] of Object.entries(CHAMPS)) {
-    if (choisis.length && !choisis.includes(champ)) {
-        continue;
-    }
-    for (const geste of ["un par un", "tout corriger"]) {
-        const nav = await ouvrir({ page: PAGE });
-        try {
-            const texte = async () => lisse(await nav.evaluer(lire ?? (editable ? `${chemin}.innerText` : `${chemin}.value`)));
-            // Les mots soulignés et leur place à l'écran.
-            const soulignes = async () => {
-                if (editable) {
-                    return nav.dansExtension(`[...CSS.highlights].filter(([n]) => n.startsWith("aria-odl-")).flatMap(([, h]) => [...h]).filter((r) => r.toString()).map((r) => { const c = r.getClientRects()[0]; return { mot: r.toString(), x: c.left + c.width / 2, y: c.top + c.height / 2 }; })`);
-                }
-                const marques = await nav.trouver("aria-odl-overlay", (n) => n.localName === "mark");
-                // (Le calque se redessine pendant qu'on le lit : une marque disparue entre-temps se relit au tour suivant.)
-                return (await Promise.all(marques.map(async (m) => ({ mot: m.texte, ...await nav.centre(m).catch(() => null) })))).filter((m) => m.x !== undefined);
-            };
-            await nav.evaluer(`${chemin}.scrollIntoView({ block: "center" }); ${chemin}.focus()`);
-            if (!pose) {
-                await nav.taper(FAUTIF);
-            }
-            const vus = await jusqua(async () => { const l = await soulignes(); return l.length >= 3 && l; }, 15000);
-            if (!vus) {
-                dire(false, champ, `${geste} : les trois fautes sont soulignées`, JSON.stringify(await soulignes()));
-                continue;
-            }
-            if (geste === "un par un") {
-                for (const mot of ORDRE) {
-                    const cible = await jusqua(async () => (await soulignes()).find((s) => s.mot === mot), 5000, 30);
-                    if (!cible) {
-                        dire(false, champ, `« ${mot} » est encore souligné`, `${JSON.stringify((await soulignes()).map((s) => s.mot))} dans « ${await texte()} »`);
-                        continue;
-                    }
-                    await nav.cliquer(cible, "right");
-                    const boutons = await jusqua(async () => { const l = await nav.trouver("aria-odl-bubble", (n, a) => a.class === "sugg"); return l.length && l; }, 3000, 30);
-                    if (!boutons) {
-                        dire(false, champ, `« ${mot} » : l'infobulle s'ouvre`);
-                        continue;
-                    }
-                    if (process.env.CAPTURES && mot === ORDRE[0]) {
-                        await nav.photo(path.join(process.env.CAPTURES, `extension-${champ}.png`));
-                    }
-                    const avant = await texte();
-                    await nav.cliquer(await nav.centre(boutons[0]));
-                    await jusqua(async () => (await texte()) !== avant, 2000, 20);
-                    await attendre(80);  // le temps d'aller au mot suivant : un éditeur se redessine entre-temps
-                }
-            } else {
-                await nav.commander("open-panel");
-                const bouton = await jusqua(async () => (await nav.trouver("aria-odl-panel", (n, a) => a.class === "primary"))[0], 10000);
-                if (!bouton) {
-                    dire(false, champ, "le panneau propose « Tout corriger »");
-                    continue;
-                }
-                await nav.cliquer(await nav.centre(bouton));
-            }
-            await attendre(300);
-            const obtenu = await jusqua(async () => { const t = await texte(); return t === JUSTE && t; }, 2500) ?? await texte();
-            dire(obtenu === JUSTE, champ, `${geste} : le texte est le bon`, obtenu);
-            await attendre(1200);
-            const restes = (await soulignes()).map((s) => s.mot);
-            dire(restes.length === 0, champ, `${geste} : plus rien n'est souligné`, restes.join(", "));
-            if (annuler && geste === "un par un") {
-                await nav.evaluer(`${chemin}.focus(); for (let n = 0; n < 3; n++) document.execCommand("undo")`);
-                const rendu = await texte();
-                dire(rendu === FAUTIF, champ, "Ctrl+Z trois fois rend le texte de départ", rendu);
-            }
-            if (nav.erreurs.length) {
-                dire(false, champ, `${geste} : aucune erreur de script`, nav.erreurs.join(" | "));
-            }
-        } catch (erreur) {
-            dire(false, champ, `${geste} : essai interrompu`, erreur.message);
-        } finally {
-            await nav.fermer();
-        }
+for (const [champ, options] of Object.entries(CHAMPS)) {
+    if (!choisis.length || choisis.includes(champ)) {
+        await jouer(PAGE, champ, options);
     }
 }
 
@@ -179,5 +97,23 @@ if (!choisis.length || choisis.includes("serre")) {
         }
     }
 }
-console.log(echecs ? `${echecs} échec(s)` : "Tout est bon.");
-process.exit(echecs ? 1 : 0);
+
+// Texte changé par la page, sans saisie : une messagerie qui vide le champ après l'envoi, un brouillon qui se charge.
+if (!choisis.length || choisis.includes("suivi")) {
+    const nav = await ouvrir({ page: '<!doctype html><meta charset="utf-8"><div id="suivi" contenteditable="true" style="width:600px"></div>' });
+    try {
+        const mots = () => nav.dansExtension('[...CSS.highlights].flatMap(([, h]) => [...h]).map((r) => r.toString()).filter(Boolean).join()');
+        await nav.evaluer('document.querySelector("#suivi").focus()');
+        await nav.taper("Un porfeuille perdu.");
+        dire(await jusqua(async () => (await mots()) === "porfeuille", 15000), "suivi", "la faute tapée est soulignée");
+        await nav.evaluer('document.querySelector("#suivi").textContent = ""');
+        dire(await jusqua(async () => (await mots()) === "", 3000), "suivi", "champ vidé par la page : plus de soulignement");
+        await nav.evaluer('document.querySelector("#suivi").textContent = "Un certifacit perdu."');
+        dire(await jusqua(async () => (await mots()) === "certifacit", 3000), "suivi", "texte posé par la page : sa faute est soulignée");
+    } catch (erreur) {
+        dire(false, "suivi", "essai interrompu", erreur.message);
+    } finally {
+        await nav.fermer();
+    }
+}
+finir();
