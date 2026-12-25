@@ -2903,6 +2903,12 @@ Homophones.famille("accords", (outils) => {
             if (!lowerWord(w) || i < 2 || w.text.includes("-") || !adjReadings(w).length || c13Detached(i)) {
                 return;
             }
+            // Campagne 13 : « La ville où les touristes affluent est petite », « les idées que les élèves content » : le verbe
+            // de la relative, dont le groupe d'avant est le sujet.
+            if (morph(w).some((m) => finiteRe.test(m) && /:3p/.test(m)) && [i - 3, i - 4].some((k) => isDet(tokens[k + 1]) && (["où", "que", "qu'", "dont", "quand", "lorsque", "si", "comme"].includes(text(k))
+                || (text(k) === "," && [2, 3, 4, 5].some((n) => text(k - n) === "," && ["où", "que", "dont", "quand", "lorsque"].includes(text(k - n - 1))))))) {
+                return;
+            }
             const telQue = /^tel(?:le)?s?$/.test(w.lower) && ["que", "qu'"].includes(text(i + 1));
             // Campagne 12 (correctif) : mot qui est aussi un nom, suivi de « de » et d'un nom sans déterminant : locution
             // nominale invariable (« des produits haut de gamme », « bas de gamme », « milieu de gamme »).

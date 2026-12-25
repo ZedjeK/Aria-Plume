@@ -1384,4 +1384,7 @@ export const textes = [
     { lang: "fr", genre: "juste", type: "sens (neuf 2)", text: "La mer est basse." },
     { lang: "fr", genre: "juste", type: "sens (neuf 2)", text: "Les pins sentent bon la résine." },
     { lang: "fr", genre: "juste", type: "sens (neuf 2)", text: "Le pain est trop cuit." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "N'importe quel mot fait soupçonner une faute, nom compris." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Huit plus un font neuf." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Temps qu'il fait : ensoleillé." },
 ];

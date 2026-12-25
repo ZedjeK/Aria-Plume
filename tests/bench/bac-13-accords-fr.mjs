@@ -916,4 +916,9 @@ export const textes = [
         "Les rayons plus haut sont vides.",
         "On cherche des étagères plus haut dans le magasin.",
     ]),
+    ...juste("verbe-relative", [
+        "La ville où les touristes affluent est petite.",
+        "La ville où, l'été, les touristes affluent est petite.",
+        "Les idées que les élèves content sont drôles.",
+    ]),
 ];

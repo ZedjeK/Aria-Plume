@@ -2860,7 +2860,7 @@ Homophones.famille("homophones", (outils) => {
         ["session", "cession", null, /^ (?:de (?:bail|parts|créances?|droits?|fonds|véhicule|actions|titres|licence)|du (?:bail|véhicule|fonds|terrain|local)|d'(?:actifs|un (?:véhicule|bien)))\b/],
         ["session", "cession", /(?:certificat|acte|prix) de $/, null],
         // fond, fonds, font
-        ["font", "fond", /(?:^|[ '’])(?:au|à|dans le|sur le|du|un) $/, null],
+        ["font", "fond", /(?:^|[ '’])(?:au|à|dans le|sur le|du|(?<!(?:plus|et|moins|fois) )un) $/, null],
         ["fonds", "fond", /(?:^|[ '’])à $/, null],
         ["fonds", "fond", /(?:^|[.,;] ?|mais |et )(?:au|dans le) $/, /^,/],
         ["fonds", "fond", null, /^ (?:en comble|d'écran|de teint|sonore)\b/],
@@ -2905,7 +2905,7 @@ Homophones.famille("homophones", (outils) => {
         ["non", "nom", /(?:quel est|c'est quoi|connais|connaît|oublié|donne[a-z-]*|écri[a-z]+|cherche|changé|retenir|retenu) (?:le|son|leur|votre|ton) $/, null],
         ["nom", "non", /(?:^|[ '’])(?:mais|moi|toi|lui|bien sûr que|(?<!autre )que|dit|répondu|ça) $/, /^(?: plus\b|[.,;!?]|$)/],
         ["nom", "non", /(?:^| )ou $/, /^ \?/],
-        ["nom", "non", /(?:^|[^a-zà-ÿ\s] )$/, /^ (?:plus[.,;!?]|merci\b|seulement\b|compris(?:es?)?\b)/],
+        ["nom", "non", /(?:^|[^a-zà-ÿ\s] )$/, /^ (?:plus[.,;!?]|merci\b|seulement\b)/],
         // toi, toit
         ["toi", "toit", /(?:^| )(?:le|un|du|au|sous le|ton|mon|son|notre|leur|ce|sur le) $/, null],
         ["toit", "toi", /(?:^| )(?:avec|chez|pour|à|comme|c'est|que|contre|vers|derrière|devant) $/, /^(?:[.,;!?]|$| (?:aussi|qui|non)\b)/],
@@ -3810,7 +3810,8 @@ Homophones.famille("homophones", (outils) => {
             if (!next) {
                 return;
             }
-            if (lower === "temps" && ["que", "qu'"].includes(next.lower) && ((opening && (i > 0 || /^\p{Lu}/u.test(tokens[i].text))) || text(i - 1) === ",")) {
+            // (« Temps qu'il fait : ensoleillé » est un titre.)
+            if (lower === "temps" && ["que", "qu'"].includes(next.lower) && !(text(i + 2) === "il" && ["fait", "faisait", "fera", "faut", "reste"].includes(text(i + 3))) && ((opening && (i > 0 || /^\p{Lu}/u.test(tokens[i].text))) || text(i - 1) === ",")) {
                 add(tokens[i], tokens[i].end, "tant", "« tant que » = aussi longtemps que.", "tant_que", true);
             } else if (lower === "tant" && opening && agrees(next, "2s") && !agrees(next, "3s") && !has(next, /:[NA]/)) {
                 add(tokens[i], tokens[i].end, "t'en", "« t'en » = tu + en (tu en veux). « tant » = tellement.", "tant_ten", true);
