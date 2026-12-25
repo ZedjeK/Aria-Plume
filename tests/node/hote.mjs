@@ -87,6 +87,20 @@ try {
     const correction = await demander("corriger", { texte: "Il à fini.", langue: "auto" }).reponse;
     verifier("une correction est servie", correction.result?.matches?.length === 1, correction.error ?? "");
 
+    // Les réglages de l'appli, tels qu'elle les reprend de la 0.41.0.
+    const mots = async (reglages, texte = "Ton Elegoo et ton zorblax sont nickels.") =>
+        (await demander("corriger", { texte, langue: "fr", reglages }).reponse).result?.matches?.map((m) => texte.slice(m.start, m.end));
+    const sans = await mots();
+    const avec = await mots({ dictionary: ["zorblax"] });
+    verifier("un mot du dictionnaire n'est plus signalé, à cette demande seulement",
+        sans?.includes("zorblax") && !avec?.includes("zorblax") && (await mots())?.includes("zorblax"), JSON.stringify({ sans, avec }));
+    const faute = (await demander("corriger", { texte: "Il à fini.", langue: "fr" }).reponse).result?.matches?.[0];
+    verifier("une faute ignorée se tait", (await mots({ ignored: [{ word: "à", rule: faute?.rule, kind: "grammaire" }] }, "Il à fini."))?.length === 0, faute?.rule);
+    verifier("des réglages abîmés n'arrêtent pas le moteur", (await mots({ dictionary: "tout", glossary: [null], debounceMs: {} }))?.includes("zorblax"));
+    const borne = (reglages) => demander("traduire", { texte: "La borne est en panne.", de: "fr", reglages }).reponse;
+    const glossaire = await borne({ glossary: [{ fr: "borne", en: "access point" }] });
+    verifier("le glossaire s'applique", /access point/i.test(glossaire.result?.text ?? "") && !/access point/i.test((await borne()).result?.text ?? ""), glossaire.result?.text ?? glossaire.error);
+
     const traduction = await demander("traduire", { texte: "Le pare-feu bloque les connexions entrantes." }).reponse;
     verifier("une traduction est servie", /firewall/i.test(traduction.result?.text ?? ""), traduction.error ?? traduction.result?.text);
 

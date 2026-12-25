@@ -6,7 +6,8 @@
 
 use aria_coeur::fenetre::installation::est_eleve;
 use aria_coeur::fenetre::{Etat, taches};
-use aria_coeur::journal;
+use aria_coeur::reglages::Reglages;
+use aria_coeur::{Dossier, journal};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -38,13 +39,35 @@ fn dire(etat: &Etat, echec: Echec) -> String {
     echec.to_string()
 }
 
+/// Les réglages que le moteur lit, sous leur nom : dictionnaire, glossaire, français soigné… Les autres (couleurs,
+/// sites, fautes récurrentes) ne le concernent pas. Il les revérifie lui-même.
+const POUR_LE_MOTEUR: &[&str] = &[
+    "dictionary",
+    "disabledKinds",
+    "englishDialect",
+    "formalFrench",
+    "glossary",
+    "ignored",
+    "keepTerms",
+    "repetitionDistance",
+    "repetitions",
+    "translateRegister",
+];
+
+fn reglages_du_moteur(dossier: &Dossier) -> Value {
+    let mut appli = Reglages::charger(dossier).appli;
+    appli.retain(|cle, _| POUR_LE_MOTEUR.contains(&cle.as_str()));
+    Value::Object(appli)
+}
+
 /// Les fautes d'un texte, avec leurs propositions.
 #[tauri::command(async)]
 pub fn corriger(etat: State<'_, Etat>, texte: String, langue: String) -> Result<Value, String> {
     verifier(&texte, &langue)?;
+    let reglages = reglages_du_moteur(&etat.dossier);
     MOTEUR
         .demander(
-            json!({ "cmd": "corriger", "texte": texte, "langue": langue }),
+            json!({ "cmd": "corriger", "texte": texte, "langue": langue, "reglages": reglages }),
             || false,
         )
         .map_err(|echec| dire(&etat, echec))
@@ -61,9 +84,11 @@ pub fn traduire(
     verifier(&texte, &langue)?;
     let tache = taches::commencer(&app, "Traduction");
     tache.avancer(None, "traduction en cours");
-    let issue = MOTEUR.demander(json!({ "cmd": "traduire", "texte": texte, "de": langue }), || {
-        tache.annulee()
-    });
+    let reglages = reglages_du_moteur(&etat.dossier);
+    let issue = MOTEUR.demander(
+        json!({ "cmd": "traduire", "texte": texte, "de": langue, "reglages": reglages }),
+        || tache.annulee(),
+    );
     match issue {
         Ok(reponse) => {
             tache.finir(Ok("texte traduit".to_owned()));
@@ -105,4 +130,25 @@ pub fn installer_moteur(app: AppHandle, etat: State<'_, Etat>) -> Result<(), Str
     );
     tache.finir(issue.clone());
     issue.map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::moteur::tests::Dossier as Temporaire;
+
+    #[test]
+    fn le_moteur_ne_recoit_que_les_reglages_qui_le_concernent() {
+        let temp = Temporaire::new("reglages-moteur");
+        let dossier = Dossier::a(&temp.0);
+        dossier.preparer().unwrap();
+        assert_eq!(reglages_du_moteur(&dossier), json!({}));
+        Reglages::modifier(&dossier, |r| {
+            r.appli.insert("dictionary".to_owned(), json!(["Elegoo"]));
+            r.appli
+                .insert("mistakeStats".to_owned(), json!({ "homophones": {} }));
+        })
+        .unwrap();
+        assert_eq!(reglages_du_moteur(&dossier), json!({ "dictionary": ["Elegoo"] }));
+    }
 }

@@ -11,6 +11,8 @@ sont dans `docs/releases/`.
 - Le moteur de correction et de traduction s'installe depuis l'Accueil : le volume est annoncé avant de commencer, chaque
   fichier est vérifié, et un téléchargement coupé reprend où il en était.
 - La mise à jour intégrée de la 0.40 et de la 0.41 propose cette version et l'installe.
+- Au premier lancement, les données de la 0.41 sont reprises : dictionnaire, glossaire, termes à ne pas traduire, fautes
+  ignorées, fautes récurrentes et réglages. Une copie est gardée avant, et l'assistant dit ce qui n'a pas pu l'être.
 
 ### Modifié
 

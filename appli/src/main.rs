@@ -8,11 +8,13 @@
 mod commandes;
 mod installation;
 mod moteur;
+mod reprise;
 mod transition;
 
+use aria_coeur::Dossier;
 use aria_coeur::fenetre::icone::EntreeMenu;
 use aria_coeur::fenetre::{self, Appli};
-use aria_coeur::identite::Identite;
+use aria_coeur::identite::{self, Identite};
 
 /// La promesse de l'appli, en une phrase.
 // Laissée sur une ligne quelle que soit sa longueur : init.ps1 y écrit une promesse de 200 caractères au plus, et
@@ -40,17 +42,27 @@ const MENU_ICONE: &[EntreeMenu] = &[EntreeMenu::aller_a("accueil", "Accueil")];
 
 fn main() {
     transition::quitter_le_dossier_de_l_ancienne();
-    fenetre::lancer(
-        IDENTITE,
-        Appli::new(
-            tauri::generate_context!(),
-            tauri::generate_handler![
-                commandes::corriger,
-                commandes::etat_moteur,
-                commandes::installer_moteur,
-                commandes::traduire
-            ],
-        )
-        .menu_icone(MENU_ICONE),
-    );
+    let mut appli = Appli::new(
+        tauri::generate_context!(),
+        tauri::generate_handler![
+            commandes::corriger,
+            commandes::etat_moteur,
+            commandes::installer_moteur,
+            commandes::traduire
+        ],
+    )
+    .menu_icone(MENU_ICONE)
+    // Le dictionnaire et les fautes récurrentes disent quelque chose de l'utilisateur : ni journal, ni diagnostic.
+    .diagnostic_sans_reglages_propres();
+    // La 0.41.0 rangeait ses données dans ce dossier même, dont le nom vient de l'identité. Un refus se redit dans
+    // `lancer`.
+    let _ = identite::definir(IDENTITE);
+    if let Ok(dossier) = Dossier::du_profil()
+        && reprise::a_reprendre(&dossier)
+    {
+        appli = appli
+            .reprendre(dossier.racine(), reprise::reprendre)
+            .reprendre_sans(reprise::LAISSES);
+    }
+    fenetre::lancer(IDENTITE, appli);
 }

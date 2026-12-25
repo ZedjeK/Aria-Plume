@@ -1,7 +1,8 @@
 // Aria Plume — l'hôte du moteur : le moteur de correction et de traduction (core/), lancé à part sous Node par
 // l'appli. Une demande JSON par ligne sur l'entrée standard, une réponse JSON par ligne sur la sortie standard :
-//     → { "id": 1, "cmd": "corriger", "texte": "…", "langue": "auto" }
+//     → { "id": 1, "cmd": "corriger", "texte": "…", "langue": "auto", "reglages": { "dictionary": ["Elegoo"] } }
 //     ← { "id": 1, "ok": true, "result": { … } }  ou  { "id": 1, "ok": false, "error": "…" }
+// « reglages » est facultatif : ceux de l'appli, sous les noms de core/shared/settings.js, revérifiés ici.
 // « annuler » (avec « cible ») abandonne une demande en cours. Rien n'est écrit sur le disque ni envoyé sur le
 // réseau. L'entrée coupée (appli fermée), l'hôte s'arrête.
 //
@@ -12,21 +13,26 @@ import path from "node:path";
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
 
-const [{ createAria }, { nodePlatform }, { createService }] = await Promise.all(
-    ["core/index.js", "core/platform/node.js", "core/service.js"].map((chemin) => import(new URL(chemin, import.meta.url))),
+const [{ createAria }, { nodePlatform }, { createService }, { sanitize }] = await Promise.all(
+    ["core/index.js", "core/platform/node.js", "core/service.js", "core/shared/settings.js"].map((chemin) => import(new URL(chemin, import.meta.url))),
 );
 
 // La sortie standard ne porte que les réponses : ce que le moteur journalise part sur la sortie d'erreur.
 console.log = console.info = console.debug = (...parties) => console.error(...parties);
 
 const aria = createAria(nodePlatform, { models: pathToFileURL(path.join(process.argv[2], "registry.json")).href });
-const service = createService({ aria, getSettings: async (defauts) => ({ ...defauts }), saveValues: async () => {} });
+// Chaque demande porte ses réglages : changés dans l'appli, ils valent dès la suivante.
+function serviceAvec(reglages) {
+    const lus = sanitize(reglages);
+    const getSettings = async (defauts) => Object.fromEntries(Object.entries(defauts).map(([cle, defaut]) => [cle, lus[cle] ?? defaut]));
+    return createService({ aria, getSettings, saveValues: async () => {} });
+}
 
 const travail = (id) => `hote-${id}`;
 
 const COMMANDES = {
-    corriger: (d) => service.check({ text: String(d.texte ?? ""), lang: d.langue ?? "auto" }),
-    traduire: (d) => service.translate({ text: String(d.texte ?? ""), from: d.de ?? "auto", jobId: travail(d.id) }),
+    corriger: (d) => serviceAvec(d.reglages).check({ text: String(d.texte ?? ""), lang: d.langue ?? "auto", personal: true }),
+    traduire: (d) => serviceAvec(d.reglages).translate({ text: String(d.texte ?? ""), from: d.de ?? "auto", jobId: travail(d.id) }),
 };
 
 // Les demandes en cours, et de quoi abandonner chacune.
