@@ -257,4 +257,9 @@ export const textes = [
         "Un {{élèves=>élève|acc}} attend dans le couloir.",
         "C'est elle qui {{conduis=>conduit|conj}} ce soir.",
         "« {{je=>Je|maj}} viendrai demain », dit-elle en souriant."),
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Le colis est livré contre remboursement." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Le pli est remis contre signature." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Page après page, il lit." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "La montre le dit bien." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Il mange le dimanche." },
 ];
