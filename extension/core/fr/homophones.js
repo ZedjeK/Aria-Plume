@@ -1015,7 +1015,8 @@ const Homophones = (() => {
             while (tokens[a] && !tokens[a].punct && (isParticiple(tokens[a]) || (isAdverb(tokens[a]) && !has(tokens[a], /:[NV]/))) && a - i <= 4) {
                 a++;
             }
-            if (a > i + 2 && has(verb, /:3[sp]/) && tokens[a] && (ALL_DETS.has(tokens[a].lower) || QUANTITY_DETS.has(tokens[a].lower) || /^\d/.test(tokens[a].text))) {
+            if (a > i + 2 && has(verb, /:3[sp]/) && tokens[a] && (ALL_DETS.has(tokens[a].lower) || QUANTITY_DETS.has(tokens[a].lower) || /^\d/.test(tokens[a].text)
+                || (relativeQue && /^\p{Lu}/u.test(tokens[a].text)))) {  // « les erreurs que nous a signalées Martine »
                 return;
             }
             const forms = personForms(entry, person, verb.lower, tokens, i + 1);

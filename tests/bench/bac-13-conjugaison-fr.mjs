@@ -877,5 +877,7 @@ export const textes = [
         "Le trio de musiciens jouent ce soir.",
         "Je sais comment vous parler et quand vous laisser.",
         "Prend en charge ton casque sans réglage.",
-        "Clique sur le menu, puis choisis la langue."),
+        "Clique sur le menu, puis choisis la langue.",
+        "Les jardins de la villa, vaste et sombre, nous effrayaient.",
+        "Les erreurs que nous a signalées Martine sont corrigées."),
 ];

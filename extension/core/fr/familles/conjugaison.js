@@ -1398,7 +1398,7 @@ Homophones.famille("conjugaison", (outils) => {
                     p--;
                 }
                 const objectAfter = word(i + 1) && C11CJ_DETS_AFTER.has(text(i + 1)) && !isTimeComplement(tokens, i + 1);
-                const attribute = text(p - 1) && morph(tokens[p - 1] ?? {}).some((m) => /:V/.test(m) && ["avoir", "prendre", "choisir", "désigner", "garder", "vouloir", "donner", "passer", "tenir"].includes(lemma(m)));
+                const attribute = text(p - 1) && morph(tokens[p - 1] ?? {}).some((m) => /:V/.test(m) && ["avoir", "prendre", "choisir", "désigner", "garder", "vouloir", "donner", "passer", "tenir", "compter", "laisser", "considérer"].includes(lemma(m)));
                 // (Un mot qui est aussi un nom, seulement après « pour » : « sans nécessité les fautes », « sans regret ».)
                 if (["pour", "sans"].includes(text(p)) && !(has(token, /:N/) && (text(p) === "sans" || p < i - 1)) && (p < i - 1 || objectAfter) && !attribute) {
                     const verb = lemma(afterPrep);
@@ -2502,6 +2502,10 @@ Homophones.famille("conjugaison", (outils) => {
                     const opensSegment = j === segment || C12CJ_COORD.has(text(j - 1));
                     if (opensSegment && !isTimeComplement(tokens, j) && (ALL_DETS.has(t.lower) || C12CJ_SUBJECT_WORDS.has(t.lower) || (/^\p{Lu}/u.test(t.text) && j > s0 && (morph(t).length === 0 || has(t, /:M/))) || (j === s0 && /^\p{Lu}/u.test(t.text) && has(t, /:M/) && !has(t, /:[NVW]/)))) {
                         pending = true;
+                    }
+                    // (« Les jardins de la villa, vaste et sombre, nous effrayaient » : adjectif d'une incise, pas un verbe.)
+                    if (has(t, /:A/) && segment > s0 && opensSegment) {
+                        continue;
                     }
                     // (Aussi un verbe qui est un nom ailleurs, hors d'un déterminant : « le temps qui brise vos épaules et
                     // vous penche ».)
