@@ -3089,7 +3089,10 @@ Homophones.famille("conjugaison", (outils) => {
                 // une comparaison, « plus grands que le fils des voisins sont venus » ; « le long des quais s'élèvent ».)
                 const other = span.some((t, k) => k > 1 && !t.punct && !ALL_DETS.has(span[k - 1].lower) && !["de", "d'", "à", "en"].includes(span[k - 1].lower) && c13Finite(t).some((m) => c13Persons(m).includes("3s")) && (!has(t, /:A/) || !has(t, /:N/)));
                 const compared = ["que", "qu'"].includes(text(subject.at - 1)) && tokens.slice(Math.max(0, subject.at - 6), subject.at - 1).some((t) => ["plus", "moins", "aussi", "autant", "même", "mêmes", "tel", "tels", "telle", "telles", "autre", "autres"].includes(t.lower));
-                if (other || compared || ["long", "peu", "reste"].includes(text(subject.at + 1)) || (["sont", "ont"].includes(token.lower) && c13Finite(tokens[i - 1]).length)) {
+                // (« Les dossiers que mon collègue traite avancent » : le verbe de la relative peut aussi être un nom ou un adjectif.)
+                const related = ["que", "qu'", "dont", "où"].includes(text(subject.at - 1)) && has(tokens[subject.at - 2] ?? { punct: true }, /:N[^/]*:[pi]/)
+                    && span.some((t, k) => k > 1 && !t.punct && c13Finite(t).some((m) => c13Persons(m).includes("3s")));
+                if (other || related || compared || ["long", "peu", "reste"].includes(text(subject.at + 1)) || (["sont", "ont"].includes(token.lower) && c13Finite(tokens[i - 1]).length)) {
                     return;
                 }
                 const inverted = word(i + 1) && (DET_PLUR.has(text(i + 1)) || C13_NUMBERS.has(text(i + 1))) && ["se", "s'"].includes(text(i - 1));
@@ -3345,6 +3348,10 @@ Homophones.famille("conjugaison", (outils) => {
                 // (« chaque changement appliqué par le script et relu » : le verbe d'avant doit être lui-même au passé simple.)
                 const told = subject.by === "pronom" || (!!tokens[subject.verb] && c13Finite(tokens[subject.verb]).length > 0 && c13Finite(tokens[subject.verb]).every((m) => /:Is(?=[:/])/.test(m)));
                 if (subject.by !== "pronom" && !(story && told)) {
+                    return;
+                }
+                // (« Elle retrouva ses parents émue et ravie » : deux adjectifs accordés avec le sujet.)
+                if (text(i - 1) === "et" && has(token, /:Q[^/]*:f/) && has(tokens[i - 2] ?? { punct: true }, /:[AQ][^/]*:f/)) {
                     return;
                 }
                 // (« Elle entra, suivie de ses filles, et salua », « Il prit le livre, relu cent fois, et le rangea » : un

@@ -1709,7 +1709,9 @@ const Homophones = (() => {
                 push(token, token.end, "tout", MESSAGES.toutVoyelle, "toute_tout", "accord");
             }
             // « plus tôt bien » → plutôt ; « partir plutôt pour éviter » → plus tôt.
-            if (token.lower === "plus" && next?.lower === "tôt" && prev?.lower !== "le" && tokens[i + 2] && tokens[i + 2].lower !== "possible" && (["bien", "mal", "content", "contente", "contents", "contentes", "facile", "difficile", "bon", "bonne", "sympa", "rare", "rapide", "lent", "lente"].includes(tokens[i + 2].lower) || (isPureAdjective(tokens[i + 2]) && !has(tokens[i + 2], /:N/)))) {
+            // (« Plus tôt tu pars, plus tôt tu arrives » : les deux vont ensemble.)
+            const paired = tokens.filter((t, k) => t.lower === "plus" && tokens[k + 1]?.lower === "tôt").length > 1;
+            if (!paired && token.lower === "plus" && next?.lower === "tôt" && prev?.lower !== "le" && tokens[i + 2] && tokens[i + 2].lower !== "possible" && (["bien", "mal", "content", "contente", "contents", "contentes", "facile", "difficile", "bon", "bonne", "sympa", "rare", "rapide", "lent", "lente"].includes(tokens[i + 2].lower) || (isPureAdjective(tokens[i + 2]) && !has(tokens[i + 2], /:N/)))) {
                 push(token, next.end, "plutôt", MESSAGES.plutot, "plus_tot_plutot", "homophone");
             }
             // « ce qui est dit plutôt qu'à la personne », « plutôt que de partir » : « plutôt que » + préposition
@@ -3768,7 +3770,9 @@ const Homophones = (() => {
                         const hasDet = !!det && (ALL_DETS.has(det.lower) || QUANTITY_DETS.has(det.lower));
                         const bare = !det || det.punct || ["et", "ou", "puis"].includes(det.lower);
                         const otherDet = !!det && ["toute", "tout", "aucun", "aucune", "quelque", "nul", "nulle", "tel", "telle"].includes(det.lower);
-                        const insideComplement = (hasDet && ["de", "d'"].includes(text(i - 3))) || (hasDet && ["du", "des"].includes(det.lower) && tokens[i - 3] && has(tokens[i - 3], /:N/)) || (!hasDet && !bare && !otherDet);
+                        const insideComplement = (hasDet && ["de", "d'"].includes(text(i - 3))) || (hasDet && ["du", "des"].includes(det.lower) && tokens[i - 3] && has(tokens[i - 3], /:N/)) || (!hasDet && !bare && !otherDet)
+                            // (« On les a tout juste entendus » : « tout juste » est un adverbe entre l'auxiliaire et le participe.)
+                            || (det?.lower === "tout" && prev.lower === "juste");
                         const coordinatedBefore = tokens.slice(Math.max(0, i - 7), i - 1).some((t, n, all) => ["et", "ou", "ni"].includes(t.lower) && n > 0 && has(all[n - 1], /:N/) && !isPureAdjective(all[n - 1]))
                             || (PREPOSITIONS.has(text(i - 3)) && tokens.slice(Math.max(0, i - 8), i - 3).some((t) => pluralOnly(t)))
                             || (tokens.slice(Math.max(0, i - 9), i - 2).some((t) => t.text === ",") && tokens.slice(Math.max(0, i - 12), i - 2).some((t) => pluralOnly(t)));

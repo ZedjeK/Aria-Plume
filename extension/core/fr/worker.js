@@ -3170,6 +3170,8 @@ function voilaWithoutAccent(line) {
 //      nom (« coupez les en rondelles », « installe le sur le poste », « raconte leur un conte ») ; en début de
 //      proposition seulement, Grammalecte ne le voyant que si le verbe ouvre la phrase.
 const C13_JOINING = new Set(["après", "avant", "arrière", "contre", "sous", "trop", "non", "demi", "mi", "ex", "quasi"]);
+// « Laisse les partir » → laisse-les ; mais « va le voir », « viens la chercher » : le pronom appartient à l'infinitif.
+const C13_ORDER_INFINITIVE = new Set(["laisser", "faire", "regarder", "écouter", "entendre", "voir", "sentir"]);
 const C13_IN_LAWS = /^(?:père|mère|frère|sœur|parents?|frères|sœurs|pères|mères)$/;
 const C13_NOT_A_NOUN = /^(?:en|à|au|aux|sur|sous|dans|avec|pour|par|chez|vers|sans|après|avant|jusqu|dès|bien|mal|vite|tous|toutes|ensuite|encore|d'abord|et|puis|si|quand|dehors|dedans|ici|là|demain|aujourd'hui|maintenant)$/;
 function c13MissingHyphen(line) {
@@ -3209,7 +3211,7 @@ function c13MissingHyphen(line) {
             const verb = !has(a, /:[GW]/) && (/^l[ae]s?$/.test(b.lower) || !has(a, /:[NA]/));
             const clause = c11cjTail(line.slice(0, a.start)).split(/[,;:.!?…«»"“”()]/).at(-1);
             const subject = /(?:^|\s)(?:vous|nous|tu|qui)(?=\s)/i.test(clause);
-            const free = !after || !after.word ? /^[,;.!?…)]?$/.test(after?.text ?? "") : C13_NOT_A_NOUN.test(after.lower.replace("'", "")) || (has(after, /:Y/) && !has(after, /:[NA]/));
+            const free = !after || !after.word ? /^[,;.!?…)]?$/.test(after?.text ?? "") : C13_NOT_A_NOUN.test(after.lower.replace("'", "")) || (has(after, /:Y/) && !has(after, /:[NA]/) && morphOf(a).some((m) => C13_ORDER_INFINITIVE.has(m.slice(1, m.indexOf("/")))));
             const object = !!after && (C11CJ_DETERMINERS.has(after.lower) || after.lower === "que" || after.lower === "qu'");
             if (opens && verb && !subject && (/^(?:lui|leur)$/.test(b.lower) ? object : free)) {
                 add(a, b, compound, `Un ordre et son complément se lient par un trait d'union : « ${compound} ».`);

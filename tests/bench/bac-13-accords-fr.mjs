@@ -921,4 +921,7 @@ export const textes = [
         "La ville où, l'été, les touristes affluent est petite.",
         "Les idées que les élèves content sont drôles.",
     ]),
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Les dossiers que mon collègue traite prennent du temps." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Les plaintes que le juge traite avancent." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "On les a tout juste reconnus." },
 ];

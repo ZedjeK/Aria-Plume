@@ -1388,4 +1388,9 @@ export const textes = [
     { lang: "fr", genre: "juste", type: "assemblage", text: "Huit plus un font neuf." },
     { lang: "fr", genre: "juste", type: "assemblage", text: "Temps qu'il fait : ensoleillé." },
     { lang: "fr", genre: "juste", type: "assemblage", text: "La maison où elle est née a brûlé." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Le maire est contre la fermeture de l'école." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "La vérité est entre les deux." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Tu leur donnes un verre." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Tu leur donnes des nouvelles." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Plus tôt tu pars, plus tôt tu arrives." },
 ];

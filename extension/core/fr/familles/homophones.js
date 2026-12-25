@@ -4163,7 +4163,8 @@ Homophones.famille("homophones", (outils) => {
                         flag();
                         return;
                     }
-                    if (((finiteOnly(next) && following !== "peut") || (agrees(next, "3s") && !has(next, /:[AQ]/) && ALL_DETS.has(text(i + 2)) && !["de", "du", "des", "d'"].includes(text(i + 2)))) && !next.text.includes("-") && !auxiliary(next) && !/^\p{Lu}/u.test(next.text) && afterWord) {
+                    // (« Le maire est contre la fermeture », « La vérité est entre les deux » : une préposition, pas un verbe.)
+                    if (!PREPOSITIONS.has(following) && ((finiteOnly(next) && following !== "peut") || (agrees(next, "3s") && !has(next, /:[AQ]/) && ALL_DETS.has(text(i + 2)) && !["de", "du", "des", "d'"].includes(text(i + 2)))) && !next.text.includes("-") && !auxiliary(next) && !/^\p{Lu}/u.test(next.text) && afterWord) {
                         flag();
                         return;
                     }
@@ -4374,6 +4375,10 @@ Homophones.famille("homophones", (outils) => {
                     }
                     return;
                 case "leur":
+                    // (« Tu leur donnes un verre » : un verbe derrière son sujet ; « Il range leur donnes » garde sa remarque.)
+                    if (["tu", "ne", "n'"].includes(prev?.lower) && agrees(next, "2s")) {
+                        return;
+                    }
                     if (nounOnly(next, "p") && !noun(next, "s") && !["1s", "3s", "1p", "2p", "3p"].some((p) => agrees(next, p))) {
                         swap(i, "leurs", "Devant un nom au pluriel, « leurs » (leurs règles).", "leurs_pluriel", next);
                     }

@@ -262,4 +262,7 @@ export const textes = [
     { lang: "fr", genre: "juste", type: "assemblage", text: "Page après page, il lit." },
     { lang: "fr", genre: "juste", type: "assemblage", text: "La montre le dit bien." },
     { lang: "fr", genre: "juste", type: "assemblage", text: "Il mange le dimanche." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Va le voir demain." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Demain, viens la chercher à midi." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "Alors, cours le rejoindre." },
 ];
