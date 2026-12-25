@@ -2726,7 +2726,7 @@ Homophones.famille("homophones", (outils) => {
     const C13HO_DEFINITE = new Set(["le", "la", "l'", "ce", "cet", "cette", "mon", "ton", "son", "ma", "ta", "sa", "notre", "votre", "leur"]);
 
     // Adjectifs d'état qui sont aussi des noms (« un complet », « le vide ») : après « et », on lit l'adjectif.
-    const C13HO_STATES = /^(?:absente?|malade|compl[eè]te?|vide|pleine?|froide?|chaude?|calme|gratuite?|libre|faux|fausse|vraie?|morte?|sale|neuf|neuve|grave|humide|sec|sèche|urgente?|payante?|fixe|dure?|noire?|blanche?|rouge|verte?|grise?|obligatoire|muette?|sourde?|seule?|triste|fragile|électrique|identique|parfaite?)$/;
+    const C13HO_STATES = /^(?:absente?|malade|(?:in)?compl(?:et|ète)|prête?|claire?|présente?|contente?|disponible|introuvable|allergique|asthmatique|lourde?|légère?|rapide|publi(?:c|que)|inconnue?|vide|pleine?|froide?|chaude?|calme|gratuite?|libre|faux|fausse|vraie?|morte?|sale|neuf|neuve|grave|humide|sec|sèche|urgente?|payante?|fixe|dure?|noire?|blanche?|rouge|verte?|grise?|obligatoire|muette?|sourde?|seule?|triste|fragile|électrique|identique|parfaite?)$/;
 
     // Noms d'objets qu'un complément en « à » précise (« boîte à outils », « tasse à café »).
     const C13HO_A_COMPOUNDS = new Set(["tasse", "tasses", "verre", "verres", "cuillère", "cuillères", "brosse", "brosses", "machine", "machines", "salle", "salles", "sac", "sacs", "moulin", "fer", "four", "pinceau", "planche", "planches", "stylo", "stylos", "boîte", "boîtes", "caisse", "caisses", "trousse", "couteau", "couteaux", "chambre", "chambres", "moteur", "moteurs", "bateau", "bateaux", "poêle", "pince", "pinces", "scie", "local", "aire", "panier", "paniers", "corbeille", "pot", "pots", "plat", "plats", "terrain", "vernis", "rouge", "fard", "crème", "pistolet", "clé", "clés", "vis", "roue", "roues", "patin", "patins", "arme", "armes", "canne", "cannes", "coffre", "maillot", "papier", "pâte", "ver", "vers", "lampe", "réchaud", "cage"]);
@@ -3599,6 +3599,8 @@ Homophones.famille("homophones", (outils) => {
             }
         };
 
+        const nounOnly = (t, number) => !!t && !t.punct && noun(t, number) && !has(t, /:[AQGW]/);
+
         // 9. « tous » → « tout » : sujet d'un verbe au singulier (« où tous va de travers »), ou locution figée.
         const tousTout = (i) => {
             let k = i + 1;
@@ -3614,7 +3616,8 @@ Homophones.famille("homophones", (outils) => {
             // (« tous de même genre » : la locution finit là.)
             const idiom = !(two === "de même" && noun(tokens[i + 3], null)) && ["à fait", "à coup", "de suite", "de même", "à l'heure", "au plus", "au moins", "d' abord", "en bas"].includes(two) || (["simplement", "compris"].includes(text(i + 1))) || (text(i + 1) === "droit" && endOrPunct(tokens[i + 2]));
             // (« tous l'été » : l'article puis un nom, pas un pronom, « tous l'ont vu ».)
-            const whole = !plural && text(i + 1) === "l'" && noun(tokens[i + 2], "s") && !hasFinite(tokens[i + 2]);
+            const local = tokens.slice(clauseStartAt(i), i).some((t) => ["nous", "vous", "ils", "elles", "les", "leur", "eux", "ces", "on"].includes(t.lower) || DET_PLUR.has(t.lower));
+            const whole = !local && text(i + 1) === "l'" && noun(tokens[i + 2], "s") && (!hasFinite(tokens[i + 2]) || text(i + 2) === "été") && !(text(i + 2) === "été" && has(tokens[i + 3], /:Q/));
             // (« je t'expliquerai tous demain », « le bébé met tous à la bouche » : complément d'un verbe au singulier,
             // sans rien de pluriel avant ; « on a tous mangé » reste.)
             const governor = tokens[i - 1];
@@ -3622,9 +3625,9 @@ Homophones.famille("homophones", (outils) => {
                 && (endOrPunct(tokens[i + 1]) || ["à", "au", "dans", "sur", "pour", "avant", "après", "en", "sans"].includes(text(i + 1)) || TIME_WORDS.has(text(i + 1))) && !tokens.slice(clauseStartAt(i), i).some((t) => ["et", "nous", "vous"].includes(t.lower));
             // « tous seul », « elle est tous étonnée », « c'est tous. », « pas du tous », « il faut tous réinstaller ».
             const nextTok = text(i + 1) === "aussi" ? tokens[i + 2] : tokens[i + 1];
-            const loneAdjective = !plural && i > 0 && !tokens[i - 1].punct && !tokens.slice(Math.max(0, i - 3), i).some((t) => AVOIR_FORMS.has(t.lower)) && !!nextTok && !nextTok.punct && has(nextTok, /:[AQ]/) && !has(nextTok, /:[pi](?=[:/])/) && !hasFinite(nextTok) && !has(nextTok, /:G/) && /:s/.test(morph(nextTok).join());
+            const loneAdjective = !plural && (i === 0 || strong(tokens[i - 1]) ? morph(nextTok).some((m) => /:[AQ].*:f:s/.test(m)) : !tokens[i - 1].punct) && !tokens.slice(Math.max(0, i - 3), i).some((t) => AVOIR_FORMS.has(t.lower)) && !!nextTok && !nextTok.punct && has(nextTok, /:[AQ]/) && !has(nextTok, /:[pi](?=[:/])/) && !hasFinite(nextTok) && !has(nextTok, /:G/) && /:s/.test(morph(nextTok).join());
             const closing = endOrPunct(tokens[i + 1]) && (["malgré", "du"].includes(text(i - 1)) || (text(i - 1) === "est" && ["c'", "s'"].includes(text(i - 2))));
-            const task = !plural && has(tokens[i + 1], /:Y/) && !has(tokens[i + 1], /:[NA]/) && ["pour", "faut", "faille", "faudra", "faudrait", "fallait", "fallu", "sans", "va", "vais", "vas", "peut", "peux", "veux", "veut", "doit", "dois", "de"].includes(text(i - 1));
+            const task = !local && has(tokens[i + 1], /:Y/) && !has(tokens[i + 1], /:[NA]/) && ["pour", "faut", "faille", "faudra", "faudrait", "fallait", "fallu", "sans", "va", "vais", "vas", "peut", "peux", "veux", "veut", "doit", "dois", "de"].includes(text(i - 1));
             if ((place && singular) || (idiom && !plural) || whole || object || loneAdjective || closing || task) {
                 add(tokens[i], tokens[i].end, "tout", "Au singulier, « tout » (tout va bien, tout au plus) ; « tous » = tous les…, au pluriel.", "tous_tout", true);
                 quiet(verb, /conj_tous/);
@@ -4029,6 +4032,25 @@ Homophones.famille("homophones", (outils) => {
             }
         };
 
+        // « Bien sûr, le dossier et sur ton bureau. », « la question et des plus simples », « le projet et en bonne voie » :
+        // un sujet au singulier, « et », puis un lieu ou un état que rien n'annonçait, et aucun verbe dans la phrase.
+        const placed = (i) => {
+            const subject = groupAt(i);
+            const n = i + 1;
+            const superlative = text(n) === "des" && ["plus", "moins"].includes(text(n + 1)) && has(tokens[n + 2], /:A/);
+            const state = text(n) === "en" && (["bonne", "pleine", "parfait", "très", "mauvais", "bon"].includes(text(n + 1)));
+            const place = ["sur", "dans", "sous", "chez", "devant", "derrière"].includes(text(n)) && (ALL_DETS.has(text(n + 1)) || SUBJECTS.has(text(n + 1)));
+            if (!subject || subject.number !== "s" || !subject.definite || subject.pronoun || !(superlative || state || place) || tokens.slice(subject.start ?? subject.head, i).some((t) => PREPOSITIONS.has(t.lower) && !["de", "du", "d'"].includes(t.lower))) {
+                return false;
+            }
+            let e = i;
+            while (e < tokens.length && !tokens[e].punct) {
+                e++;
+            }
+            const s = clauseStartAt(i);
+            return (s === 0 || strong(tokens[s - 1]) || tokens[s - 1].text === ",") && noSureVerb(0, i) && !tokens.slice(i, e).some((t) => hasFinite(t) && !has(t, /:[NAG]/)) && (superlative || !tokens[e] || tokens[e].text !== ",");
+        };
+
         // 18. Mots-outils que la proposition refuse. Le compte des verbes en est la preuve : chaque proposition n'a
         //     qu'un verbe conjugué, plus un par « que », « qui », « si »… Un « est » ou un « a » de trop est « et »
         //     ou « à » (« Il range le vélo est la pompe ») ; un « si » sans verbe cache le sien (« si le vélo à un frein »).
@@ -4104,7 +4126,6 @@ Homophones.famille("homophones", (outils) => {
             // (« si votre enfant à répondu oui à l'une des questions » : le verbe caché est le premier « à ».)
             return tokens.slice(s + 1, i).some((t) => ["à", "et", "on", "son"].includes(t.lower)) ? null : subjectGroup(s + 1, i);
         };
-        const nounOnly = (t, number) => !!t && !t.punct && noun(t, number) && !has(t, /:[AQGW]/);
         const femNoun = (t) => !!t && !t.punct && morph(t).some((m) => /:N/.test(m) && /:[fe]/.test(m) && /:[si]/.test(m)) && !has(t, /:[GWQ]/);
         const swap = (i, fix, message, rule, neighbour = null) => {
             if (add(tokens[i], tokens[i].end, fix, message, rule, true) && neighbour) {
@@ -4145,7 +4166,11 @@ Homophones.famille("homophones", (outils) => {
                     const subjectNext = (["c'", "on", "je", "j'", "tu"].includes(following) && text(i + 2) !== "ne") || (following === "tout" && ((text(i + 2) === "le" && text(i + 3) === "monde") || conjugated(i + 2)));
                     // « une salade, des frites est un café » : fin d'une liste, après un nom au pluriel.
                     const listed = tokens[start - 1]?.text === "," && (ALL_DETS.has(following) || /^(?:deux|trois|quatre|cinq|six|dix)$/.test(following)) && subjectGroup(start, i)?.number === "p" && !noSureVerb(0, start - 1);
-                    if (hours || mirrored || subjectNext || listed) {
+                    // « est elle s'est plu », « signer, dater est renvoyer », « mousseux est pâles ».
+                    const inverted = ["il", "elle"].includes(following) && (["s'", "se", "ne", "n'"].includes(text(i + 2)) || (hasFinite(tokens[i + 2]) && !has(tokens[i + 2], /:[QNA]/)));
+                    const chained = tokens[start - 1]?.text === "," && tokens.slice(start, i).some((t) => has(t, /:Y/) && !has(t, /:[NA]/)) && has(next, /:Y/) && !has(next, /:[NA]/);
+                    const pluralPair = [prev, next].every((t) => morph(t).length > 0 && morph(t).every((m) => /:A/.test(m) && /:p(?=[:/])/.test(m)));
+                    if (inverted || chained || pluralPair || hours || mirrored || subjectNext || listed) {
                         flag();
                         return;
                     }
@@ -4166,7 +4191,7 @@ Homophones.famille("homophones", (outils) => {
                         }
                     }
                     // « Identifiant est libellé », « Insultes est grossièretés » : deux noms sans déterminant.
-                    if (afterWord && nounOnly(next, null) && nounOnly(prev, null) && !name(prev) && i - segmentStart(i) <= 3 && !tokens.slice(segmentStart(i), i).some((t) => ALL_DETS.has(t.lower) || PREPOSITIONS.has(t.lower)) && !/^(?:maman|papa|mamie|papi|papy|tata|tonton)$/.test(prev.lower) && noSureVerb(segmentStart(i), i)) {
+                    if (afterWord && nounOnly(next, null) && nounOnly(prev, null) && !has(next, /:Y/) && !name(prev) && i - segmentStart(i) <= 3 && !tokens.slice(segmentStart(i), i).some((t) => ALL_DETS.has(t.lower) || PREPOSITIONS.has(t.lower)) && !/^(?:maman|papa|mamie|papi|papy|tata|tonton)$/.test(prev.lower) && noSureVerb(segmentStart(i), i)) {
                         flag();
                     }
                     return;
@@ -4180,6 +4205,8 @@ Homophones.famille("homophones", (outils) => {
                     if (prev.lower === "ni" && ALL_DETS.has(following)) {
                         flag();
                     } else if (["le", "la", "les"].includes(following) && text(i + 2) === "plus" && ["le", "la", "les", "du", "des"].includes(text(i - 3)) && text(i - 2) === "plus") {
+                        flag();
+                    } else if ((prev.lower === "prix" && following === "débattre") || (C13HO_A_COMPOUNDS.has(prev.lower) && has(next, /:Y/) && !has(next, /:[NA]/) && /^(?:frire|coudre|repasser|découper|manger|laver|sécher|dormir|coucher|peindre|écrire)$/.test(following))) {
                         flag();
                     } else if (afterWord && object && surplus(i) >= 1) {
                         flag();
@@ -4198,6 +4225,7 @@ Homophones.famille("homophones", (outils) => {
                         return;
                     }
                     if ((prev?.lower === "qui" && !["quand", "où", "comment", "quoi", "pourquoi", "à", "avec", "de", "que", "qu'", "par", "en", "dans", "combien", "sur", "pour", "chez"].includes(following) && !next.punct)
+                        || (afterWord && placed(i))
                         || (prev?.lower === "y" && i > 1 && !tokens[i - 2].text.endsWith("-") && !hasFinite(tokens[i - 2]) && !next.punct && word(i - 2))
                         || (afterWord && (/^(?:découvert|jour|vendre|louer|refaire|revoir)$/.test(text(i + 2)) && following === "à" || (following === "hors" && /^(?:service|ligne|sujet|jeu|stock|usage)$/.test(text(i + 2) === "d'" ? text(i + 3) : text(i + 2)))) && (endOrPunct(tokens[i + 3]) || TIME_WORDS.has(text(i + 3)) || text(i + 3) === "depuis") && groupAt(i)?.number === "s" && noSureVerb(i + 1, segmentEnd(i + 1)))
                         || (prev?.lower === "ou" && has(next, /:[AQ]/) && !has(next, /:N/))
@@ -4216,7 +4244,7 @@ Homophones.famille("homophones", (outils) => {
                     if (!place || prev?.lower === "qui" || !verb || verb.punct || !agrees(verb, "3s") || has(verb, /:Q/)) {
                         return;
                     }
-                    if (!has(verb, /:[NA]/) || (k > i + 1 && ["si", "quand", "lorsque", "lorsqu'", "puisque", "puisqu'"].includes(prev?.lower))) {
+                    if (!has(verb, /:[NA]/) || (k > i + 1 && ["si", "quand", "lorsque", "lorsqu'", "puisque", "puisqu'"].includes(prev?.lower)) || (["comment", "pourquoi", "quand", "si", "comme"].includes(prev?.lower) && ALL_DETS.has(text(k + 1)))) {
                         swap(i, "on", "« on » (= quelqu'un, nous) est le sujet du verbe au singulier. « ont » est le verbe avoir.", "on_sujet", verb);
                     }
                     return;
@@ -4264,7 +4292,7 @@ Homophones.famille("homophones", (outils) => {
                     // « Bonjour à toutes et à tout », « nous avons tout été reçus », « les voir tout réunis ».
                     const both = prev?.lower === "à" && text(i - 2) === "et" && text(i - 3) === "toutes";
                     const people = tokens.slice(Math.max(0, i - 6), i).some((t) => ["nous", "vous", "ils", "elles", "les", "on"].includes(t.lower) || DET_PLUR.has(t.lower));
-                    const gathered = people && ((following === "été" && AVOIR_FORMS.has(prev?.lower) && has(tokens[i + 2], /:[QA].*:p/)) || ["réunis", "issus", "devenus", "venus", "partis", "arrivés", "présents", "invités", "membres"].includes(following) || (following === "d'" && text(i + 2) === "accord"));
+                    const gathered = people && ((AVOIR_FORMS.has(prev?.lower) && text(i - 2) === "les" && has(next, /:Q/) && !has(next, /:s(?=[:/])/) && has(next, /:p(?=[:/])/)) || (following === "été" && AVOIR_FORMS.has(prev?.lower) && has(tokens[i + 2], /:[QA].*:p/)) || ["réunis", "issus", "devenus", "venus", "partis", "arrivés", "présents", "invités", "membres"].includes(following) || (following === "d'" && text(i + 2) === "accord"));
                     if (both || gathered) {
                         swap(i, "tous", "« tous » = chacun d'eux, au pluriel (ils sont tous venus). « tout » = la chose entière.", "tous_pluriel", next);
                         return;
@@ -4288,10 +4316,12 @@ Homophones.famille("homophones", (outils) => {
                     return;
                 }
                 case "là": {
-                    const pronoun = ["sienne", "mienne", "tienne", "plupart"].includes(following);
+                    const pronoun = ["sienne", "mienne", "tienne", "vôtre", "nôtre", "plupart"].includes(following) || (["meilleure", "première", "dernière", "pire"].includes(following) && endOrPunct(tokens[i + 2]));
+                    // « j'ai dû là réinstaller » : un pronom entre le verbe et son infinitif.
+                    const object = has(next, /:Y/) && !has(next, /:[NA]/) && ["dû", "pu", "voulu", "fallu", "dois", "doit", "peux", "peut", "veux", "veut", "vais", "va", "vas", "faut", "devez", "pouvez", "devons", "pouvons", "pour", "faudra", "faudrait"].includes(prev?.lower);
                     const same = following === "même" && femNoun(tokens[i + 2]) && !hasFinite(tokens[i + 2]) && ["de", "d'", "à", "dans", "sur"].includes(prev?.lower);
                     const article = following !== "côte" && !ETRE_FINITE.has(prev?.lower) && femNoun(next) && !has(next, /:A/) && !name(next) && (!hasFinite(next) || (opening && !ALL_DETS.has(text(i + 2)) && word(i + 2)));
-                    if (!prev?.text.endsWith("-") && (pronoun || same || article)) {
+                    if (!prev?.text.endsWith("-") && (pronoun || object || same || article)) {
                         swap(i, "la", "Devant un nom féminin, l'article « la », sans accent. « là » indique un lieu ou un moment.", "la_article", next);
                     }
                     return;
@@ -4300,12 +4330,21 @@ Homophones.famille("homophones", (outils) => {
                     if (["faire", "que", "qu'", "qui", "dont", "à"].includes(following) || next.text.includes("-")) {
                         return;
                     }
+                    // « Les enfants ce sont couchés » : le sujet est là, un participe suit (« ces gens ce sont des amis » reste).
+                    if (["sont", "est", "étaient", "était", "seront", "sera", "seraient", "serait"].includes(following) && prev && !prev.punct && (has(prev, /:[NAQ]/) || name(prev)) && !has(prev, /:G/)) {
+                        const n = skipAdverbs(i + 2);
+                        const pronominal = has(tokens[n], /:Q/) && !has(tokens[n], /:[GY]/) && flags(tokens[n]).some((f) => /[pqx]/.test(f));
+                        if (pronominal && surplus(i) <= 0) {
+                            swap(i, following === "sont" || following.startsWith("ser") ? "se" : "s'", "Verbe pronominal après son sujet : « se » (ils se sont levés). « ce » montre (ce sont eux).", "se_verbe", tokens[n]);
+                            return;
+                        }
+                    }
                     const infinitive = has(next, /:Y/) && !has(next, /:[NA]/) && ["pour", "de", "à", "sans"].includes(prev?.lower);
                     const clitic = ["les", "la", "lui", "y", "en"].includes(following) && conjugated(i + 2);
                     const masculine = morph(next).some((m) => /:N/.test(m) && /:[me]/.test(m) && /:[si]/.test(m)) && !(following === "fait" && has(prev, /:N/) && PREPOSITIONS.has(text(i + 2)) && surplus(i) <= 0)
                         || (has(next, /:[AQ]/) && has(tokens[i + 2], /:N/));
                     const reflexive = agrees(next, "3s") && !masculine && !auxiliary(next) && !["peut", "doit", "va", "semble", "devait", "pourrait", "devrait", "pouvait", "peuvent", "doivent", "devra", "pourra"].includes(following);
-                    if (infinitive || ((afterWord || ["qui", "tout", "ne"].includes(prev?.lower)) && (clitic || reflexive))) {
+                    if (infinitive || ((afterWord || ["qui", "tout", "ne", "ça"].includes(prev?.lower)) && (clitic || reflexive))) {
                         swap(i, "se", "Devant un verbe, le pronom « se » (il se ferme). « ce » montre (ce bac).", "se_verbe", next);
                     }
                     return;
@@ -4357,7 +4396,7 @@ Homophones.famille("homophones", (outils) => {
                 }
                 case "mais":
                     // « Mais chers collègues, », « inscrire mais deux enfants à la cantine ».
-                    if ((opening && ["chers", "chères"].includes(following)) || (!!prev && !prev.punct && ((has(prev, /:[YQ]/) && !has(prev, /:[NA]/)) || (has(prev, /:Q/) && AVOIR_FORMS.has(text(i - 2))))
+                    if ((opening && ["chers", "chères"].includes(following)) || ["salutations", "excuses", "condoléances", "hommages", "coordonnées"].includes(following) || (!!prev && !prev.punct && ((has(prev, /:[YQ]/) && !has(prev, /:[NA]/)) || (has(prev, /:Q/) && AVOIR_FORMS.has(text(i - 2))))
                         && (() => {
                             let n = i + 1;
                             while (n < i + 4 && (/^(?:deux|trois|quatre|cinq|six|dix)$/.test(text(n)) || (has(tokens[n], /:A/) && has(tokens[n], /:[pi](?=[:/])/) && noun(tokens[n + 1], "p")))) {
@@ -4414,7 +4453,10 @@ Homophones.famille("homophones", (outils) => {
                     const wondered = clauseNext && (/^(?:dis|dites|montre|montrez|rappelle|explique)-(?:moi|lui|nous|leur)$/.test(text(before)) || (["sais", "sait", "savez", "savoir", "ignore", "demande", "devine", "devinez"].includes(text(before)) && SUBJECTS.has(following) && (before !== i - 1 || !["le", "la"].includes(text(before - 1)))));
                     const wherever = (i === 0 || /^[.!?…]$/.test(prev.text)) && ["que", "qu'"].includes(following) && (SUBJECTS.has(text(i + 2)) || ALL_DETS.has(text(i + 2))) && tokens.slice(i + 3, i + 6).some((t) => has(t, /:S[pq]/) && !has(t, /:I[pq]/));
                     const asked = next.text === "?" && !!prev && !prev.punct;
-                    if (infinitive || inPlace || located || there || wondered || wherever || asked) {
+                    // « une épicerie ou l'on vendait », « il y a des jours ou tout va mal ».
+                    const oneSold = afterWord && noun(prev, null) && following === "l'" && text(i + 2) === "on" && !tokens.slice(s, i).some((t) => ["on", "nous"].includes(t.lower));
+                    const existing = afterWord && noun(prev, null) && ["des", "un", "une"].includes(text(i - 2)) && text(i - 3) === "a" && text(i - 4) === "y" && (SUBJECTS.has(following) || (following === "tout" && conjugated(i + 2)) || ["personne", "rien"].includes(following));
+                    if (oneSold || existing || infinitive || inPlace || located || there || wondered || wherever || asked) {
                         swap(i, "où", "« où », avec un accent, dit le lieu ou le moment (le dossier où ranger). « ou » = ou bien.", "ou_place", next);
                     }
                     return;
@@ -4428,6 +4470,13 @@ Homophones.famille("homophones", (outils) => {
                     return;
                 }
                 case "s'": {
+                    // « Il a accepté s'en hésiter », « on y retourne s'en protester » : rien n'appelle un infinitif avant.
+                    if (following === "en" && has(tokens[i + 2], /:Y/) && !has(tokens[i + 2], /:[NA]/) && prev && !prev.punct && !PREPOSITIONS.has(prev.lower) && !has(prev, /:Y/) && !hasFinite(prev) && !C13HO_SUBORDINATORS.has(prev.lower)
+                        && !verbLemmas(tokens[i + 2]).some((l) => /^(?:prendre|tenir|sortir|aller|occuper|servir|souvenir|charger|moquer|passer|remettre|vouloir|débarrasser|apercevoir|contenter|approcher|éloigner|retourner|réjouir|inspirer|assurer|plaindre|méfier|mêler|emparer|tirer|rendre|lasser|soucier|lever|foutre|ficher|balancer|accommoder|amuser|étonner|échapper|écarter|détacher)$/.test(l))
+                        && !["fallu", "pu", "dû", "voulu", "su", "osé", "laissé", "fait", "préféré", "failli", "pas", "plus", "jamais", "rien", "que", "et", "ou", "mieux", "bien"].includes(prev.lower)) {
+                        add(tokens[i], next.end, "sans", "« sans » + infinitif : sans le faire (sans hésiter). « s'en » appartient au verbe (il s'en va).", "sans_infinitif", true);
+                        return;
+                    }
                     // « Le plan se cite, s'en brouillon » : « s'en » demande un verbe.
                     if (following === "en" && word(i + 2) && nounOnly(tokens[i + 2], null) && !hasFinite(tokens[i + 2]) && !has(tokens[i + 2], /:[YV]/)) {
                         add(tokens[i], next.end, "sans", "Devant un nom, la préposition « sans ». « s'en » se place devant un verbe (il s'en va).", "sans_nom", true);
