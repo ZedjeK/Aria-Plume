@@ -3810,6 +3810,11 @@ Homophones.famille("homophones", (outils) => {
             if (!next) {
                 return;
             }
+            // « Le village où il est né a changé » : le verbe du nom d'avant la relative, pas « né à » (Grammalecte).
+            const back = Math.max(1, i - 7);
+            if (lower === "a" && /^née?s?$/.test(text(i - 1)) && participle(next) && tokens.slice(back, i - 1).some((t, k) => t.lower === "où" && has(tokens[back + k - 1], /:N/))) {
+                outils.currentResults.vetoes.push({ start: tokens[i].start, end: next.end, rule: /conf_à_a/ });
+            }
             // (« Temps qu'il fait : ensoleillé » est un titre.)
             if (lower === "temps" && ["que", "qu'"].includes(next.lower) && !(text(i + 2) === "il" && ["fait", "faisait", "fera", "faut", "reste"].includes(text(i + 3))) && ((opening && (i > 0 || /^\p{Lu}/u.test(tokens[i].text))) || text(i - 1) === ",")) {
                 add(tokens[i], tokens[i].end, "tant", "« tant que » = aussi longtemps que.", "tant_que", true);

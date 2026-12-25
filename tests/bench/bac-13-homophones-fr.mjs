@@ -1387,4 +1387,5 @@ export const textes = [
     { lang: "fr", genre: "juste", type: "assemblage", text: "N'importe quel mot fait soupçonner une faute, nom compris." },
     { lang: "fr", genre: "juste", type: "assemblage", text: "Huit plus un font neuf." },
     { lang: "fr", genre: "juste", type: "assemblage", text: "Temps qu'il fait : ensoleillé." },
+    { lang: "fr", genre: "juste", type: "assemblage", text: "La maison où elle est née a brûlé." },
 ];
