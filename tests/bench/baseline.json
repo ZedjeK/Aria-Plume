@@ -15,7 +15,7 @@
     "grammalecte": {
         "sentences": 14160,
         "outsideZone": 11,
-        "inZone": 729
+        "inZone": 1009
     },
     "wordnet": {
         "sentences": 47478,
@@ -24,10 +24,10 @@
     "textes": {
         "found": 131,
         "fixed": 130,
-        "firstRank": 129,
+        "firstRank": 130,
         "total": 134,
         "falseAlerts": 1,
-        "oneClick": 110
+        "oneClick": 111
     },
     "controle": {
         "found": 59,
@@ -38,20 +38,20 @@
         "oneClick": 46
     },
     "textes2": {
-        "found": 178,
-        "fixed": 178,
-        "firstRank": 178,
+        "found": 179,
+        "fixed": 179,
+        "firstRank": 179,
         "total": 182,
         "falseAlerts": 1,
-        "oneClick": 213
+        "oneClick": 214
     },
     "controle2": {
         "found": 99,
-        "fixed": 96,
-        "firstRank": 96,
+        "fixed": 97,
+        "firstRank": 97,
         "total": 102,
         "falseAlerts": 1,
-        "oneClick": 118
+        "oneClick": 119
     },
     "textes3": {
         "found": 131,
@@ -71,19 +71,19 @@
     },
     "textes4": {
         "found": 349,
-        "fixed": 347,
-        "firstRank": 346,
+        "fixed": 348,
+        "firstRank": 347,
         "total": 378,
         "falseAlerts": 4,
-        "oneClick": 396
+        "oneClick": 397
     },
     "controle4": {
         "found": 191,
-        "fixed": 184,
-        "firstRank": 182,
+        "fixed": 183,
+        "firstRank": 181,
         "total": 217,
         "falseAlerts": 6,
-        "oneClick": 222
+        "oneClick": 221
     },
     "traduction": {
         "ok": 284,
@@ -98,12 +98,12 @@
         "chrf": 74.7
     },
     "grandfr": {
-        "found": 1102,
-        "fixed": 1100,
-        "firstRank": 1098,
+        "found": 1114,
+        "fixed": 1112,
+        "firstRank": 1109,
         "total": 1143,
         "falseAlerts": 1,
-        "oneClick": 2228
+        "oneClick": 2239
     },
     "granden": {
         "found": 701,
@@ -120,20 +120,20 @@
         "chrf": 43.4
     },
     "textes5": {
-        "found": 578,
-        "fixed": 577,
-        "firstRank": 577,
+        "found": 579,
+        "fixed": 578,
+        "firstRank": 578,
         "total": 600,
         "falseAlerts": 2,
-        "oneClick": 754
+        "oneClick": 755
     },
     "controle5": {
-        "found": 313,
-        "fixed": 300,
-        "firstRank": 292,
+        "found": 318,
+        "fixed": 308,
+        "firstRank": 301,
         "total": 368,
-        "falseAlerts": 10,
-        "oneClick": 411
+        "falseAlerts": 11,
+        "oneClick": 419
     },
     "traduction2": {
         "ok": 672,
@@ -148,36 +148,36 @@
         "chrf": 72.1
     },
     "textes6": {
-        "found": 95,
-        "fixed": 95,
-        "firstRank": 94,
+        "found": 96,
+        "fixed": 96,
+        "firstRank": 96,
         "total": 100,
         "falseAlerts": 1,
-        "oneClick": 313
+        "oneClick": 315
     },
     "controle6": {
-        "found": 53,
-        "fixed": 51,
-        "firstRank": 51,
+        "found": 55,
+        "fixed": 54,
+        "firstRank": 54,
         "total": 60,
-        "falseAlerts": 9,
-        "oneClick": 184
+        "falseAlerts": 10,
+        "oneClick": 185
     },
     "textes7": {
         "found": 294,
         "fixed": 293,
-        "firstRank": 288,
+        "firstRank": 290,
         "total": 300,
-        "falseAlerts": 2,
-        "oneClick": 388
+        "falseAlerts": 1,
+        "oneClick": 391
     },
     "controle7": {
-        "found": 135,
-        "fixed": 132,
-        "firstRank": 129,
+        "found": 143,
+        "fixed": 141,
+        "firstRank": 138,
         "total": 160,
-        "falseAlerts": 1,
-        "oneClick": 190
+        "falseAlerts": 2,
+        "oneClick": 198
     },
     "textes8": {
         "found": 276,
@@ -225,58 +225,66 @@
     },
     "textes10": {
         "found": 607,
-        "fixed": 603,
-        "firstRank": 603,
+        "fixed": 604,
+        "firstRank": 604,
         "total": 622,
         "falseAlerts": 1,
-        "oneClick": 322
+        "oneClick": 323
     },
     "controle10": {
-        "found": 347,
-        "fixed": 340,
-        "firstRank": 332,
+        "found": 358,
+        "fixed": 351,
+        "firstRank": 345,
         "total": 419,
-        "falseAlerts": 34,
-        "oneClick": 165
+        "falseAlerts": 33,
+        "oneClick": 170
     },
     "textes11": {
         "found": 747,
-        "fixed": 742,
-        "firstRank": 735,
+        "fixed": 743,
+        "firstRank": 736,
         "total": 777,
-        "falseAlerts": 4,
-        "oneClick": 443
+        "falseAlerts": 3,
+        "oneClick": 444
     },
     "controle11": {
-        "found": 450,
-        "fixed": 435,
-        "firstRank": 425,
+        "found": 468,
+        "fixed": 453,
+        "firstRank": 445,
         "total": 553,
         "falseAlerts": 23,
-        "oneClick": 175
+        "oneClick": 183
     },
     "controle12": {
-        "found": 474,
-        "fixed": 469,
-        "firstRank": 461,
+        "found": 489,
+        "fixed": 486,
+        "firstRank": 477,
         "total": 569,
         "falseAlerts": 27,
-        "oneClick": 212
+        "oneClick": 221
     },
     "textes13": {
-        "found": 1348,
-        "fixed": 1273,
-        "firstRank": 1234,
+        "found": 1537,
+        "fixed": 1508,
+        "firstRank": 1486,
         "total": 1675,
-        "falseAlerts": 43,
-        "oneClick": 510
+        "falseAlerts": 23,
+        "oneClick": 681
     },
     "controle13": {
-        "found": 648,
-        "fixed": 627,
-        "firstRank": 601,
+        "found": 665,
+        "fixed": 647,
+        "firstRank": 623,
         "total": 799,
-        "falseAlerts": 11,
-        "oneClick": 196
+        "falseAlerts": 12,
+        "oneClick": 204
+    },
+    "bac13": {
+        "found": 1637,
+        "fixed": 1623,
+        "firstRank": 1618,
+        "total": 1759,
+        "falseAlerts": 49,
+        "oneClick": 3502
     }
 }
