@@ -3,8 +3,20 @@
   traduction et de conjugaison (issue 49) la remplaceront.
 -->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { Bouton, Panneau, TacheEnCours, messageErreur, taches, type Identite } from 'aria-interface';
-  import { corriger, etatMoteur, installerMoteur, traduire, type EtatMoteur, type Faute } from '../api';
+  import { proposition } from '../ancienne';
+  import {
+    corriger,
+    etatMoteur,
+    installerMoteur,
+    rattacherAncienne,
+    restesAncienne,
+    traduire,
+    type EtatMoteur,
+    type Faute,
+    type RestesAncienne,
+  } from '../api';
   import { jouerGeste } from '../geste';
   import { annonce, ligne } from '../moteur';
 
@@ -50,6 +62,36 @@
     if (!installation || !moteur) void lireMoteur();
   });
 
+  /** Ce que l'ancienne version a laissé hors de son dossier ; null tant qu'on ne le sait pas. */
+  let restes = $state<RestesAncienne | null>(null);
+  let rattachement = $state(false);
+  const aRattacher = $derived(restes ? proposition(restes) : '');
+
+  async function lireRestes(): Promise<void> {
+    try {
+      restes = await restesAncienne();
+    } catch (e) {
+      signaler(messageErreur(e), true);
+    }
+  }
+
+  onMount(() => void lireRestes());
+
+  async function rattacher(): Promise<void> {
+    rattachement = true;
+    await jouerGeste(
+      async () => {
+        await rattacherAncienne();
+        signaler('Rattaché à cette version.');
+      },
+      signaler,
+      messageErreur,
+    );
+    // Un échec peut n'en toucher qu'un : la page ne propose plus que ce qui reste.
+    await lireRestes();
+    rattachement = false;
+  }
+
   async function installer(): Promise<void> {
     demandee = true;
     await jouerGeste(installerMoteur, signaler, messageErreur);
@@ -79,6 +121,19 @@
 
 <h1>Accueil</h1>
 {#if identite}<p class="sous-titre">{identite.promesse}</p>{/if}
+
+{#if aRattacher}
+  <Panneau titre="Ancienne version">
+    <p>{aRattacher}</p>
+    <p class="discret">
+      {#if restes?.raccourci}Une copie de l'ancien raccourci est gardée dans les sauvegardes.{/if}
+      {#if restes?.demarrage}Le démarrage avec Windows se coupe dans les Paramètres.{/if}
+    </p>
+    <div class="actions">
+      <Bouton desactive={rattachement} onclick={() => void rattacher()}>Rattacher à cette version</Bouton>
+    </div>
+  </Panneau>
+{/if}
 
 {#if panne}
   <Panneau titre="Moteur">

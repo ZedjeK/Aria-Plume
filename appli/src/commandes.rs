@@ -5,7 +5,7 @@
 //! de l'utilisateur ne s'écrit nulle part, journal compris.
 
 use aria_coeur::fenetre::installation::est_eleve;
-use aria_coeur::fenetre::{Etat, taches};
+use aria_coeur::fenetre::{Etat, raccourci, taches};
 use aria_coeur::reglages::Reglages;
 use aria_coeur::{Dossier, journal};
 use serde_json::{Value, json};
@@ -13,6 +13,7 @@ use std::path::PathBuf;
 
 use tauri::{AppHandle, State};
 
+use crate::ancienne::{self, Registre, Restes};
 use crate::installation::{self, EtatMoteur};
 use crate::moteur::{Echec, MOTEUR};
 
@@ -130,6 +131,18 @@ pub fn installer_moteur(app: AppHandle, etat: State<'_, Etat>) -> Result<(), Str
     );
     tache.finir(issue.clone());
     issue.map(|_| ())
+}
+
+/// Ce que la 0.41.0 a laissé hors de son dossier et qui vise encore son exe.
+#[tauri::command(async)]
+pub fn restes_ancienne(app: AppHandle, etat: State<'_, Etat>) -> Restes {
+    ancienne::restes(&etat.dossier, raccourci::chemin(&app).as_deref(), &Registre)
+}
+
+/// Rattache ces restes à cette version, à la demande de l'utilisateur.
+#[tauri::command(async)]
+pub fn rattacher_ancienne(app: AppHandle, etat: State<'_, Etat>) -> Result<(), String> {
+    ancienne::rattacher(&etat.dossier, raccourci::chemin(&app).as_deref(), &Registre)
 }
 
 #[cfg(test)]

@@ -38,6 +38,12 @@ export interface EtatMoteur {
   aTelecharger: ATelecharger[];
 }
 
+/** Ce que la 0.41 a laissé hors de son dossier et qui vise encore son exe, parti depuis. */
+export interface RestesAncienne {
+  raccourci: boolean;
+  demarrage: boolean;
+}
+
 export type Langue = 'auto' | 'fr' | 'en';
 
 export const corriger = (texte: string, langue: Langue): Promise<Correction> =>
@@ -51,3 +57,8 @@ export const etatMoteur = (): Promise<EtatMoteur> => invoke<EtatMoteur>('etat_mo
 
 /** Télécharge et installe ce qui manque au moteur ; « annulée » si sa tâche a été annulée. */
 export const installerMoteur = (): Promise<void> => invoke<void>('installer_moteur');
+
+export const restesAncienne = (): Promise<RestesAncienne> => invoke<RestesAncienne>('restes_ancienne');
+
+/** Fait suivre à cette version le raccourci du Bureau et le démarrage avec Windows de l'ancienne. */
+export const rattacherAncienne = (): Promise<void> => invoke<void>('rattacher_ancienne');

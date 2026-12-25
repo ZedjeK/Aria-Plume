@@ -13,6 +13,8 @@ sont dans `docs/releases/`.
 - La mise à jour intégrée de la 0.40 et de la 0.41 propose cette version et l'installe.
 - Au premier lancement, les données de la 0.41 sont reprises : dictionnaire, glossaire, termes à ne pas traduire, fautes
   ignorées, fautes récurrentes et réglages. Une copie est gardée avant, et l'assistant dit ce qui n'a pas pu l'être.
+- L'accueil propose de rattacher à cette version le raccourci du Bureau et le démarrage avec Windows de la 0.41, qui visaient
+  encore l'ancienne application.
 
 ### Modifié
 

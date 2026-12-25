@@ -95,9 +95,10 @@ pub fn reprendre(copie: &Path, dossier: &Dossier, bilan: &mut Bilan) {
             .push(format!("réglages, dictionnaire et glossaire : {e}")),
     }
     if ancien.get("startWithWindows") == Some(&Value::Bool(true)) {
-        bilan
-            .non_repris
-            .push("démarrage avec Windows : à cocher de nouveau dans les Paramètres".to_owned());
+        bilan.non_repris.push(
+            "démarrage avec Windows : à rattacher depuis l'accueil, ou à cocher dans les Paramètres"
+                .to_owned(),
+        );
     }
     if ancien.contains_key("hotkey") {
         bilan

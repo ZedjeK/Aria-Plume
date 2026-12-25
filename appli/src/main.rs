@@ -5,6 +5,7 @@
 // Pas de console derrière la fenêtre, sauf en débogage.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ancienne;
 mod commandes;
 mod installation;
 mod moteur;
@@ -48,6 +49,8 @@ fn main() {
             commandes::corriger,
             commandes::etat_moteur,
             commandes::installer_moteur,
+            commandes::rattacher_ancienne,
+            commandes::restes_ancienne,
             commandes::traduire
         ],
     )

@@ -6,6 +6,8 @@
     "allow-corriger",
     "allow-etat-moteur",
     "allow-installer-moteur",
+    "allow-rattacher-ancienne",
+    "allow-restes-ancienne",
     "allow-traduire"
   ]
 }
