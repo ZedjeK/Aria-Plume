@@ -2997,7 +2997,10 @@ Homophones.famille("conjugaison", (outils) => {
             }
             const s0 = c13SentenceStart(tokens, i);
             const before = text(i - 1);
-            const clitic = subject.clitics > 0 && !["le", "la", "les", "l'"].includes(before);
+            const clitic = subject.clitics > 0 && !["le", "la", "les", "l'", "leur"].includes(before);
+            if (/^\d/.test(before)) {
+                return;  // « 1 à 4 lignes »
+            }
             // (« où t'as la flemme » : « t' » y est « tu », élidé dans la langue parlée.)
             if (tokens.slice(Math.max(0, i - 3), i).some((t) => t.lower === "t'") && subject.by !== "pronom") {
                 return;
@@ -3015,8 +3018,17 @@ Homophones.famille("conjugaison", (outils) => {
             if (nominal && before === "en") {
                 return;
             }
-            // (Adjectif ou participe au pluriel, sans être un nom, après un singulier : il ne peut pas s'y rapporter.)
-            const misfit = nominal && !has(token, /:N/) && subject.person === "3s" && ["groupe", "coordination"].includes(subject.by) && !morph(token).some((m) => /:[AQ]/.test(m) && /:[si](?=[:/]|$)/.test(m)) && !has(tokens[i - 1], /:[NA][^/]*:p/);
+            // (« Ferme le jeu, lance son exe et choisis… », « nomme ce que le refus écarte, et repars ailleurs » : une suite
+            // d'ordres. Un mot qui peut être un impératif ouvre la phrase, ou suit une ponctuation.)
+            if (!clitic && has(token, /:E/) && subject.by !== "relative" && subject.by !== "pronom"
+                && tokens.slice(0, i).some((t, k) => !t.punct && (k === 0 || tokens[k - 1].punct || C13_LINKS.has(text(k - 1))) && has(t, /:E(?=[:/])/))) {
+                return;
+            }
+            // (Adjectif ou participe au pluriel, sans être un nom, après un singulier : il ne peut pas s'y rapporter, si la
+            // subordonnée n'a pas d'autre verbe : « quand le gâteau refroidis, … ». Ailleurs, « l'anatomie explicites »,
+            // « les malus subis » : un accord à faire, ou un nom invariable.)
+            const subordinate = subject.by === "groupe" && subject.clean && ["quand", "lorsque", "lorsqu'", "que", "si", "dès", "comme", "puisque"].includes(text(subject.at - 1)) && (!word(i + 1) || isAdverb(tokens[i + 1]));
+            const misfit = nominal && subordinate && !has(token, /:N/) && subject.person === "3s" && ["groupe", "coordination"].includes(subject.by) && !morph(token).some((m) => /:[AQ]/.test(m) && /:[si](?=[:/]|$)/.test(m)) && !has(tokens[i - 1], /:[NA][^/]*:p/);
             if (nominal && !clitic && !misfit) {
                 // « La cabane tiens toujours debout », « le toit fuis un peu » : un déterminant ou un adverbe suit.
                 const verbal = subject.person === "3s" && (["groupe", "coordination", "pronom"].includes(subject.by) || (subject.by === "incise" && ALL_DETS.has(text(i + 1)))) && word(i + 1) && ((ALL_DETS.has(text(i + 1)) && !["des", "du"].includes(text(i + 1))) || (isAdverb(tokens[i + 1]) && !has(tokens[i + 1], /:[NAV]/)));
@@ -3069,6 +3081,13 @@ Homophones.famille("conjugaison", (outils) => {
                 const span = tokens.slice(subject.at, i);
                 const quantity = ["un", "une"].includes(head.lower) && subject.by === "groupe" && span.some((t, k) => k > 1 && k < 4 && ["de", "d'"].includes(t.lower) && !DET_SING.has(span[k + 1]?.lower) && has(span[k + 1] ?? { punct: true }, /:[NA][^/]*:[pi]/));
                 const odd = span.some((t) => /^(?:quel(?:le)?s|ceux|celles|plus|moins|mieux|ainsi)$/.test(t.lower)) || /-l[aà]$/.test(text(subject.at + 1)) || (head.lower === "ce" && ["qui", "que", "qu'", "dont"].includes(text(subject.at + 1))) || isTimeComplement(tokens, subject.at);
+                // (Un autre verbe possible entre le sujet et celui-ci, « les fichiers que le programme charge ensuite viennent » ;
+                // une comparaison, « plus grands que le fils des voisins sont venus » ; « le long des quais s'élèvent ».)
+                const other = span.some((t, k) => k > 1 && !t.punct && !ALL_DETS.has(span[k - 1].lower) && !["de", "d'", "à", "en"].includes(span[k - 1].lower) && c13Finite(t).some((m) => c13Persons(m).includes("3s")) && (!has(t, /:A/) || !has(t, /:N/)));
+                const compared = ["que", "qu'"].includes(text(subject.at - 1)) && tokens.slice(Math.max(0, subject.at - 6), subject.at - 1).some((t) => ["plus", "moins", "aussi", "autant", "même", "mêmes", "tel", "tels", "telle", "telles", "autre", "autres"].includes(t.lower));
+                if (other || compared || ["long", "peu", "reste"].includes(text(subject.at + 1)) || (["sont", "ont"].includes(token.lower) && c13Finite(tokens[i - 1]).length)) {
+                    return;
+                }
                 const inverted = word(i + 1) && (DET_PLUR.has(text(i + 1)) || C13_NUMBERS.has(text(i + 1))) && ["se", "s'"].includes(text(i - 1));
                 const previous = tokens[subject.at - 1];
                 const joined = subject.by === "groupe" && !DET_SING.has(head.lower) || (!!previous && !previous.punct && (has(previous, /:N/) || ["plus", "moins", "autant", "ainsi"].includes(text(subject.at - 2))));
@@ -3079,13 +3098,26 @@ Homophones.famille("conjugaison", (outils) => {
                     return;
                 }
                 const named = tokens.slice(subject.at, subject.at + 4).some((t) => COLLECTIVE.has(t.lower) || C13_QUANTITIES.has(t.lower));
-                if (nominal || named || !["groupe", "coordination", "incise"].includes(subject.by) || (subject.by === "groupe" && (subject.heads !== 1 || !subject.clean))) {
+                // (Un verbe coordonné, « Elles meurent si…, et expirent » : trop de sujets possibles.)
+                // Seulement « et », derrière un sujet sûr, sans autre verbe ni pronom au pluriel dans la phrase, et pas devant
+                // un sujet inversé : « Elle est alto dans un chœur et répètent tous les mardis ».
+                const second = subject.by === "coordination" && text(i - 1) === "et" && subject.multiple !== true && word(i + 1) && !(ALL_DETS.has(text(i + 1)) && !/:V\d__?i?t/.test(readings[0]))
+                    && !tokens.slice(0, i).some((t) => !t.punct && (["ils", "elles", "ceux", "celles", "qui", "que", "qu'", "dont", "où"].includes(t.lower) || c13Finite(t).some((m) => c13Persons(m).includes("3p"))));
+                if (nominal || named || !(subject.by === "groupe" ? subject.heads === 1 && subject.clean : second)) {
                     return;
                 }
             } else {
                 // Au pluriel, l'accord avec un groupe nominal est vu ailleurs, sauf quand son nom est mal écrit (« Les
                 // stagières », inconnu du dictionnaire) ; « deux », « certains », « ceux-ci » et « qui » restent.
-                const unknown = subject.by === "groupe" && subject.clean && subject.heads === 1 && word(subject.at + 1) && morph(tokens[subject.at + 1]).length === 0 && /^\p{Ll}/u.test(tokens[subject.at + 1].text);
+                const unknown = subject.by === "groupe" && subject.clean && (subject.at === 0 || tokens[subject.at - 1].punct || SUBORDINATE_STARTS.has(text(subject.at - 1))) && subject.heads === 1 && word(subject.at + 1) && morph(tokens[subject.at + 1]).length === 0 && /^\p{Ll}/u.test(tokens[subject.at + 1].text);
+                // (« leurs contenu qui tranche » : le déterminant est faux ; « utilisée dans les mathématiques qui signifie » :
+                // l'antécédent peut être plus haut.)
+                if (subject.by === "relative") {
+                    const bare = simpleNounPhrase(tokens, subject.at + 1, null);
+                    if (bare > 0 && ((!tokens[bare - 1].punct && (C13_PREPOSITIONS.has(text(bare - 1)) || has(tokens[bare - 1], /:[NQ]/))) || tokens.slice(bare + 1, subject.at + 1).some((t) => has(t, /:N[^/]*:s/)))) {
+                        return;
+                    }
+                }
                 const count = subject.by === "pronom" && !["ils", "elles", "beaucoup", "tous", "toutes"].includes(head.lower);
                 if (!(unknown || count || subject.by === "relative") || (nominal && subject.by !== "relative" && (!subject.clitics || ["le", "la", "les", "l'"].includes(text(i - 1))))) {
                     return;
@@ -3154,7 +3186,7 @@ Homophones.famille("conjugaison", (outils) => {
             const previous = text(i - 1);
             // En tête de phrase, après « donc », « puis », « ensuite », ou après la virgule qui ferme une subordonnée.
             const opens = i === s0 || (["donc", "puis", "ensuite", "alors", "sinon"].includes(previous) && (i - 1 === s0 || tokens[i - 2].punct))
-                || (previous === "," && (SUBORDINATE_STARTS.has(text(s0)) || ["avant", "pendant", "dès", "tant", "une", "pour"].includes(text(s0))) && !tokens.slice(s0, i - 1).some((t) => t.punct));
+                || (previous === "," && (SUBORDINATE_STARTS.has(text(s0)) || ["avant", "pendant", "dès", "tant", "une"].includes(text(s0)) || (text(s0) === "pour" && tokens.slice(s0 + 1, s0 + 4).some((t) => has(t, /:Y/)))) && !tokens.slice(s0, i - 1).some((t) => t.punct));
             if (!opens) {
                 return;
             }
@@ -3166,7 +3198,7 @@ Homophones.famille("conjugaison", (outils) => {
             const object = transitive && ALL_DETS.has(text(k)) && !["du", "des"].includes(text(k)) && !isTimeComplement(tokens, k) && c10DateEnd(tokens, k) <= k && !/^(?:\d|premier|première|dernier|dernière|seul|seule|plus|moins|mieux)/.test(text(k + 1));
             const toInfinitive = text(k) === "à" && word(k + 1) && [1, 2].some((n) => has(tokens[k + n], /:Y/) && (n === 1 || INF_CLITICS.has(text(k + 1))));
             const thatClause = k === i + 1 && ["que", "qu'"].includes(text(k)) && !/s$/.test(token.lower);
-            const ifYou = text(k) === "si" && text(k + 1) === "vous";
+            const ifYou = text(k) === "si" && text(k + 1) === "vous" && tokens.slice(k + 2, k + 6).some((t) => c13Finite(t).some((m) => /:Ip[^/]*:2p/.test(m)));
             if (!object && !toInfinitive && !ifYou && !thatClause) {
                 return;
             }
@@ -3187,13 +3219,18 @@ Homophones.famille("conjugaison", (outils) => {
             if (!plural && !speaksToVous(i)) {
                 return;
             }
+            // (« Envoyé le dossier à votre collègue hier », « Corrigé le lien que vous signaliez » : une note qui raconte ce
+            // qui est fait. En tête de phrase, il faut un ordre avant celui-ci : « Faites revenir les oignons. Ajouté… ».)
+            const ordered = tokens.slice(0, i).some((t, n) => !t.punct && (n === 0 || tokens[n - 1].punct || C13_LINKS.has(text(n - 1))) && has({ text: t.text.split("-")[0], punct: false }, /:E(?=[:/])[^/]*:2p/));
+            if ((i === s0 && !plural && (object || thatClause) && !ordered) || tokens.slice(i, end).some((t) => ["hier", "avant-hier", "dernier", "dernière", "déjà", "matin"].includes(t.lower))) {
+                return;
+            }
             const form = conj.getConj(lemma(entry), ":E", ":2p");
             add(token, form, `Ordre ou conseil donné à « vous » : impératif, « ${form} ».`, "c13_imperatif_temps_choisi");
         }
 
         // Règle D. Seulement en tête de phrase, devant un complément direct, hors question (« Manges du pain ? »), sans
-        // pronom sujet dans la proposition ; le verbe en -t ou -d ne doit pas pouvoir avoir son sujet après lui (« Vient un
-        // moment où… », « Suit la liste ») : il est toujours transitif (mettre), ou la phrase s'adresse à « tu ».
+        // pronom sujet dans la proposition ; le verbe en -t ou -d seulement si la phrase s'adresse à « tu » par ce complément.
         function singularImperative(i) {
             const token = tokens[i];
             const s0 = c13SentenceStart(tokens, i);
@@ -3215,9 +3252,11 @@ Homophones.famille("conjugaison", (outils) => {
                     return;
                 }
             } else {
+                // « Met la version à jour », « Suit l'onglet que tu regardes » : aussi la 3e personne sans sujet d'une note
+                // ou d'une description. Il faut un complément qui est à « tu » (« Met ton casque ») ou un ordre crié.
                 const alone = readings.every((m) => /:Ip[^/]*:3s/.test(m));
-                const secondAround = tokens.slice(s0, sentenceEnd(i)).some((t) => C13_SECOND.has(t.lower));
-                if (!alone || has(token, /:N/) || !(/:V3__t/.test(readings[0]) || secondAround)) {
+                const yours = ["ton", "ta", "tes"].includes(next.lower) || text(sentenceEnd(i)) === "!";
+                if (!alone || has(token, /:N/) || !yours) {
                     return;
                 }
             }
@@ -3299,7 +3338,9 @@ Homophones.famille("conjugaison", (outils) => {
                 // (Dans une suite de passés simples, avec son complément, le temps est sûr même si la forme sonne autrement :
                 // « il s'arrêta, attendu les retardataires et repartit » : attendit.)
                 form = story && (alike(past) || subject.by === "suite") ? past : alike(present) ? present : story || subject.by === "pronom" ? (alike(past) ? past : null) : null;
-                if (subject.by !== "pronom" && !story) {
+                // (« chaque changement appliqué par le script et relu » : le verbe d'avant doit être lui-même au passé simple.)
+                const told = subject.by === "pronom" || (!!tokens[subject.verb] && c13Finite(tokens[subject.verb]).length > 0 && c13Finite(tokens[subject.verb]).every((m) => /:Is(?=[:/])/.test(m)));
+                if (subject.by !== "pronom" && !(story && told)) {
                     return;
                 }
                 // (« Elle entra, suivie de ses filles, et salua », « Il prit le livre, relu cent fois, et le rangea » : un

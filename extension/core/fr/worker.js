@@ -591,14 +591,15 @@ function contextVerbForm(word, context) {
 const C13_ENDINGS = [
     [/^(?:è|e)rent$|^(?:i|î|u|û)rent$/, ":Is", ["3p"]],
     [/^(?:a|â|i|î|u|û)mes?$/, ":Is", ["1p"]],
-    [/^(?:a|â|î|û)tes$|^utes$/, ":Is", ["2p"]], [/^ites$/, ":Ip", ["2p"]],
+    [/^(?:â|î|û)tes$/, ":Is", ["2p"]], [/^ites$/, ":Ip", ["2p"]],
     [/^e?raient$/, ":K", ["3p"]], [/^e?rait$/, ":K", ["3s"]], [/^e?rais$/, ":K", ["1s", "2s"]], [/^e?rions$/, ":K", ["1p"]], [/^e?riez$/, ":K", ["2p"]],
     [/^e?ront$/, ":If", ["3p", "1p"]], [/^e?rons$/, ":If", ["1p"]], [/^e?rez$/, ":If", ["2p"]], [/^e?ras$/, ":If", ["2s"]], [/^e?ra$/, ":If", ["3s"]], [/^e?rai$/, ":If", ["1s"]],
     [/^aient$/, ":Iq", ["3p"]], [/^ait$/, ":Iq", ["3s"]], [/^ais$/, ":Iq", ["1s", "2s"]], [/^ions$/, ":Iq", ["1p"]], [/^iez$/, ":Iq", ["2p"]],
     [/^on[st]$/, ":Ip", ["1p"]], [/^ez$/, ":Ip", ["2p"]], [/^ent$/, ":Ip", ["3p"]],
     [/^(?:a|â|î|û)t$/, ":Is", ["3s"]],
 ];
-const C13_WEAK_ENDINGS = [[/^(?:a|it|ut)$/, ":Is", ["3s"]], [/^(?:ire|ure|ère|ere)$/, ":Is", ["3p"]], [/^(?:|e|es|s|t|d|ds|x|ts)$/, ":Ip", ["3s", "1s", "2s"]]];
+// (« -ates », « -utes » sans accent : « crates », « gates » sont des mots d'une autre langue ; il faut « vous ».)
+const C13_WEAK_ENDINGS = [[/^(?:a|u)tes$/, ":Is", ["2p"]], [/^(?:a|it|ut)$/, ":Is", ["3s"]], [/^(?:ire|ure|ère|ere)$/, ":Is", ["3p"]], [/^(?:|e|es|s|t|d|ds|x|ts)$/, ":Ip", ["3s", "1s", "2s"]]];
 // Radicaux comparés à l'oreille : « mang » et « mange(ons) », « ennui » et « ennuy(ons) », « commenc » et « commenç ».
 // (Le « y » d'un verbe s'écrit souvent « i », pas l'inverse : « paryons » n'est pas « parions ».)
 // (Le « s » simple et le « ss » n'ont pas le même son entre voyelles : « fesait » n'est pas « fessait ».)
@@ -676,7 +677,7 @@ function c13InventedForm(word, context) {
                 continue;
             }
             for (const [, tense, own] of found) {
-                if (near && own.length === 3) {
+                if ((near && own.length === 3) || (own[0] === "2p" && tense === ":Is" && own[0] !== persons)) {
                     continue;  // terminaison faible et radical approché : trop de mots y répondraient
                 }
                 // (« -ons », « -ez » ne se mettent pas pour une 3e personne du singulier : « Nous espérons que la réponse
@@ -3098,7 +3099,7 @@ const C13_GRATEFUL = /^\s+(?:\p{L}+\s+)?(?:reconnaissante?|ravie?|heureux|heureu
 function c13ByEar(line, match) {
     const original = line.slice(match.start, match.end);
     // (Pas la règle qui propose aussi de changer le pronom, « elle progresse | elles progressent ».)
-    if (match.kind !== "grammaire" || !/conj|_non_verbe|gn_|ppas|homophone_(?:contexte|conj)/.test(match.rule) || ARIA_TENSE_CHOSEN.test(match.rule) || !/^\p{L}+$/u.test(original) || !match.suggestions.length || match.suggestions.some((s) => /\s/.test(s))) {
+    if (match.kind !== "grammaire" || !/conj|_non_verbe|gn_|ppas|homophone_(?:contexte|conj|on_verbe)/.test(match.rule) || ARIA_TENSE_CHOSEN.test(match.rule) || !/^\p{L}+$/u.test(original) || !match.suggestions.length || match.suggestions.some((s) => /\s/.test(s))) {
         return match;
     }
     const before = line.slice(0, match.start);
@@ -3106,6 +3107,9 @@ function c13ByEar(line, match) {
     const person = subject?.person;
     if (!/^[123][sp]$/.test(person ?? "") || (subject.by === "groupe" && (subject.heads !== 1 || /gn_|ppas/.test(match.rule))) || SUBJUNCTIVE_BEFORE.test(before)) {
         return match;
+    }
+    if (c11cjMorph(original.toLowerCase()).some((m) => /:G/.test(m)) || (/^\p{Lu}/u.test(original) && /\S/.test(before))) {
+        return match;  // mot grammatical (« ou »), nom d'un onglet (« l'onglet Modèles »)
     }
     // Un subjonctif déjà en tête (« que tu voie » : voies, « impossible qu'il ai » : ait), un conditionnel de politesse
     // déjà en tête (« je vous serait reconnaissant », « je serait ravi ») : le classement précédent a vu plus loin.
@@ -3121,6 +3125,20 @@ function c13ByEar(line, match) {
         return match;
     }
     const lower = original.toLowerCase();
+    // Un nom derrière son déterminant (« toutes les phrase ») reste un nom.
+    if (c11cjMorph(lower).some((m) => /:[NA]/.test(m)) && /(?:^|[\s,])(?:les?|la|leurs?|des|un|une|ces?|cette|[mts](?:on|a|es)|nos|vos|notre|votre)\s+$/iu.test(before)) {
+        return match;
+    }
+    // Le temps écrit reste (« elle serai » : sera, pas serait ; « je prendrait » : prendrais) : la première proposition
+    // l'a déjà, seule la graphie avec circonflexe passe devant (« connaît »).
+    const tensesOf = (word) => c11cjMorph(word).filter((m) => /:V/.test(m)).flatMap((m) => [...m.matchAll(/:(Ip|Iq|Is|If|K)(?=[:/])/g)].map((x) => `${m.slice(1, m.indexOf("/"))}|${x[1]}`));
+    const written = new Set(tensesOf(lower));
+    const topWord = match.suggestions[0].toLowerCase();
+    if (tensesOf(topWord).some((t) => written.has(t)) && !/ay/.test(topWord)) {
+        // (« il comparais leurs numéros » : comparait, l'imparfait de comparer, pas « comparaît ».)
+        const accented = match.suggestions.find((s) => /î/.test(s) && s.toLowerCase().replace("î", "i") === topWord && (!tensesOf(topWord).some((t) => /Iq$/.test(t) && written.has(t)) || commonness(s) > commonness(topWord)));
+        return accented ? { ...match, suggestions: [accented, ...match.suggestions.filter((s) => s !== accented)] } : match;
+    }
     // Le verbe écrit, sinon ceux des corrections proposées (« le lion ne cour » : court, courent, courre).
     const lemmasOf = (word) => c11cjMorph(word).filter((m) => /:V/.test(m)).map((m) => m.slice(1, m.indexOf("/")));
     const own = lemmasOf(lower);
