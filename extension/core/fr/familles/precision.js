@@ -964,6 +964,165 @@ Homophones.famille("precision", (outils) => {
         });
     }
 
+    // Tour 14 : la phrase juste qu'on obtient après avoir accepté une correction. Les séries fautives, relues une fois
+    // corrigées (tests/bench/corriges.mjs), montraient des remarques qui défont la correction ou soulignent l'accord
+    // qu'on vient de faire (« Celles que tu m'as prêtées » → prêtée, « Chacun a son avis » → à).
+    const T14_ANTECEDENTS = { ceux: "mp", celles: "fp", celle: "fs" };
+    const T14_A_LOCUTIONS = new Set(["tour", "façon", "manière", "place", "rythme", "niveau", "échelle", "goût", "idée", "heure", "aise", "mesure", "image", "tâche", "sujet"]);
+    const T14_DEGREE = new Set(["bien", "beaucoup", "peu", "déjà", "vraiment", "tellement", "encore", "trop", "enfin", "complètement"]);
+
+    function tour14Precision(tokens) {
+        const vetoes = outils.currentResults.vetoes ?? [];
+        const veto = (token, rule, end = token.end) => vetoes.push({ start: token.start, end, rule });
+        const text = (k) => tokens[k]?.lower ?? "";
+        const word = (k) => !!tokens[k] && !tokens[k].punct;
+        const determiner = (k) => DET_SING.has(text(k)) || DET_PLUR.has(text(k));
+        // Retire les remarques d'Aria qui commencent sur ce mot, et celles qu'une règle suivante y poserait.
+        const drop = (token, rule) => {
+            for (let n = outils.currentResults.length - 1; n >= 0; n--) {
+                const found = outils.currentResults[n];
+                if (found.start === token.start && rule.test(found.rule)) {
+                    outils.currentResults.splice(n, 1);
+                }
+            }
+        };
+        // Le participe porte-t-il le genre et le nombre de ce mot ?
+        const agrees = (participle, k) => {
+            const named = T14_ANTECEDENTS[text(k)];
+            const marks = morph(participle).filter((m) => /:Q/.test(m)).map((m) => /:Q[^/]*:([mfe]):([spi])/.exec(m)).filter(Boolean);
+            if (named) {
+                return marks.some(([, g, n]) => (g === "e" || g === named[0]) && (n === "i" || n === named[1]));
+            }
+            return morph(tokens[k]).some((m) => {
+                const own = /:N[^/]*:([mfe]):([spi])/.exec(m);
+                return own && marks.some(([, g, n]) => (g === "e" || own[1] === "e" || g === own[1]) && (n === "i" || own[2] === "i" || n === own[2]));
+            });
+        };
+
+        tokens.forEach((token, i) => {
+            if (token.punct) {
+                return;
+            }
+            const lower = token.lower;
+            const next = tokens[i + 1];
+
+            // A. Participe accordé avec un complément direct placé avant : « les frais que vous m'avez prélevés », « celles
+            //    que je t'ai prêtées », « la tarte que toi et moi avons préparée », « les robes qu'elle s'est achetées »,
+            //    « Combien de messages m'as-tu envoyés ». Il porte une marque de féminin ou de pluriel, et c'est celle de
+            //    l'antécédent : rien à reprendre. « Les frais que vous m'avez prélevée » garde sa remarque, « qu'ils n'ont
+            //    jamais voulus vendre » aussi (l'infinitif a le complément).
+            if (has(token, /:Q[^/]*:(?:f|[me]:p)/) && !has(token, /:Q[^/]*:m:s/) && !(next && has(next, /:Y/) && !has(next, /:N/))) {
+                let k = i - 1;
+                while (k > i - 4 && word(k) && !AVOIR_FORMS.has(text(k).replace(/-.*$/, "")) && !BE_FORMS.has(text(k)) && !/^[aeo]\p{L}*-(?:t-)?(?:je|tu|il|elle|on|nous|vous|ils|elles)$/u.test(text(k))) {
+                    k--;
+                }
+                const auxiliary = word(k) && (AVOIR_FORMS.has(text(k).replace(/-.*$/, "")) || (BE_FORMS.has(text(k)) && ["s'", "se", "me", "m'", "te", "t'", "nous", "vous"].includes(text(k - 1))));
+                if (auxiliary) {
+                    let q = k - 1;
+                    while (q >= 0 && k - q <= 8 && word(q) && !["que", "qu'"].includes(text(q))) {
+                        q--;
+                    }
+                    let before = -1;
+                    if (["que", "qu'"].includes(text(q)) && k - q <= 8) {
+                        // L'antécédent : le mot qui précède « que », ou un nom un peu plus haut (« les frais de dossier que »).
+                        for (let n = q - 1; n >= Math.max(0, q - 5) && word(n); n--) {
+                            if (T14_ANTECEDENTS[text(n)] || noun(tokens[n], null)) {
+                                if (agrees(token, n)) {
+                                    before = n;
+                                    break;
+                                }
+                            }
+                        }
+                    } else {
+                        // « Combien de messages m'as-tu envoyés », « Quels fichiers t'a-t-il envoyés ».
+                        for (let n = k - 1; n >= Math.max(1, k - 5) && word(n); n--) {
+                            if (noun(tokens[n], null) && (/^quel(?:le)?s?$/.test(text(n - 1)) || (["de", "d'"].includes(text(n - 1)) && text(n - 2) === "combien")) && agrees(token, n)) {
+                                before = n;
+                                break;
+                            }
+                        }
+                    }
+                    if (before >= 0) {
+                        veto(token, /ppas_/);
+                        drop(token, /_ppas_(?:avoir_invariable|pronominal|cod_apres|invariable)$/);
+                    }
+                }
+            }
+
+            // B. « Chacun a son avis », « Chacune a ses raisons » : le verbe avoir ; « chacun à son tour », « à sa façon » restent.
+            if (lower === "a" && /^chacune?$/.test(text(i - 1)) && ["son", "sa", "ses"].includes(text(i + 1)) && word(i + 2) && !T14_A_LOCUTIONS.has(text(i + 2))) {
+                veto(token, /conf_à_a/);
+            }
+
+            // C. « où je suis née a bien changé », « la ville dans laquelle elle est née a changé » : « a » et son participe
+            //    après la relative, pas « né à ».
+            if (lower === "a" && /^née?s?$/.test(text(i - 1)) && (has(next ?? token, /:Q/) || (T14_DEGREE.has(text(i + 1)) && word(i + 2) && has(tokens[i + 2], /:Q/)))) {
+                drop(token, /_a_preposition$/);
+                veto(token, /conf_a_à/);
+            }
+
+            // D. « si c'est le bon jour ou si c'est demain » : « où si » n'existe pas.
+            if (lower === "ou" && ["si", "s'"].includes(text(i + 1))) {
+                veto(token, /conf_où_ou/);
+            }
+
+            // E. « quoique un peu lent » : l'usage laisse « quoique » entier devant « un peu ».
+            if (lower === "quoique" && text(i + 1) === "un" && text(i + 2) === "peu") {
+                drop(token, /_elision$/);
+            }
+
+            // F. « Les plus chères sont vendues », « Les moins grandes restent rangées » : l'adjectif substantivé donne le
+            //    genre, le participe le porte déjà.
+            if (lower === "les" && ["plus", "moins"].includes(text(i + 1)) && word(i + 2) && has(tokens[i + 2], /:A[^/]*:f:p/) && !has(tokens[i + 2], /:A[^/]*:[me]:[pi]/)) {
+                for (let k = i + 3; k <= i + 6 && word(k); k++) {
+                    if (has(tokens[k], /:Q[^/]*:f:p/)) {
+                        drop(tokens[k], /_accord_attribut$/);
+                    }
+                }
+            }
+
+            // G. Deux sujets qui portent chacun une lettre ou un numéro (« La porte A et la porte B restent verrouillées ») :
+            //    le verbe et l'attribut sont au pluriel.
+            if (lower === "et" && has(tokens[i - 2] ?? token, /:N/) && determiner(i - 3) && determiner(i + 1) && has(tokens[i + 2] ?? token, /:N/)
+                && [tokens[i - 1], tokens[i + 3]].every((t) => t && /^(?:\p{Lu}|\d{1,3})$/u.test(t.text))) {
+                for (let k = i + 4; k <= i + 8 && word(k); k++) {
+                    if (has(tokens[k], /:V[^/]*:3p|:[AQ][^/]*:[pi](?=[:/])/)) {
+                        drop(tokens[k], /_accord_sujet_(?:verbe|loin)$|_attribut/);
+                        veto(tokens[k], /^g\w*__(?:conj_|ppas_)/);
+                    }
+                }
+            }
+
+            // H. « Mon père, puis ma mère ont signé » : la virgule devant « puis » ne change pas les deux sujets.
+            if (lower === "puis" && tokens[i - 1]?.text === "," && determiner(i + 1) && noun(tokens[i + 2] ?? token, null) && noun(tokens[i - 2] ?? token, null) && determiner(i - 3)
+                && (i - 4 < 0 || tokens[i - 4].punct) && word(i + 3) && has(tokens[i + 3], /:V[^/]*:3p/)) {
+                drop(tokens[i + 3], /_accord_sujet_(?:verbe|loin)$/);
+                veto(tokens[i + 3], /^g\w*__conj_/);
+            }
+
+            // I. « les yeux vert d'eau » : une couleur précisée ; « grand ouvertes » : l'usage laisse « grand » invariable.
+            if (lower === "vert" && text(i + 1) === "d'" && text(i + 2) === "eau") {
+                veto(token, /conf_ver_vers/);
+            }
+            if (lower === "grand" && /^ouverte?s?$/.test(text(i + 1))) {
+                veto(token, /ppas_|gn_/);
+            }
+
+            // J. « Ni lui ni elle ne sont venus » : deux sujets, le pluriel est juste.
+            if (["il", "elle"].includes(lower) && text(i - 1) === "ni" && ["ne", "n'"].includes(text(i + 1)) && has(tokens[i + 2] ?? token, /:V[^/]*:3p/)) {
+                veto(token, /conj_(?:il|elle)_/, tokens[i + 2].end);
+            }
+
+            // K. « Plus tôt tu pars, mieux c'est », « Plus tôt on part, plus vite on arrive » : une comparaison en deux temps.
+            if (lower === "plus" && text(i + 1) === "tôt" && (i === 0 || tokens[i - 1].punct)) {
+                const comma = tokens.findIndex((t, k) => k > i + 1 && t.text === ",");
+                if (comma > 0 && comma - i <= 12 && ["mieux", "plus", "moins", "meilleur", "meilleure"].includes(text(comma + 1))) {
+                    drop(token, /_plus_tot_plutot$|_homophone_courant$/);
+                }
+            }
+        });
+    }
+
     const C11PR_KIN = new Set(["fille", "fils", "frère", "sœur", "soeur", "mère", "père", "femme", "mari", "épouse", "époux", "ami", "amie", "cousin", "cousine",
         "oncle", "tante", "neveu", "nièce", "petite-fille", "petit-fils", "grand-mère", "grand-père", "collègue", "voisin", "voisine", "compagne", "compagnon", "fiancée", "fiancé"]);
 
@@ -991,5 +1150,5 @@ Homophones.famille("precision", (outils) => {
         return entry ? lemmaOf(entry) : "";
     }
 
-    return { campagne11Precision, campagne12Precision, campagne13Precision };
+    return { campagne11Precision, campagne12Precision, campagne13Precision, tour14Precision };
 });

@@ -26,6 +26,7 @@ importScripts(new URL("homophones.js", self.location).href);
 // Familles de règles d'Aria, une par fichier : chacune s'inscrit auprès de Homophones avant create().
 importScripts(...["accords", "conjugaison", "homophones", "participes", "precision"].map((famille) => new URL(`familles/${famille}.js`, self.location).href));
 importScripts(new URL("register.js", self.location).href);
+importScripts(new URL("proches.js", self.location).href);
 importScripts(new URL("../shared/frequences-data.js", self.location).href, new URL("../shared/frequences.js", self.location).href);
 // Poids de la fréquence d'usage dans le classement des suggestions : à coût de frappe proche, le
 // mot courant passe devant le mot rare (« encire » → encore avant encre, « fesait » → faisait).
@@ -36,6 +37,7 @@ const MAX_SUGGESTIONS = 5;
 let spellChecker = null;
 let homophones = null;
 let register = null;
+let proches = null;
 
 function init() {
     const start = performance.now();
@@ -48,6 +50,7 @@ function init() {
         throw new Error("Dictionnaire principal de Grammalecte non chargé");
     }
     homophones = Homophones.create((word) => spellChecker.getMorph(word));
+    proches = Proches.create(spellChecker.oMainDic);
     register = Register.create({ getMorph: (word) => spellChecker.getMorph(word), getConj: (verb, tense, who) => conj.getConj(verb, tense, who), getFemForm: (word, plural) => mfsp.getFemForm(word, plural) });
     // Apostrophe droite ' acceptée : pas de « l'homme » → « l’homme ».
     gc_engine.setOption("apos", false);
@@ -174,10 +177,47 @@ function editCandidates(word, context = {}) {
     return scoredEditCandidates(word, context).map(([candidate]) => candidate);
 }
 
+// Ce que la place du mot dans la phrase ajoute au coût d'une proposition (négatif : elle s'y attend) : terminaison,
+// nombre, personne du sujet, nom propre, infinitif…
+function placeCost(lower, form, morphs, context, capitalized) {
+    const person = context.person ?? null;
+    let score = 0;
+    // Même terminaison que le mot écrit (« rappelerons » → rappellerons, pas rappelons) : elle porte
+    // le temps et la personne, la faute est ailleurs.
+    if (lower.length >= 6 && form.length >= 6 && lower.slice(-4) === form.toLowerCase().slice(-4) && /(?:ons|ez|ent|ais|ait|aient|rai|ras|ra|ront|rez|rons|ions|iez)$/.test(lower)) {
+        score -= 0.2;
+    }
+    if (context.number && morphs.some((m) => /:[NA]/.test(m) && new RegExp(`:[${context.number}i](?=[:/]|$)`).test(m))) {
+        score -= 0.3;
+    }
+    if (RARE(morphs)) {
+        score += 0.4;  // mots rares ou étrangers (« wai ») après les mots courants
+    }
+    if (person && morphs.some((m) => /:V/.test(m) && m.includes(person))) {
+        score -= 0.7;  // « je ne sai » : le verbe à la bonne personne passe devant (sais)
+        if (morphs.some((m) => /:V/.test(m) && m.includes(person) && /:Ip/.test(m))) {
+            score -= 0.2;  // présent plutôt que passé simple (sais avant osai)
+        }
+    }
+    if (capitalized && morphs.some((m) => /:M/.test(m))) {
+        score -= 0.3;  // mot avec majuscule : les noms propres d'abord
+    }
+    const onlyFinite = morphs.length > 0 && morphs.every((m) => /:V[^/]*:(Ip|Iq|Is|If|K|Sp|Sq|E)/.test(m) && !/:(Q|Y|P)(?=[:/]|$)/.test(m));
+    if (morphs.length > 0 && morphs.every((m) => /:S[q]/.test(m))) {
+        score += 0.8;  // imparfait du subjonctif (arrêtât) : après les formes courantes (arrêta)
+    }
+    if (context.notFinite && onlyFinite) {
+        score += 0.6;  // après un déterminant ou « est », pas un verbe conjugué (« était suvent » → souvent)
+    }
+    if (context.infinitive && morphs.some((m) => /:Y/.test(m))) {
+        score -= 0.5;  // « merci de remplire » → remplir
+    }
+    return score;
+}
+
 // Fautes de frappe : une lettre oubliée (0.75), deux lettres inversées (0.7), une touche voisine
 // (0.9), une voyelle pour une autre (0.8), des accents seulement (0.3)… Renvoie [[mot, coût], …] trié.
 function scoredEditCandidates(word, context = {}) {
-    const person = context.person ?? null;
     const lower = word.toLowerCase();
     const capitalized = /^\p{Lu}/u.test(word);
     const costs = new Map();
@@ -254,36 +294,7 @@ function scoredEditCandidates(word, context = {}) {
         }
         const morphs = spellChecker.getMorph(elided ?? form);
         let score = cost - FREQUENCY_WEIGHT * (commonness(elided ?? form) - 0.5);
-        // Même terminaison que le mot écrit (« rappelerons » → rappellerons, pas rappelons) : elle porte
-        // le temps et la personne, la faute est ailleurs.
-        if (lower.length >= 6 && form.length >= 6 && lower.slice(-4) === form.toLowerCase().slice(-4) && /(?:ons|ez|ent|ais|ait|aient|rai|ras|ra|ront|rez|rons|ions|iez)$/.test(lower)) {
-            score -= 0.2;
-        }
-        if (context.number && morphs.some((m) => /:[NA]/.test(m) && new RegExp(`:[${context.number}i](?=[:/]|$)`).test(m))) {
-            score -= 0.3;
-        }
-        if (RARE(morphs)) {
-            score += 0.4;  // mots rares ou étrangers (« wai ») après les mots courants
-        }
-        if (person && morphs.some((m) => /:V/.test(m) && m.includes(person))) {
-            score -= 0.7;  // « je ne sai » : le verbe à la bonne personne passe devant (sais)
-            if (morphs.some((m) => /:V/.test(m) && m.includes(person) && /:Ip/.test(m))) {
-                score -= 0.2;  // présent plutôt que passé simple (sais avant osai)
-            }
-        }
-        if (capitalized && morphs.some((m) => /:M/.test(m))) {
-            score -= 0.3;  // mot avec majuscule : les noms propres d'abord
-        }
-        const onlyFinite = morphs.length > 0 && morphs.every((m) => /:V[^/]*:(Ip|Iq|Is|If|K|Sp|Sq|E)/.test(m) && !/:(Q|Y|P)(?=[:/]|$)/.test(m));
-        if (morphs.length > 0 && morphs.every((m) => /:S[q]/.test(m))) {
-            score += 0.8;  // imparfait du subjonctif (arrêtât) : après les formes courantes (arrêta)
-        }
-        if (context.notFinite && onlyFinite) {
-            score += 0.6;  // après un déterminant ou « est », pas un verbe conjugué (« était suvent » → souvent)
-        }
-        if (context.infinitive && morphs.some((m) => /:Y/.test(m))) {
-            score -= 0.5;  // « merci de remplire » → remplir
-        }
+        score += placeCost(lower, form, morphs, context, capitalized);
         // « il faut redémaré » : le participe est à une lettre, l'infinitif à deux ; on propose l'infinitif.
         if (context.infinitive) {
             const participle = morphs.find((m) => /:Q/.test(m) && /er\//.test(m));
@@ -792,11 +803,59 @@ const COMMON_MISSPELLINGS = { connection: "connexion", connections: "connexions"
     adresser: null, hazard: "hasard", rythme: null, rhytme: "rythme", ryhtme: "rythme",
     // « aujourd'hui » écrit de mémoire, sans l'apostrophe ni le h (campagne 11) : sans cette entrée, la
     // suggestion la plus proche était « Haubourdin », et le mot passait pour un nom propre devant une virgule.
-    aujourdui: "aujourd'hui", aujourd: "aujourd'hui", ajourdhui: "aujourd'hui", aujourdhuit: "aujourd'hui", aujourdhuis: "aujourd'hui" };
+    aujourdui: "aujourd'hui", aujourd: "aujourd'hui", ajourdhui: "aujourd'hui", aujourdhuit: "aujourd'hui", aujourdhuis: "aujourd'hui",
+    // Trop de lettres d'écart, ou un mot écrit en deux, pour que la recherche des mots proches les retrouve.
+    asmathique: "asthmatique", asmatique: "asthmatique", asmathiques: "asthmatiques", asmatiques: "asthmatiques", asme: "asthme",
+    plutard: "plus tard", plutart: "plus tard", longtant: "longtemps", lontant: "longtemps", lontemps: "longtemps", lontan: "longtemps", longtan: "longtemps",
+    "maréchals-ferrants": "maréchaux-ferrants", "maréchal-ferrants": "maréchaux-ferrants", "maréchaux-ferrant": "maréchaux-ferrants",
+    rendévou: "rendez-vous", rendevous: "rendez-vous", rendezvous: "rendez-vous", randévous: "rendez-vous", rendévous: "rendez-vous",
+    avecque: "avec", avecques: "avec", biensur: "bien sûr", biensûr: "bien sûr", peutetre: "peut-être", peutêtre: "peut-être", quelquechose: "quelque chose",
+    vraimant: "vraiment", malgrè: "malgré", toutafait: "tout à fait", desfois: "des fois", quesque: "qu'est-ce que", keske: "qu'est-ce que" };
 
 // Même faute d'usage pour toute une famille de mots : « rénumération », « rénumérer », « rénuméré »
 // → rémunération, rémunérer, rémunéré (« énumération » est à une lettre, mais ce n'est pas le sens).
 const COMMON_MISSPELLED_STEMS = [["rénumér", "rémunér"], ["renumer", "rémunér"], ["obnibul", "obnubil"]];
+
+// Mot à trait d'union dont un morceau est faux : on corrige le morceau, pas le tout (« Fau-t-il » donnait « Fa-t-il »,
+// « maréchals-ferrants » « maréchales-ferrantes »). Le pronom sujet garde son « -t- » quand la voyelle le demande.
+const HYPHEN_SUBJECT = /^(\p{L}+?)(?:-t)?-(tu|il|elle|on|nous|vous|ils|elles)$/iu;
+function hyphenatedSuggestions(word, context) {
+    if (!word.includes("-")) {
+        return [];
+    }
+    // « Est-ceque », « Qu'est-ceque » : l'espace oubliée.
+    const question = /^(.*est-ce)(que|qu['’].+)$/i.exec(word);
+    if (question) {
+        return [`${question[1]} ${question[2]}`];
+    }
+    const subject = HYPHEN_SUBJECT.exec(word);
+    if (subject) {
+        const [, verb, pronoun] = subject;
+        const person = `:${C13_INVERTED[pronoun.toLowerCase()]}`;
+        const conjugated = (form) => spellChecker.getMorph(form).some((m) => /:V/.test(m) && m.includes(person));
+        const forms = conjugated(verb) ? [verb] : spellSuggestions(verb, { ...context, person }).filter((form) => /^\p{L}+$/u.test(form) && conjugated(form));
+        return forms.map((form) => `${form}${/^(?:il|elle|on)$/i.test(pronoun) && /[aec]$/i.test(form) ? "-t" : ""}-${pronoun}`).filter((form) => form !== word).slice(0, MAX_SUGGESTIONS);
+    }
+    // Le mot entier d'abord : une majuscule oubliée (« villeneuve-d'Ascq »), une lettre fausse dans un composé du
+    // dictionnaire (« wek-end » → week-end).
+    if ([capitalize(word), capitalize(word).replace(/'/g, "’")].some((form) => spellChecker.isValid(form))) {
+        return [capitalize(word)];
+    }
+    const whole = scoredEditCandidates(word, context).filter(([form]) => form.includes("-")).map(([form]) => matchCase(word, form));
+    const parts = word.split("-");
+    if (parts.length > 4 || parts.some((part) => !/^\p{L}+$/u.test(part) && !/^\p{L}['’]\p{L}+$/u.test(part))) {
+        return whole.slice(0, MAX_SUGGESTIONS);
+    }
+    let choices = [""];
+    parts.forEach((part, k) => {
+        const own = part.length < 2 || spellChecker.isValid(part) ? [part] : spellSuggestions(part, {}).filter((form) => !/[\s-]/.test(form)).slice(0, 3);
+        choices = choices.flatMap((start) => own.map((form) => (k ? `${start}-${form}` : form)));
+    });
+    // Seulement un composé que le dictionnaire connaît d'un bloc (« gran-parents » → grands-parents) : les morceaux d'un
+    // identifiant (« aria-github ») donneraient des mots sans rapport.
+    const known = choices.flatMap((form) => [form, form.replace("-", "s-")]).filter((form) => spellChecker.lookup(form.toLowerCase()));
+    return [...new Set([...whole, ...known])].filter((form) => form !== word).slice(0, MAX_SUGGESTIONS);
+}
 
 // noteCosts : reçoit les propositions et leur coût quand elles viennent des retouches, pas d'une forme sûre.
 function computeSpellSuggestions(word, context = {}, noteCosts = null) {
@@ -809,6 +868,10 @@ function computeSpellSuggestions(word, context = {}, noteCosts = null) {
         if (fixed && spellChecker.isValid(fixed)) {
             return [matchCase(word, fixed)];
         }
+    }
+    const hyphenated = hyphenatedSuggestions(word, context);
+    if (hyphenated.length) {
+        return hyphenated;
     }
     const barbarism = barbarismSuggestions(word);
     // Apostrophe droite, comme les retouches : « quoiqu’il » et « quoiqu'il » ne font qu'une suggestion.
@@ -871,9 +934,9 @@ function computeSpellSuggestions(word, context = {}, noteCosts = null) {
 //   - deux graphies d'un même son dans le mot (« acurance », « silanse », « nouvo ») ;
 //   - deux mots collés (« commele » → comme le) ;
 //   - le trait d'union oublié avec l'espace (« Avezvous » → Avez-vous, « atil » → a-t-il, « audessus »).
-const C13_KEPT = 14;
+const C13_KEPT = 24;
 const C13_CONTEXT_WEIGHT = 0.08;
-const C13_CONTEXT_MAX = 15;
+const C13_CONTEXT_MAX = 10;
 // Un écart plus petit ne dit rien (« au 3 janvier inclu » : inclus, inclut) : l'ordre des coûts reste.
 const C13_CONTEXT_NOISE = 0.5;
 // Chaque mot de plus ajoute un facteur au calcul de vraisemblance : on le rend aux propositions en deux mots.
@@ -945,6 +1008,57 @@ function c13Unglue(lower, add) {
     }
 }
 
+// Les mots du dictionnaire à deux lettres près (trois quand le mot est long et que rien de courant n'est plus
+// proche), avec leur coût (voir proches.js) : « porfeuille » → portefeuille, « certifacit » → certificat.
+const NEAR_MIN = 4;
+const NEAR_MAX = 20;
+const NEAR_LONG = 9;
+const NEAR_COST_MAX = 2.6;
+const NEAR_KEPT = 30;
+const NEAR_AGREEMENT = 0.25;
+const NEAR_AFTER_SINGLE = 0.2;
+// Mots cherchés ainsi par appel, comme MAX_EDIT_CANDIDATES_WORDS : un texte anglais vérifié en français n'est fait que
+// de mots inconnus.
+let nearBudget = 0;
+function nearForms(word, context) {
+    const lower = word.toLowerCase();
+    if (lower.length < NEAR_MIN || lower.length > NEAR_MAX || !/^\p{L}+$/u.test(lower) || nearBudget <= 0) {
+        return [];
+    }
+    nearBudget--;
+    const rate = (limit) => proches.trouver(lower, limit).flatMap((form) => {
+        const typed = form === lower ? Infinity : proches.coutDe(lower, form, NEAR_COST_MAX);
+        return typed === Infinity ? [] : [[form, typed, typed - FREQUENCY_WEIGHT * (commonness(form) - 0.5)]];
+    }).sort((a, b) => a[2] - b[2]).slice(0, NEAR_KEPT);
+    let near = rate(2);
+    if (lower.length >= NEAR_LONG && !near.some(([form]) => self.AriaFrequences?.known(form))) {
+        near = rate(3);
+    }
+    // Le bon verbe à la personne de son sujet (« Nos voisins démménage » → déménagent, plus loin du mot écrit que
+    // « déménage ») : une marque muette de plus.
+    const person = context.person ?? context.subject;
+    const agreed = !person ? [] : near.slice(0, 5).flatMap(([form, typed]) => {
+        const morphs = spellChecker.getMorph(form);
+        const finite = morphs.find((m) => /:V[^/]*:(?:Ip|Iq|If|K)/.test(m));
+        if (!finite || morphs.some((m) => /:V/.test(m) && m.includes(person))) {
+            return [];
+        }
+        const right = conj.getConj(finite.slice(1, finite.indexOf("/")), `:${/:(Ip|Iq|If|K)/.exec(finite)[1]}`, person);
+        return right && right !== lower && spellChecker.isValid(right) ? [[right, typed, typed + NEAR_AGREEMENT - FREQUENCY_WEIGHT * (commonness(form) - 0.5)]] : [];
+    });
+    return [...near, ...agreed].filter(([form]) => !form.endsWith("è")).map(([form, , cost]) => [form, cost + placeCost(lower, form, spellChecker.getMorph(form), context, /^\p{Lu}/u.test(word))]);
+}
+
+// « convoquè », « proclamè » : la 1re personne de l'inversion (« proclamè-je »), que le dictionnaire connaît seule.
+// Sans « -je » derrière, c'est un accent faux.
+const LONE_GRAVE = /(?<![\p{L}\p{N}'’-])(\p{L}{2,}è)(?![\p{L}\p{N}'’-])/gu;
+function loneGraveErrors(line) {
+    return [...line.matchAll(LONE_GRAVE)].filter(([word]) => {
+        const morphs = spellChecker.getMorph(word);
+        return morphs.length > 0 && morphs.every((m) => /:1ś/.test(m));
+    }).map((found) => ({ nStart: found.index, nEnd: found.index + found[0].length, sValue: found[0] }));
+}
+
 // Les propositions et leur coût : [[mot, coût], …], du moins au plus coûteux.
 function c13Costs(word, list, scored, context) {
     const lower = word.toLowerCase();
@@ -1001,6 +1115,12 @@ function c13Costs(word, list, scored, context) {
             }
             c13SwapSounds(form, (twice, edge) => consider(twice, cost + (edge ? 0.8 : 0.55)));
         }
+    }
+    // Quand un seul geste donne déjà un mot courant (« vétifiées » → vérifiées), deux gestes sont moins probables.
+    const single = scored.some(([form, cost]) => cost <= 1.1 && self.AriaFrequences?.known(form)) ? new Set(scored.map(([form]) => form.toLowerCase())) : null;
+    for (const [form, near] of nearForms(word, context)) {
+        const cost = near + (single && !single.has(form) ? NEAR_AFTER_SINGLE : 0);
+        add(matchCase(word, form), cost + (accentsOnly && stripAccents(form) !== plain ? C13_ACCENTS_FIRST : 0));
     }
     if (lower.length >= 4 && lower.length <= 24) {
         c13Unglue(lower, (form, cost) => costs.set(matchCase(word, form), cost));
@@ -2237,7 +2357,7 @@ const IT_WORDS = new Set(["switch", "switchs", "switches", "firewall", "firewall
     "ping", "pings", "pinger", "pingé", "datacenter", "datacenters", "repo", "repos", "helpdesk", "backlog", "backlogs", "scrum", "visio", "visios",
     "webhook", "webhooks", "endpoint", "endpoints", "fullstack", "devops", "bash", "crontab", "crontabs", "cron", "crons", "laptop", "laptops",
     "app", "apps", "checklist", "checklists", "roadmap", "roadmaps", "deadline", "deadlines", "template", "templates", "snapshot", "snapshots",
-    "alerting", "ticketing", "check", "checks", "checker", "checké", "call", "calls", "password", "passwords", "sysadmin", "sysadmins", "homelab", "webmail", "webmails"]);
+    "alerting", "ticketing", "check", "checks", "checker", "checké", "call", "calls", "password", "passwords", "sysadmin", "sysadmins", "homelab", "webmail", "webmails", "phishing", "null", "revert", "reverts", "commit", "commits", "build", "builds"]);
 
 // Outils et commandes très courants, qu'on écrit en minuscules (« via certbot », « nginx refusait ») ;
 // les autres sont reconnus à leur allure dans un passage technique (voir toolName).
@@ -3588,7 +3708,7 @@ function analyzeLine(line, previous, technical, spelling = true) {
         }
     }
     const commands = commandSpans(line);
-    for (const err of spellChecker.parseParagraph(line)) {
+    for (const err of [...spellChecker.parseParagraph(line), ...loneGraveErrors(line)]) {
         if (capital && err.nStart === capital.start && spellChecker.isValid(capital.suggestions[0])) {
             continue;  // « ok » au début : c'est la majuscule qui manque (Ok), pas l'orthographe
         }
@@ -3618,13 +3738,16 @@ function analyzeLine(line, previous, technical, spelling = true) {
         // le modèle de langue ne connaît guère les passés simples, « maintint » passerait derrière « maintenu ».)
         const rebuilt = (context.person || context.subject) && ranked[0] && c13InventedForm(err.sValue, context);
         const sure = rebuilt && rebuilt.near === 0 && ranked[0].toLowerCase() === rebuilt.form;
+        // En tête de phrase, le mot proposé prend la majuscule qui manque aussi (« Le train est parti. problaime réglé »).
+        const opening = err.sValue[0] === err.sValue[0].toLowerCase() && (/\p{L}{3,}[.!?]\s+$/u.test(before) || (!/\p{L}/u.test(before) && ranked.length > 0 && capitalAtStart(line.slice(0, err.nStart) + ranked[0] + line.slice(err.nEnd), previous) !== null));
+        const withCapital = (list) => (opening ? list.map((sugg) => sugg[0].toUpperCase() + sugg.slice(1)) : list);
         matches.push({
             start: err.nStart,
             end: err.nEnd,
             kind: "orthographe",
             detail: "spelling",
             message: "Mot absent du dictionnaire.",
-            suggestions: withApostrophe(sure ? ranked : fitInSentence(line, err.nStart, err.nEnd, c11cjKeepPerson(context, ranked, c13RankInContext(line, err.nStart, err.nEnd, err.sValue, context) ?? contextRerank(line, err.nStart, err.nEnd, ranked)))),
+            suggestions: withCapital(withApostrophe(sure ? ranked : fitInSentence(line, err.nStart, err.nEnd, c11cjKeepPerson(context, ranked, c13RankInContext(line, err.nStart, err.nEnd, err.sValue, context) ?? contextRerank(line, err.nStart, err.nEnd, ranked))))),
             rule: "spelling",
         });
     }
@@ -3754,6 +3877,18 @@ function c11spSureFix(line, m) {
     return m.suggestions.every((sugg) => c11spGenderOnly(sugg, first)) ? first : null;
 }
 
+// Phrase corrigée, analysée une seule fois par appel : la seconde passe et la relecture du mot posé tombent souvent sur
+// la même.
+const analyzedAgain = new Map();
+function analyzeAgain(text, technical) {
+    let matches = analyzedAgain.get(text);
+    if (!matches) {
+        ({ matches } = analyzeLine(text, null, technical, false));
+        analyzedAgain.set(text, matches);
+    }
+    return matches;
+}
+
 function chainedErrors(line, found, technical) {
     const added = [];
     const dropped = new Set();
@@ -3808,7 +3943,7 @@ function chainedErrors(line, found, technical) {
                 return last ? last.end + pos - last.to : from + pos;
             };
             const forward = (pos) => pos - from + shifts.filter((s) => s.end <= pos).reduce((sum, s) => sum + (s.to - s.from) - (s.end - s.start), 0);
-            const again = analyzeLine(fixed, null, technical, false).matches;
+            const again = analyzeAgain(fixed, technical);
             let progress = false;
             if (round === 0) {
                 // Deux corrections sûres voisines qui se contredisent (« nous a envoyer » : « a » → à et
@@ -3894,16 +4029,103 @@ function chainedErrors(line, found, technical) {
     return { added, dropped };
 }
 
+// --- Le mot posé relu dans la phrase corrigée ---
+// Une proposition se choisit mot par mot, puis l'utilisateur la pose dans une phrase dont les autres fautes sont
+// corrigées elles aussi : « La convention a été renouvèlé » donnait « renouvelé », aussitôt souligné à son tour. On
+// pose donc la première proposition de chaque alerte, comme « Tout corriger », on relit la phrase, et si une règle
+// reprend un mot qu'on vient de poser, la forme qu'elle demande passe en tête. Seulement une autre forme du même mot :
+// une règle qui voudrait un autre mot, ou celui que l'utilisateur avait écrit, ne prouve rien.
+const SETTLE_BUDGET = 12;
+const SETTLE_ROUNDS = 2;
+// Les accords de Grammalecte, qui les propose sans connaître tout le sujet (« les sommes encaissé » → encaissés).
+const SETTLED = /^g\w*__(?:gn_|ppas_)/;
+let settleBudget = SETTLE_BUDGET;
+const lemmasOf = (word) => new Set(spellChecker.getMorph(word.toLowerCase()).map((morph) => morph.slice(1, morph.indexOf("/"))));
+function sameLemma(a, b) {
+    const others = lemmasOf(b);
+    return [...lemmasOf(a)].some((lemma) => others.has(lemma));
+}
+
+function settleSuggestions(line, found, technical) {
+    const placed = found.filter((m) => (m.kind === "orthographe" || m.kind === "grammaire") && m.suggestions.length > 0)
+        .sort((a, b) => a.start - b.start || b.end - a.end)
+        .filter((m, k, list) => !list.slice(0, k).some((other) => other.end > m.start));
+    const sentences = new Map();
+    for (const m of placed) {
+        const [from, to] = sentenceBounds(line, m.start, m.end);
+        const known = sentences.get(from) ?? { from, to, list: [] };
+        known.list.push(m);
+        sentences.set(from, known);
+    }
+    for (const { from, to, list } of sentences.values()) {
+        const mine = list.filter((m) => (m.rule === "spelling" || SETTLED.test(m.rule)) && !/[\s'’-]/.test(m.suggestions[0]));
+        for (let round = 0; mine.length && round < SETTLE_ROUNDS && settleBudget > 0; round++) {
+            settleBudget--;
+            let text = "";
+            let cursor = from;
+            const spans = new Map();
+            for (const m of list) {
+                text += line.slice(cursor, m.start);
+                spans.set(m, { start: text.length, end: text.length + m.suggestions[0].length });
+                text += m.suggestions[0];
+                cursor = m.end;
+            }
+            text += line.slice(cursor, to);
+            const again = analyzeAgain(text, technical);
+            let changed = false;
+            for (const m of mine) {
+                const span = spans.get(m);
+                const wanted = again.find((e) => e.kind === "grammaire" && !/_cod_avant$/.test(e.rule) && e.start === span.start && e.end === span.end)?.suggestions[0];
+                const [first] = m.suggestions;
+                if (wanted && wanted !== first && wanted.toLowerCase() !== line.slice(m.start, m.end).toLowerCase() && !/\s/.test(wanted) && spellChecker.isValid(wanted) && sameLemma(first, wanted)) {
+                    m.suggestions = [...new Set([wanted, ...m.suggestions])].slice(0, MAX_SUGGESTIONS);
+                    changed = true;
+                }
+            }
+            if (!changed) {
+                break;
+            }
+        }
+    }
+}
+
+// Un même mot signalé deux fois (« carnavaux » : → carnavals par la règle du pluriel, → caniveaux par l'orthographe ;
+// « problaime » en tête de phrase : → Problaime par la majuscule) : une seule alerte, avec la proposition qui sait
+// pourquoi en premier, et la majuscule posée sur toutes.
+function mergeSpelling(matches) {
+    for (const own of matches.filter((m) => m.rule === "spelling")) {
+        for (const other of matches.filter((m) => m !== own && m.start === own.start && m.end === own.end && m.suggestions.length)) {
+            if (/majuscule/.test(other.rule)) {
+                own.suggestions = own.suggestions.map((sugg) => sugg[0].toUpperCase() + sugg.slice(1));
+            } else if (other.kind === "grammaire" && /^\p{Lu}/u.test(own.suggestions[0] ?? "")) {
+                // « Joyeux Noel » : la règle connaît le nom ; l'alerte d'orthographe, elle, se tait devant un nom propre.
+                other.suggestions = [...new Set([...other.suggestions, ...own.suggestions])].slice(0, MAX_SUGGESTIONS);
+                matches.splice(matches.indexOf(own), 1);
+                break;
+            } else if (other.kind === "grammaire") {
+                own.suggestions = [...new Set([...other.suggestions, ...own.suggestions])].slice(0, MAX_SUGGESTIONS);
+                own.message = other.message;
+            } else {
+                continue;
+            }
+            matches.splice(matches.indexOf(other), 1);
+        }
+    }
+}
+
 function check(text, formal = false, repetitionDistance = 0) {
     setFormal(formal);
     fitBudget = FIT_BUDGET;
     c11spBudget = C11SP_BUDGET;
+    settleBudget = SETTLE_BUDGET;
+    analyzedAgain.clear();
     const start = performance.now();
     const matches = [];
     // Passages qu'une règle d'Aria juge justes (« Seul toi peux ») : le modèle de langue n'y propose rien.
     const vetoed = [];
     let offset = 0;
     editCandidatesBudget = MAX_EDIT_CANDIDATES_WORDS;
+    nearBudget = MAX_EDIT_CANDIDATES_WORDS;
     const technical = TECHNICAL_PASSAGE.test(text);
     let previous = null;
     for (const line of text.split("\n")) {
@@ -3912,7 +4134,9 @@ function check(text, formal = false, repetitionDistance = 0) {
             // Campagne 11 : fautes qu'on ne voit qu'une fois les autres corrigées (seconde passe).
             const { added, dropped } = chainedErrors(line, found, technical);
             vetoed.push(...vetoes.map((v) => ({ start: offset + v.start, end: offset + v.end })));
-            matches.push(...[...found.filter((m) => !dropped.has(m)), ...added].map((m) => ({ ...m, start: offset + m.start, end: offset + m.end })));
+            const kept = [...found.filter((m) => !dropped.has(m)), ...added];
+            settleSuggestions(line, kept, technical);
+            matches.push(...kept.map((m) => ({ ...m, start: offset + m.start, end: offset + m.end })));
         }
         offset += line.length + 1;
         if (line.trim() !== "") {
@@ -3962,6 +4186,7 @@ function check(text, formal = false, repetitionDistance = 0) {
             }
         }
     }
+    mergeSpelling(matches);
     matches.sort((a, b) => a.start - b.start);
     return { matches, ms: performance.now() - start };
 }

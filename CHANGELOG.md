@@ -17,5 +17,9 @@ sont dans `docs/releases/`.
 - Nouveau logo, aux couleurs de la famille Aria, avec la plume sur sa bande orange : application et extension.
 - La correction française repère plus de fautes d'accord, de conjugaison, d'homophones et de participes, et propose plus
   souvent le bon mot en premier.
+- Elle retrouve le bon mot même quand plusieurs lettres sont fausses (« porfeuille » donne « portefeuille »), et l'accorde
+  avec la phrase (« La convention a été renouvèlé » donne « renouvelée »).
+- Une phrase juste après correction est moins souvent soulignée à nouveau : « Celles que tu m'as prêtées » et « Chacun a
+  son avis » ne le sont plus.
 - Elle retrouve les mots collés (« Avezvous » devient « Avez-vous ») et le trait d'union oublié (« Coupe la en deux »
   devient « Coupe-la en deux »).
