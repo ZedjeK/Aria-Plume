@@ -511,4 +511,10 @@ export const textes = [
     j("assemblage", "C'est la voiture qu'il conduit, entretient et a payée."),
     j("assemblage", "Le résultat partie par partie est affiché."),
     j("assemblage", "Une règle à part épargne le complément placé après (« se sont lavé les mains »)."),
+    j("assemblage", "Un gâteau à la crème que j'ai fait hier."),
+    j("assemblage", "Voici le portrait de ma mère que j'ai peint."),
+    j("assemblage", "C'est un livre sur la mer que j'ai lu cet été."),
+    j("assemblage", "Il est où, le sac pour la plage que tu as oublié ?"),
+    j("assemblage", "C'est un film avec cette actrice que j'ai vu trois fois."),
+    j("assemblage", "La liste des courses que j'ai faite est sur la table."),
 ];

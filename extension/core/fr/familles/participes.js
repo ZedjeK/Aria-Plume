@@ -1897,7 +1897,10 @@ Homophones.famille("participes", (outils) => {
                 const de = ["de", "d'"].includes(text(d - 1)) ? d - 1 : ["du", "des"].includes(text(d)) ? d : -1;
                 const link = de > 0 ? tokens[de - 1] : null;
                 const compound = !!link && !link.punct && ((has(link, /:[WR]/) && !has(link, /:[VN]/)) || (has(link, /:N/) && !has(link, /:V/) && ["à", "en"].includes(text(de - 2))));
-                const before = compound ? de - 1 - (["à", "en"].includes(text(de - 2)) && has(link, /:N/) ? 1 : 0) : -1;
+                // Campagne 13 : après toute préposition (« un gâteau à la crème que j'ai fait », « le portrait de ma mère
+                // que j'ai peint ») : les deux accords se défendent, rien n'est signalé.
+                const joined = PREPOSITIONS.has(text(d - 1)) || de === d - 1 ? d - 1 : ["du", "des", "au", "aux"].includes(text(d)) ? d : -1;
+                const before = compound ? de - 1 - (["à", "en"].includes(text(de - 2)) && has(link, /:N/) ? 1 : 0) : joined;
                 let earlier = null;
                 for (let k = before - 1; before > 0 && k >= 0 && before - k <= 8 && !tokens[k].punct; k--) {
                     const g = C11PP_DETS[text(k)] ? c11ppGroup(tokens, k, before) : null;
