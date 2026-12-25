@@ -100,10 +100,10 @@
     "grandfr": {
         "found": 1114,
         "fixed": 1112,
-        "firstRank": 1109,
+        "firstRank": 1107,
         "total": 1143,
-        "falseAlerts": 1,
-        "oneClick": 2239
+        "falseAlerts": 2,
+        "oneClick": 2237
     },
     "granden": {
         "found": 701,
@@ -160,8 +160,8 @@
         "fixed": 54,
         "firstRank": 54,
         "total": 60,
-        "falseAlerts": 10,
-        "oneClick": 185
+        "falseAlerts": 9,
+        "oneClick": 186
     },
     "textes7": {
         "found": 294,
@@ -226,22 +226,22 @@
     "textes10": {
         "found": 607,
         "fixed": 604,
-        "firstRank": 604,
+        "firstRank": 603,
         "total": 622,
         "falseAlerts": 1,
-        "oneClick": 323
+        "oneClick": 322
     },
     "controle10": {
         "found": 358,
-        "fixed": 351,
-        "firstRank": 345,
+        "fixed": 352,
+        "firstRank": 346,
         "total": 419,
         "falseAlerts": 33,
         "oneClick": 170
     },
     "textes11": {
         "found": 747,
-        "fixed": 743,
+        "fixed": 744,
         "firstRank": 736,
         "total": 777,
         "falseAlerts": 3,
@@ -249,42 +249,50 @@
     },
     "controle11": {
         "found": 468,
-        "fixed": 453,
+        "fixed": 455,
         "firstRank": 445,
         "total": 553,
         "falseAlerts": 23,
-        "oneClick": 183
+        "oneClick": 184
     },
     "controle12": {
         "found": 489,
         "fixed": 486,
-        "firstRank": 477,
+        "firstRank": 475,
         "total": 569,
         "falseAlerts": 27,
-        "oneClick": 221
+        "oneClick": 219
     },
     "textes13": {
-        "found": 1537,
-        "fixed": 1508,
-        "firstRank": 1486,
+        "found": 1538,
+        "fixed": 1520,
+        "firstRank": 1495,
         "total": 1675,
-        "falseAlerts": 23,
-        "oneClick": 681
+        "falseAlerts": 20,
+        "oneClick": 689
     },
     "controle13": {
         "found": 665,
-        "fixed": 647,
-        "firstRank": 623,
+        "fixed": 648,
+        "firstRank": 628,
         "total": 799,
         "falseAlerts": 12,
-        "oneClick": 204
+        "oneClick": 208
     },
     "bac13": {
         "found": 1637,
         "fixed": 1623,
-        "firstRank": 1618,
+        "firstRank": 1619,
         "total": 1759,
-        "falseAlerts": 49,
-        "oneClick": 3502
+        "falseAlerts": 43,
+        "oneClick": 3509
+    },
+    "bac14": {
+        "found": 126,
+        "fixed": 125,
+        "firstRank": 119,
+        "total": 127,
+        "falseAlerts": 0,
+        "oneClick": 316
     }
 }

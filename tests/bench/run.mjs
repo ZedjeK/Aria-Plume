@@ -44,6 +44,8 @@
 //                 familles, quatre rédacteurs séparés, à l'aveugle ; plusieurs fautes par texte
 //   - bac13       les cinq bacs à sable de la campagne 13 (accords, conjugaison, homophones, orthographe,
 //                 participes) : phrases courtes, fautives ou justes et tentantes, écrites par chaque correcteur
+//   - bac14       tour 14 : le mot proposé en premier sur des fautes d'orthographe réelles, et les phrases qu'on obtient
+//                 après avoir accepté une correction, où rien ne doit plus être souligné
 //   - traduction3, trcontrole3 : séries de traduction du 14/11/2026 (fr→en et en→fr), à l'aveugle
 //   - traduction2, trcontrole2 : grandes séries de traduction du 06/11/2026 (fr→en et en→fr)
 //   - grandfr, granden, grandtr : grand banc génératif (grand-banc.mjs) — sujets, personnes, temps,
@@ -86,7 +88,7 @@ const raw = args.includes("--brut");
 const genres = args.includes("--genres");
 // Grand banc génératif : cas par famille (--grand 200 pour un passage plus long).
 const GRAND = Number(args[args.indexOf("--grand") + 1]) > 0 && args.includes("--grand") ? Number(args[args.indexOf("--grand") + 1]) : 60;
-const SUITES = ["fr", "en", "grammalecte", "wordnet", "textes", "controle", "textes2", "controle2", "textes3", "controle3", "textes4", "controle4", "traduction", "trcontrole", "grandfr", "granden", "grandtr", "textes5", "controle5", "textes6", "controle6", "textes7", "controle7", "textes8", "controle8", "textes9", "controle9", "textes10", "controle10", "textes11", "controle11", "controle12", "textes13", "controle13", "bac13", "traduction3", "trcontrole3", "traduction2", "trcontrole2"];
+const SUITES = ["fr", "en", "grammalecte", "wordnet", "textes", "controle", "textes2", "controle2", "textes3", "controle3", "textes4", "controle4", "traduction", "trcontrole", "grandfr", "granden", "grandtr", "textes5", "controle5", "textes6", "controle6", "textes7", "controle7", "textes8", "controle8", "textes9", "controle9", "textes10", "controle10", "textes11", "controle11", "controle12", "textes13", "controle13", "bac13", "bac14", "traduction3", "trcontrole3", "traduction2", "trcontrole2"];
 const chosen = args.filter((a) => SUITES.includes(a));
 const suites = chosen.length ? chosen : SUITES;
 const here = (path) => new URL(path, import.meta.url);
@@ -314,6 +316,7 @@ const RUNNERS = { fr: benchFr, en: benchEn, grammalecte: benchGrammalecte, wordn
     textes13: async () => benchTextes(await loadSets(["./textes-13a-fr.mjs", "./textes-13b-fr.mjs", "./textes-13c-fr.mjs"], "textes")),
     controle13: async () => benchTextes(await loadSets(["./textes-controle-13-fr.mjs"], "textes")),
     bac13: async () => benchTextes(await loadSets(["accords", "conjugaison", "homophones", "orthographe", "participes"].map((famille) => `./bac-13-${famille}-fr.mjs`), "textes")),
+    bac14: async () => benchTextes(await loadSets(["orthographe", "corriges"].map((famille) => `./bac-14-${famille}-fr.mjs`), "textes")),
     traduction2: async () => benchTraduction(await loadSets(["./traduction-2-fr.mjs", "./traduction-2-en.mjs"], "phrases")),
     trcontrole2: async () => benchTraduction(await loadSets(["./traduction-controle-2-fr.mjs", "./traduction-controle-2-en.mjs"], "phrases")),
     traduction3: async () => benchTraduction(await loadSets(["./traduction-3-fr.mjs", "./traduction-3-en.mjs"], "phrases")),
