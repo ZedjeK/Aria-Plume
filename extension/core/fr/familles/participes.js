@@ -3460,6 +3460,68 @@ Homophones.famille("participes", (outils) => {
             }
         }
 
+        // T13. « à », « pour », « sans » + participe en -é, sans rien qui en fasse un nom ou un attribut :
+        //      l'infinitif (« (à décompressé) » → décompresser ; « sans essayé les autres » → essayer).
+        //      « à » peut aussi être « a » mal écrit (« il à mangé ») : il doit ouvrir la phrase, la parenthèse ou
+        //      la citation, ou suivre un nom dans une proposition qui a déjà son verbe. « pour » suit parfois un
+        //      verbe d'opinion (« tenu pour réglé »).
+        tokens.forEach((token, i) => {
+            const lead = text(i - 1);
+            if (i < 1 || !/é$/.test(token.lower) || !["à", "pour", "sans"].includes(lead) || !isParticiple(token) || has(token, /:[GW]/) || ["côté", "volonté"].includes(token.lower)) {
+                return;
+            }
+            const infinitive = lemmaOf(participleEntry(token));
+            // Un nom sans article : « pour employé modèle », « sans passé ».
+            if (!/er$/.test(infinitive) || (has(token, /:N/) && !C11PP_DETS[text(i + 1)] && lead !== "à")) {
+                return;
+            }
+            if (has(token, /:N/) && ["et", "ou"].includes(text(i + 1)) && has(tokens[i + 2], /:N/)) {
+                return;   // « appel à délégué et syndicat » : deux noms sans article
+            }
+            const [from, to] = c13ppSentence(tokens, i);
+            // Une seule virgule avant (« la liste, à envoyé au client ») : jamais entre un sujet et son verbe, alors
+            // que deux ferment une incise (« le directeur, pressé, à oublié »). « ou à », « à lire et à » : parallèle.
+            const opening = i - 2 < from || (tokens[i - 2].punct && ![",", ")"].includes(tokens[i - 2].text))
+                || (text(i - 2) === "," && !tokens.slice(from, i - 2).some((t) => [",", ")"].includes(t.text)))
+                || (["et", "ou"].includes(text(i - 2)) && (has(tokens[i - 3], /:Y/) || (text(i - 2) === "ou" && has(tokens[i - 3], /:[AQ]/))));
+            // Un verbe conjugué dans la même proposition, avant (« il reste un dossier à traité ») ou après (« la clé
+            // à utilisé est celle-ci ») ; une autre proposition n'y compte pas (« le moteur à lâché, j'ai tout refait »).
+            const same = (step) => {
+                for (let n = i + 2 * step; n >= from && n < to && n >= 0 && !tokens[n].punct; n += step) {
+                    if (["et", "ou", "mais", "que", "qu'", "qui", "où", "dont", "car", "si", "quand", "comme", "donc", "je", "j'", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles"].includes(text(n))) {
+                        return false;
+                    }
+                    const spoken = has(tokens[n], /:V[^/]*:(?:Ip|Iq|Is|If|K)/) && has(tokens[n - 1], /:Os/) && !C11PP_DETS[text(n - 1)];
+                    if (spoken || (c11ppFiniteVerb(tokens[n]) && !(has(tokens[n], /:[NA]/) && (C11PP_DETS[text(n - 1)] || C10_PREPS.has(text(n - 1)) || has(tokens[n - 1], /:N/))))) {
+                        // Verbe d'une relative (« l'homme qui répare la voiture à appelé ») : le verbe principal manque.
+                        for (let m = n - 1; step < 0 && m >= from && !tokens[m].punct; m--) {
+                            if (["qui", "que", "qu'", "où", "dont", "si", "quand", "comme", "comment", "pourquoi"].includes(text(m))) {
+                                return false;
+                            }
+                        }
+                        return true;
+                    }
+                }
+                return false;
+            };
+            const owned = lead === "à" && same(-1);
+            const others = owned || same(1);
+            const opinion = lead === "pour" && tokens.slice(from, i).some((t) => morph(t).some((m) => ["passer", "tenir", "laisser", "donner", "prendre", "compter", "avoir", "faire"].includes(lemmaOf(m)) && /:V/.test(m)));
+            // Le verbe est déjà là et le nom est son complément (« j'ai une lettre à posté ») : « à » est juste.
+            if (owned && has(tokens[i - 2], /:N/)) {
+                for (let n = results.length - 1; n >= 0; n--) {
+                    if (results[n].start === tokens[i - 1].start && results[n].end === tokens[i - 1].end) {
+                        results.splice(n, 1);
+                    }
+                }
+            }
+            if (opinion || (lead === "à" && !opening && !(others && has(tokens[i - 2], /:[NA]/) && !has(tokens[i - 2], /:M/)))
+                || results.some((r) => r.start < token.end && tokens[i - 1].start < r.end)) {
+                return;
+            }
+            push(token, token.end, infinitive, `Après « ${lead} », c'est l'infinitif : « ${infinitive} ».`, "infinitif_preposition", "conjugaison");
+        });
+
         // T1. Mot écrit à la place du participe, juste après avoir, être ou un verbe attributif (adverbes
         //     sautés) : « la lampe que mon oncle a fabriquer » → fabriquée ; « Les vélos ? Le voisin les a
         //     ranger » → rangés ; « les consignes qu'il nous a transmit » → transmises. Les règles d'accord
