@@ -2909,6 +2909,10 @@ Homophones.famille("accords", (outils) => {
             if (has(w, /:N/) && ["de", "d'"].includes(text(i + 1)) && !!tokens[i + 2] && !tokens[i + 2].punct && has(tokens[i + 2], /:N/) && !isDet(tokens[i + 2])) {
                 return;
             }
+            // (Campagne 13 : « deux étages plus bas », « les rayons plus haut » : adverbe de lieu.)
+            if (["haut", "bas"].includes(w.lower) && ["plus", "moins", "très", "tout", "assez", "trop", "si", "aussi"].includes(text(i - 1))) {
+                return;
+            }
             if (/^(?:autres?|mêmes?)$/.test(w.lower)) {
                 return;  // « des critères autre que la captation » : comparaison
             }

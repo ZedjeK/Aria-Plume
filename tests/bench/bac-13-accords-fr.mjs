@@ -910,4 +910,10 @@ export const textes = [
         "Les gamins demandent si le manège tourne encore.",
         "Les lampes que Paul Durand monte éclairent bien.",
     ]),
+    // Vues sur des phrases réelles, hors des séries (assemblage).
+    ...juste("plus-haut", [
+        "Le prix, quelques paliers plus haut (12) ou plus bas.",
+        "Les rayons plus haut sont vides.",
+        "On cherche des étagères plus haut dans le magasin.",
+    ]),
 ];
