@@ -13,8 +13,16 @@ sont dans `docs/releases/`.
 - La mise à jour intégrée de la 0.40 et de la 0.41 propose cette version et l'installe.
 - Au premier lancement, les données de la 0.41 sont reprises : dictionnaire, glossaire, termes à ne pas traduire, fautes
   ignorées, fautes récurrentes et réglages. Une copie est gardée avant, et l'assistant dit ce qui n'a pas pu l'être.
+- Une page Vocabulaire réunit tes mots dans une seule table : dictionnaire, glossaire, termes à garder tels quels et fautes
+  ignorées. Le même champ cherche et ajoute ; une liste de mots s'importe et s'exporte en fichier texte.
+- Les Paramètres règlent ce que la correction signale, les répétitions, le français écrit soigné, « tu » ou « vous » et la
+  variante d'anglais. Réglages et vocabulaire s'exportent dans un fichier et s'importent ; un fichier invalide ne change rien.
 - L'accueil propose de rattacher à cette version le raccourci du Bureau et le démarrage avec Windows de la 0.41, qui visaient
   encore l'ancienne application.
+
+### Retiré
+
+- Le réglage « Proposer l'installation » : l'application s'installe toujours avant de servir.
 
 ### Modifié
 

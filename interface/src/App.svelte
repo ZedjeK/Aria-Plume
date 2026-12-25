@@ -4,14 +4,24 @@
   et ses pages.
 -->
 <script lang="ts">
-  import { Fenetre, type Famille, type MotifFond, type Pastille } from 'aria-interface';
+  import { Fenetre, type Famille, type MotifFond, type Pastille, type ReglagesAppli } from 'aria-interface';
   import logo from './logo.svg';
   import type { EtatMoteur } from './api';
   import { pastilleMoteur } from './moteur';
   import Accueil from './pages/Accueil.svelte';
+  import ReglagesPlume from './pages/ReglagesPlume.svelte';
+  import Vocabulaire from './pages/Vocabulaire.svelte';
 
-  // Les familles des pages du travail de l'appli. À adapter.
-  const familles: Famille[] = [{ titre: 'Travail', pages: [{ id: 'accueil', titre: 'Accueil' }] }];
+  // Les familles des pages du travail de l'appli.
+  const familles: Famille[] = [
+    {
+      titre: 'Travail',
+      pages: [
+        { id: 'accueil', titre: 'Accueil' },
+        { id: 'vocabulaire', titre: 'Vocabulaire' },
+      ],
+    },
+  ];
 
   // Le fond animé dit ce que fait l'appli : à remplacer par le motif de la fiche (docs/FICHE.md, ligne « Fond
   // animé »). Exemple : un dé qui roule à travers la zone. Voir socle/LISEZ-MOI.md du modèle, « Motif du fond animé ».
@@ -30,10 +40,16 @@
   const pastilles = $derived<Pastille[]>([pastilleMoteur(moteur)]);
 </script>
 
-<Fenetre {logo} {familles} {pastilles} {motif}>
+{#snippet reglagesDePlume({ signaler }: ReglagesAppli)}
+  <ReglagesPlume {signaler} />
+{/snippet}
+
+<Fenetre {logo} {familles} {pastilles} {motif} parametres={reglagesDePlume}>
   {#snippet contenu(page, outils)}
     {#if page === 'accueil'}
       <Accueil identite={outils.identite} signaler={outils.signaler} surMoteur={(etat) => (moteur = etat)} />
+    {:else if page === 'vocabulaire'}
+      <Vocabulaire signaler={outils.signaler} />
     {/if}
   {/snippet}
 </Fenetre>

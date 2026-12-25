@@ -62,3 +62,70 @@ export const restesAncienne = (): Promise<RestesAncienne> => invoke<RestesAncien
 
 /** Fait suivre à cette version le raccourci du Bureau et le démarrage avec Windows de l'ancienne. */
 export const rattacherAncienne = (): Promise<void> => invoke<void>('rattacher_ancienne');
+
+/** Une traduction imposée, dans les deux sens. */
+export interface Traduit {
+  fr: string;
+  en: string;
+}
+
+/** Une faute que l'utilisateur ne veut plus voir : le mot, et la règle qui le signalait. */
+export interface Ignoree {
+  word: string;
+  rule: string;
+  kind: string;
+}
+
+export type Genre = 'orthographe' | 'grammaire' | 'style' | 'typographie';
+export type Registre = 'site' | 'tu' | 'vous' | 'libre';
+export type Anglais = 'american' | 'british' | 'canadian' | 'australian' | 'indian';
+
+/** Les réglages de l'appli que la fenêtre change un par un. */
+export interface Reglables {
+  disabledKinds: Genre[];
+  englishDialect: Anglais;
+  formalFrench: boolean;
+  repetitionDistance: number;
+  repetitions: boolean;
+  translateRegister: Registre;
+}
+
+/** Le vocabulaire et les réglages propres à l'appli, complets, sous les noms du moteur et de l'extension. */
+export interface Propres extends Reglables {
+  dictionary: string[];
+  glossary: Traduit[];
+  keepTerms: string[];
+  ignored: Ignoree[];
+}
+
+export type Liste = 'dictionnaire' | 'glossaire' | 'gardes' | 'ignores';
+
+export interface Ajout {
+  ajoutes: number;
+  deja: number;
+  remplaces: number;
+  refuses: number;
+}
+
+export interface Import {
+  repris: string[];
+  nonRepris: string[];
+}
+
+export const lirePropres = (): Promise<Propres> => invoke<Propres>('lire_propres');
+
+export const reglerPropre = <C extends keyof Reglables>(cle: C, valeur: Reglables[C]): Promise<void> =>
+  invoke<void>('regler_propre', { cle, valeur });
+
+/** `anglais` : la traduction, pour le glossaire. */
+export const ajouterVocabulaire = (liste: Liste, texte: string, anglais: string | null = null): Promise<Ajout> =>
+  invoke<Ajout>('ajouter_vocabulaire', { liste, texte, anglais });
+
+export const retirerVocabulaire = (liste: Liste, entree: string | Traduit | Ignoree): Promise<void> =>
+  invoke<void>('retirer_vocabulaire', { liste, entree });
+
+// Les quatre suivantes prennent un chemin choisi dans la fenêtre de Windows ; les autres sont refusés.
+export const exporterPropres = (chemin: string): Promise<void> => invoke<void>('exporter_propres', { chemin });
+export const importerPropres = (chemin: string): Promise<Import> => invoke<Import>('importer_propres', { chemin });
+export const exporterDictionnaire = (chemin: string): Promise<void> => invoke<void>('exporter_dictionnaire', { chemin });
+export const importerDictionnaire = (chemin: string): Promise<Ajout> => invoke<Ajout>('importer_dictionnaire', { chemin });

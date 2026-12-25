@@ -11,11 +11,19 @@ const ELEVEE_EN_PERMANENCE: bool = false;
 
 /// Les commandes de l'appli (main.rs, `generate_handler!`). Le préfixe `socle_` est réservé à celles du socle.
 const COMMANDES_APPLI: &[&str] = &[
+    "ajouter_vocabulaire",
     "corriger",
     "etat_moteur",
+    "exporter_dictionnaire",
+    "exporter_propres",
+    "importer_dictionnaire",
+    "importer_propres",
     "installer_moteur",
+    "lire_propres",
     "rattacher_ancienne",
+    "regler_propre",
     "restes_ancienne",
+    "retirer_vocabulaire",
     "traduire",
 ];
 

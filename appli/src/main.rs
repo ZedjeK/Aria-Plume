@@ -9,8 +9,10 @@ mod ancienne;
 mod commandes;
 mod installation;
 mod moteur;
+mod propres;
 mod reprise;
 mod transition;
+mod vocabulaire;
 
 use aria_coeur::Dossier;
 use aria_coeur::fenetre::icone::EntreeMenu;
@@ -51,7 +53,15 @@ fn main() {
             commandes::installer_moteur,
             commandes::rattacher_ancienne,
             commandes::restes_ancienne,
-            commandes::traduire
+            commandes::traduire,
+            vocabulaire::ajouter_vocabulaire,
+            vocabulaire::exporter_dictionnaire,
+            vocabulaire::exporter_propres,
+            vocabulaire::importer_dictionnaire,
+            vocabulaire::importer_propres,
+            vocabulaire::lire_propres,
+            vocabulaire::regler_propre,
+            vocabulaire::retirer_vocabulaire
         ],
     )
     .menu_icone(MENU_ICONE)

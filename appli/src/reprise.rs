@@ -5,15 +5,14 @@
 //! une valeur illisible est laissée et comptée, sans emporter les autres. Les réglages repris gardent leur nom sous la
 //! clé `appli` : le moteur et l'extension les lisent sous ce nom. Le bilan ne cite jamais un mot de l'utilisateur.
 
-use std::collections::HashSet;
 use std::path::Path;
 
 use aria_coeur::Dossier;
 use aria_coeur::reglages::{Reglages, Vitesse};
 use aria_coeur::reprise::{Bilan, TEMOIN};
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 
-type Objet = Map<String, Value>;
+use crate::propres::{Objet, Tri};
 
 const FICHIER: &str = "reglages.json";
 /// Le nom du fichier jusqu'à la 0.39.
@@ -34,11 +33,6 @@ pub const LAISSES: &[&str] = &[
 
 /// Un fichier plus gros n'est pas de l'ancienne version, dont les listes sont bornées : il n'est pas lu.
 const OCTETS_MAX: u64 = 20 * 1024 * 1024;
-const MOTS_MAX: usize = 5000;
-const TERMES_MAX: usize = 500;
-const LISTE_MAX: usize = 2000;
-const STATISTIQUES_MAX: usize = 200_000;
-const GENRES: &[&str] = &["orthographe", "grammaire", "style", "typographie"];
 
 /// Le contenu d'un ancien fichier de réglages ; `None` s'il est illisible ou démesuré.
 fn lire(chemin: &Path) -> Option<Objet> {
@@ -149,273 +143,12 @@ fn reprendre_ceux_du_socle(ancien: &Objet, reglages: &mut Reglages, tri: &mut Tr
     }
 }
 
-/// Ce qui passe de l'ancien fichier au nouveau, et ce qu'on en dit.
-#[derive(Default)]
-struct Tri {
-    appli: Objet,
-    repris: Vec<String>,
-    non_repris: Vec<String>,
-}
-
-/// « 1 mot », « 12 mots » : le nom est donné au singulier et au pluriel.
-fn compter(nombre: usize, (un, plusieurs): (&str, &str)) -> String {
-    format!("{nombre} {}", if nombre > 1 { plusieurs } else { un })
-}
-
-impl Tri {
-    fn lire(&mut self, ancien: &Objet) {
-        self.liste(
-            ancien,
-            "dictionary",
-            "dictionnaire",
-            ("mot", "mots"),
-            MOTS_MAX,
-            mot,
-        );
-        self.liste(
-            ancien,
-            "glossary",
-            "glossaire",
-            ("terme", "termes"),
-            TERMES_MAX,
-            traduction,
-        );
-        self.liste(
-            ancien,
-            "keepTerms",
-            "termes à ne pas traduire",
-            ("terme", "termes"),
-            TERMES_MAX,
-            |v| v.as_str().and_then(terme).map(Value::String),
-        );
-        self.liste(
-            ancien,
-            "ignored",
-            "fautes ignorées",
-            ("faute", "fautes"),
-            LISTE_MAX,
-            ignoree,
-        );
-        self.statistiques(ancien);
-
-        let avant = self.appli.len();
-        for (cle, nom) in [
-            ("disabledHosts", "sites exclus"),
-            ("formalHosts", "sites en français soigné"),
-            ("casualHosts", "sites en français courant"),
-        ] {
-            let deja = self.repris.len();
-            self.liste(ancien, cle, nom, ("site", "sites"), LISTE_MAX, |v| {
-                v.as_str().and_then(site).map(Value::String)
-            });
-            // Comptés avec les autres réglages, plus bas.
-            self.repris.truncate(deja);
-        }
-        for cle in [
-            "liveEnabled",
-            "hideNativeSpellcheck",
-            "formalFrench",
-            "reviewBeforeSend",
-            "trackMistakes",
-            "repetitions",
-        ] {
-            self.valeur(ancien, cle, |v| v.as_bool().map(Value::Bool));
-        }
-        self.valeur(ancien, "debounceMs", |v| borne(v, 200, 2000));
-        self.valeur(ancien, "repetitionDistance", |v| borne(v, 10, 60));
-        self.valeur(ancien, "translateRegister", |v| {
-            parmi(v, &["site", "tu", "vous", "libre"])
-        });
-        self.valeur(ancien, "englishDialect", |v| {
-            parmi(v, &["american", "british", "canadian", "australian", "indian"])
-        });
-        self.valeur(ancien, "disabledKinds", |v| {
-            let genres = v.as_array()?.iter().map(|g| parmi(g, GENRES));
-            genres.collect::<Option<Vec<_>>>().map(Value::Array)
-        });
-        self.valeur(ancien, "colors", couleurs);
-        if self.appli.len() > avant {
-            self.repris
-                .push("réglages de correction et de traduction".to_owned());
-        }
-    }
-
-    /// Une liste, élément par élément, sans doublon ; au-delà de `max`, les plus récents.
-    fn liste(
-        &mut self,
-        ancien: &Objet,
-        cle: &str,
-        nom: &str,
-        unite: (&str, &str),
-        max: usize,
-        lire: impl Fn(&Value) -> Option<Value>,
-    ) {
-        let Some(valeur) = ancien.get(cle) else {
-            return;
-        };
-        let Some(elements) = valeur.as_array() else {
-            self.non_repris.push(format!("{nom} : illisible"));
-            return;
-        };
-        let mut vus = HashSet::new();
-        let mut gardes = Vec::new();
-        let mut perdus = 0;
-        for element in elements {
-            match lire(element) {
-                Some(garde) if vus.insert(garde.to_string()) => gardes.push(garde),
-                Some(_) => {}
-                None => perdus += 1,
-            }
-        }
-        let trop = gardes.len().saturating_sub(max);
-        gardes.drain(..trop);
-        if !gardes.is_empty() {
-            self.repris
-                .push(format!("{nom} : {}", compter(gardes.len(), unite)));
-        }
-        if perdus > 0 {
-            self.non_repris.push(format!(
-                "{nom} : {}",
-                compter(perdus, ("entrée illisible", "entrées illisibles"))
-            ));
-        }
-        if trop > 0 {
-            self.non_repris.push(format!(
-                "{nom} : {} de trop, les plus anciens",
-                compter(trop, unite)
-            ));
-        }
-        // Une liste vidée exprès le reste : sans elle, le moteur reprendrait la sienne.
-        self.appli.insert(cle.to_owned(), Value::Array(gardes));
-    }
-
-    /// Un réglage simple ; illisible, le moteur garde sa valeur par défaut.
-    fn valeur(&mut self, ancien: &Objet, cle: &str, lire: impl Fn(&Value) -> Option<Value>) {
-        match ancien.get(cle).map(lire) {
-            None => {}
-            Some(Some(valeur)) => {
-                self.appli.insert(cle.to_owned(), valeur);
-            }
-            Some(None) => self
-                .non_repris
-                .push(format!("réglage « {cle} » : illisible, valeur par défaut")),
-        }
-    }
-
-    fn statistiques(&mut self, ancien: &Objet) {
-        match ancien.get("mistakeStats") {
-            None => return,
-            Some(Value::Object(familles)) if json!(familles).to_string().len() < STATISTIQUES_MAX => {
-                if !familles.is_empty() {
-                    self.repris.push(format!(
-                        "fautes récurrentes : {}",
-                        compter(familles.len(), ("famille", "familles"))
-                    ));
-                }
-                self.appli.insert("mistakeStats".to_owned(), json!(familles));
-            }
-            Some(_) => {
-                self.non_repris.push("fautes récurrentes : illisibles".to_owned());
-                return;
-            }
-        }
-        if let Some(depuis) = ancien.get("mistakeStatsSince").and_then(Value::as_str)
-            && depuis.len() < 40
-        {
-            self.appli
-                .insert("mistakeStatsSince".to_owned(), Value::from(depuis));
-        }
-    }
-}
-
-const fn de_mot(c: char) -> bool {
-    matches!(c, '\'' | '’' | '.' | '_' | '-')
-}
-
-/// Lettres, chiffres, apostrophe, point, tiret ; une lettre ou un chiffre d'abord.
-fn est_un_mot(texte: &str) -> bool {
-    texte.starts_with(char::is_alphanumeric) && texte.chars().all(|c| c.is_alphanumeric() || de_mot(c))
-}
-
-/// Un mot du dictionnaire : 60 caractères au plus.
-fn mot(valeur: &Value) -> Option<Value> {
-    let texte = valeur.as_str()?.trim();
-    (est_un_mot(texte) && texte.chars().count() <= 60).then(|| Value::from(texte))
-}
-
-/// Un terme du glossaire : un à quatre mots, 60 caractères au plus.
-fn terme(texte: &str) -> Option<String> {
-    let mots: Vec<&str> = texte.split_whitespace().collect();
-    let terme = mots.join(" ");
-    let suite = |mot: &&str| mot.chars().all(|c| c.is_alphanumeric() || de_mot(c));
-    (est_un_mot(mots.first()?) && mots.len() <= 4 && mots.iter().all(suite) && terme.chars().count() <= 60)
-        .then_some(terme)
-}
-
-fn traduction(valeur: &Value) -> Option<Value> {
-    let cote = |cle: &str| terme(valeur.get(cle)?.as_str()?);
-    Some(json!({ "fr": cote("fr")?, "en": cote("en")? }))
-}
-
-/// Une faute ignorée : le mot et la règle ; un genre inconnu compte comme de la grammaire.
-fn ignoree(valeur: &Value) -> Option<Value> {
-    let texte =
-        |cle: &str| -> Option<String> { Some(valeur.get(cle)?.as_str()?.chars().take(200).collect()) };
-    let genre = valeur.get("kind").and_then(|g| parmi(g, GENRES));
-    Some(json!({
-        "word": texte("word")?,
-        "rule": texte("rule")?,
-        "kind": genre.unwrap_or_else(|| Value::from("grammaire")),
-    }))
-}
-
-/// « https://Mail.Google.com/mail » → « mail.google.com ».
-fn site(texte: &str) -> Option<String> {
-    let texte = texte.trim().to_lowercase();
-    let hote = texte.split_once("://").map_or(texte.as_str(), |(_, reste)| reste);
-    let hote = hote.strip_prefix("*.").unwrap_or(hote);
-    let hote = hote.split(['/', ':', '?', '#']).next()?;
-    let partie = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-    (hote == "localhost" || (hote.contains('.') && hote.split('.').all(partie))).then(|| hote.to_owned())
-}
-
-fn parmi(valeur: &Value, permises: &[&str]) -> Option<Value> {
-    let texte = valeur.as_str()?;
-    permises.contains(&texte).then(|| Value::from(texte))
-}
-
-/// Un nombre entier, ramené dans ses bornes.
-fn borne(valeur: &Value, min: i64, max: i64) -> Option<Value> {
-    let nombre = valeur.as_i64().or_else(|| {
-        let arrondi = valeur.as_f64()?.round();
-        // Hors de ces bornes, le réglage n'a pas de sens, et la conversion tronquerait.
-        #[allow(clippy::cast_possible_truncation)]
-        (arrondi.abs() < 1e9).then_some(arrondi as i64)
-    })?;
-    Some(Value::from(nombre.clamp(min, max)))
-}
-
-fn couleurs(valeur: &Value) -> Option<Value> {
-    let mut gardees = Objet::new();
-    for (genre, couleur) in valeur.as_object()? {
-        if let Some(couleur) = couleur.as_str()
-            && ["orthographe", "grammaire", "style"].contains(&genre.as_str())
-            && couleur.len() == 7
-            && couleur
-                .strip_prefix('#')
-                .is_some_and(|hexa| hexa.chars().all(|c| c.is_ascii_hexdigit()))
-        {
-            gardees.insert(genre.clone(), Value::from(couleur.to_lowercase()));
-        }
-    }
-    Some(Value::Object(gardees))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::moteur::tests::Dossier as Temporaire;
     use aria_coeur::reprise::une_fois_sans;
+    use serde_json::json;
     use std::fs;
 
     /// Le fichier que la vraie 0.41.0 a écrit pendant l'essai de mise à jour, puis rempli comme elle le remplit.
