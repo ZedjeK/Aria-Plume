@@ -3812,7 +3812,7 @@ Homophones.famille("homophones", (outils) => {
             }
             // « Le village où il est né a changé » : le verbe du nom d'avant la relative, pas « né à » (Grammalecte).
             const back = Math.max(1, i - 7);
-            if (lower === "a" && /^née?s?$/.test(text(i - 1)) && participle(next) && tokens.slice(back, i - 1).some((t, k) => t.lower === "où" && has(tokens[back + k - 1], /:N/))) {
+            if (lower === "a" && /^née?s?$/.test(text(i - 1)) && has(next, /:Q/) && tokens.slice(back, i - 1).some((t, k) => t.lower === "où" && has(tokens[back + k - 1], /:N/))) {
                 outils.currentResults.vetoes.push({ start: tokens[i].start, end: next.end, rule: /conf_à_a/ });
             }
             // (« Temps qu'il fait : ensoleillé » est un titre.)
