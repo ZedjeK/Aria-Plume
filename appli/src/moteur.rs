@@ -1,6 +1,6 @@
 //! Le moteur de correction et de traduction, lancé à part sous Node (docs/FICHE.md) : trouvé dans le dossier commun
-//! par le module « moteur » du socle, lancé à la première demande, relancé s'il est tombé, arrêté avec l'appli (son
-//! entrée se ferme). Une demande JSON par ligne, une réponse par ligne, rapprochées par leur numéro : plusieurs
+//! par le module « moteur » du socle, lancé à la première demande, relancé s'il est tombé, arrêté après un temps sans
+//! demande pour rendre sa mémoire, et avec l'appli (son entrée se ferme). Une demande JSON par ligne, une réponse par ligne, rapprochées par leur numéro : plusieurs
 //! demandes vivent en même temps. L'autre bout du protocole est moteur\hote.mjs.
 //!
 //! Ce module ne télécharge rien (voir installation.rs) et ne garde aucun texte.
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use aria_coeur::commun::Commun;
@@ -41,6 +41,9 @@ pub const MODELES: &str = "bergamot-fr-en-2.0.0";
 const DELAI_DE_DEMARRAGE: Duration = Duration::from_secs(30);
 /// Au-delà, le moteur est tenu pour bloqué : arrêté, puis relancé à la demande suivante.
 const DELAI_DE_REPONSE: Duration = Duration::from_secs(10 * 60);
+/// Sans demande pendant ce temps, le moteur est arrêté : il rend de 400 Mo à 1,1 Go, et la première correction suivante
+/// prend environ 4 secondes, le temps de recharger ses dictionnaires (mesuré le 26/12/2026).
+const REPOS: Duration = Duration::from_secs(5 * 60);
 /// Le rythme auquel une attente regarde si elle est annulée.
 const PAS: Duration = Duration::from_millis(100);
 const ARRETE: &str = "le moteur s'est arrêté : réessaie, il redémarre";
@@ -78,6 +81,8 @@ struct Processus {
     entree: Mutex<ChildStdin>,
     attentes: Attentes,
     prochain: AtomicU64,
+    /// La dernière fois qu'une demande est partie ou s'est finie.
+    servi: Mutex<Instant>,
 }
 
 impl Processus {
@@ -116,6 +121,7 @@ impl Processus {
             entree: Mutex::new(entree),
             attentes,
             prochain: AtomicU64::new(1),
+            servi: Mutex::new(Instant::now()),
         };
         match attente_pret.recv_timeout(DELAI_DE_DEMARRAGE) {
             Ok(Ok(_)) => Ok(processus),
@@ -138,6 +144,10 @@ impl Processus {
         if let Some(attentes) = verrou(&self.attentes).as_mut() {
             attentes.remove(&id);
         }
+    }
+
+    fn noter_service(&self) {
+        *verrou(&self.servi) = Instant::now();
     }
 
     fn arreter(&self) {
@@ -180,10 +190,41 @@ fn distribuer(attentes: &Attentes, ligne: &str) {
 
 type Preparation = Box<dyn Fn() -> Result<Command, String> + Send + Sync>;
 
-/// Le moteur de l'appli : lancé au besoin, partagé par toutes les demandes.
+/// Le moteur en service, s'il y en a un. Une demande garde son propre `Arc` jusqu'à sa réponse.
+type Place = Mutex<Option<Arc<Processus>>>;
+
+/// Arrête le processus de `place` après `repos` sans demande. Tant qu'une demande le tient, il garde sa place : la
+/// suivante n'en lance pas un deuxième à côté. Finit avec le moteur, remplacé, arrêté ou lâché.
+fn veiller(place: &Weak<Place>, processus: &Weak<Processus>, repos: Duration) {
+    let mut attente = repos;
+    loop {
+        std::thread::sleep(attente);
+        let Some(place) = place.upgrade() else { return };
+        // Le verrou tenu, aucune demande ne peut prendre le moteur pendant le contrôle.
+        let mut garde = verrou(&place);
+        let Some(actuel) = garde
+            .as_ref()
+            .filter(|p| std::ptr::eq(Arc::as_ptr(p), processus.as_ptr()))
+        else {
+            return;
+        };
+        let calme = verrou(&actuel.servi).elapsed();
+        if Arc::strong_count(actuel) > 1 {
+            attente = repos;
+        } else if calme < repos {
+            attente = repos - calme;
+        } else {
+            *garde = None;
+            return;
+        }
+    }
+}
+
+/// Le moteur de l'appli : lancé au besoin, partagé par toutes les demandes, arrêté quand plus rien ne lui est demandé.
 pub struct Moteur {
     preparer: Preparation,
-    processus: Mutex<Option<Arc<Processus>>>,
+    processus: Arc<Place>,
+    repos: Duration,
 }
 
 impl Moteur {
@@ -191,7 +232,8 @@ impl Moteur {
     pub fn new(preparer: impl Fn() -> Result<Command, String> + Send + Sync + 'static) -> Self {
         Self {
             preparer: Box::new(preparer),
-            processus: Mutex::new(None),
+            processus: Arc::new(Mutex::new(None)),
+            repos: REPOS,
         }
     }
 
@@ -203,6 +245,12 @@ impl Moteur {
         *garde = None;
         let processus = Arc::new(Processus::lancer((self.preparer)()?)?);
         *garde = Some(Arc::clone(&processus));
+        let (place, veille, repos) = (
+            Arc::downgrade(&self.processus),
+            Arc::downgrade(&processus),
+            self.repos,
+        );
+        std::thread::spawn(move || veiller(&place, &veille, repos));
         Ok(processus)
     }
 
@@ -222,11 +270,23 @@ impl Moteur {
 
     fn demander_en(
         &self,
-        mut demande: Value,
+        demande: Value,
         annulee: impl Fn() -> bool,
         delai: Duration,
     ) -> Result<Value, Echec> {
         let processus = self.processus().map_err(Echec::Panne)?;
+        processus.noter_service();
+        let issue = Self::servir(&processus, demande, annulee, delai);
+        processus.noter_service();
+        issue
+    }
+
+    fn servir(
+        processus: &Processus,
+        mut demande: Value,
+        annulee: impl Fn() -> bool,
+        delai: Duration,
+    ) -> Result<Value, Echec> {
         let id = processus.prochain.fetch_add(1, Ordering::Relaxed);
         if let Some(objet) = demande.as_object_mut() {
             objet.insert("id".to_owned(), json!(id));
@@ -437,6 +497,54 @@ repondre({ id: 0, ok: true, result: "prêt" });
         // Tué entre deux demandes : la suivante est servie sans erreur.
         verrou(&moteur.processus).as_ref().unwrap().arreter();
         assert_ne!(demander(&moteur, "echo").unwrap(), deuxieme);
+    }
+
+    fn attendre_l_arret(moteur: &Moteur) {
+        let debut = Instant::now();
+        while verrou(&moteur.processus).is_some() {
+            assert!(
+                debut.elapsed() < Duration::from_secs(10),
+                "le moteur ne s'arrête pas"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn un_moteur_sans_demande_est_arrete_puis_relance() {
+        let dossier = Dossier::new("repos");
+        let mut moteur = faux_moteur(&dossier);
+        moteur.repos = Duration::from_secs(2);
+        let premier = demander(&moteur, "echo").unwrap();
+        let processus = Arc::downgrade(verrou(&moteur.processus).as_ref().unwrap());
+        // Chaque demande repousse l'arrêt.
+        for _ in 0..5 {
+            std::thread::sleep(Duration::from_millis(500));
+            assert_eq!(demander(&moteur, "echo").unwrap(), premier);
+        }
+        attendre_l_arret(&moteur);
+        // Plus personne ne le tient : il est tué, sa mémoire rendue.
+        assert!(processus.upgrade().is_none());
+        assert_ne!(demander(&moteur, "echo").unwrap(), premier);
+    }
+
+    #[test]
+    fn une_demande_plus_longue_que_le_repos_garde_son_moteur() {
+        let dossier = Dossier::new("repos-lent");
+        let mut moteur = faux_moteur(&dossier);
+        moteur.repos = Duration::from_secs(1);
+        let premier = demander(&moteur, "echo").unwrap();
+        std::thread::scope(|portee| {
+            let lente = portee.spawn(|| demander(&moteur, "lent"));
+            std::thread::sleep(Duration::from_secs(2));
+            assert_eq!(
+                demander(&moteur, "echo").unwrap(),
+                premier,
+                "un deuxième moteur a été lancé"
+            );
+            assert_eq!(lente.join().unwrap(), Ok(json!("lent")));
+        });
+        attendre_l_arret(&moteur);
     }
 
     #[test]
