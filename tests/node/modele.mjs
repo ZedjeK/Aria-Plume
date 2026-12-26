@@ -53,6 +53,13 @@ const [accent, article] = await corriger(["Merci de votre patience, et désolé 
 dire(accent.corrections[0] === "la gêne", "« la gène » → « la gêne », pas « le gène »", accent.corrections.join(", "));
 dire(article.corrections[0] === "le vol", "« la vol » → « le vol »", article.corrections.join(", "));
 
+// Les sons du vocabulaire se lisent ensemble, un mot par ligne : « http », qui n'en a aucun, ne décale pas les suivants.
+globalThis.self = globalThis;
+await import(pathToFileURL(path.join(copie, "core", "fr", "modele", "candidats.js")).href);
+const candidats = globalThis.Candidats.create({ isValid: () => true, getMorph: () => [], known: () => true, commonness: () => 0.5, coutDe: () => 1 });
+candidats.apprendreSons(["maison", "http", "sabots", "bateau"]);
+dire(["sabeaux", "bato", "méson"].map((mot) => candidats.memeSon(mot).join()).join() === "sabots,bateau,maison", "un mot sans son ne décale pas celui des autres", candidats.memeSon("sabeaux").join());
+
 const abimes = {
     absent: null,
     vide: Buffer.alloc(0),

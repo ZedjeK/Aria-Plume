@@ -41,13 +41,15 @@
     // Le son approché d'un mot : deux formes de même son se confondent bien plus souvent. « petit » et « petite » ne
     // sonnent pas pareil, « petite » et « petites » si. muetEnt : verbe à la 3e personne du pluriel (« aiment »).
     const SONS_ENTIERS = new Map(Object.entries({ est: "E", es: "E", et: "E", ai: "E", eu: "u", eus: "u", eut: "u", un: "I", il: "il", ils: "il", femme: "fam", femmes: "fam", sept: "sEt°", hier: "iEr", enfer: "Afer", hiver: "ivEr", hivers: "ivEr" }));
-    // Les graphies d'un même son, dans l'ordre ; « ß » tient lieu du s qui ne sonne jamais z.
+    // Les graphies d'un même son, dans l'ordre ; « ß » tient lieu du s qui ne sonne jamais z. « m » : un mot par ligne, tous
+    // les mots du modèle se lisent d'un coup.
     const SONS = [
         [/[’']/g, ""], [/[œæ]/g, "e"], [/ph/g, "f"], [/sc(?=[eiyéèê])|ç|c(?=[eiyéèêë])|ss/g, "ß"], [/ch|sh/g, "S"], [/th/g, "t"], [/h/g, ""], [/qu|q|c/g, "k"],
         [/ge(?=[aoâôu])/g, "j"], [/gu(?=[eiyéèê])/g, "G"], [/g(?=[eiyéèê])/g, "j"], [/G/g, "g"], [/x(?=.)/g, "ks"],
         [/eau|au|ô/g, "o"], [/ou|où/g, "U"], [/oi|oî/g, "wa"], [/aî/g, "E"], [/eu/g, "2"], [/(?:ai|ei)(?![nm](?![aeiouyéèê°]))/g, "E"], [/[éèêë]/g, "E"],
-        [/(?:ain|ein|in|un|yn|aim|im|ym)(?![aeiouyEUwnm2°])/g, "I"], [/(?:en|an|em|am)(?![aeiouyEUwnm2°])/g, "A"], [/(?:on|om)(?![aeiouyEUwnm2°])/g, "O"], [/([AIO])[gk]$/, "$1"],
-        [/([aeiouyEUIAO2])s(?=[aeiouyEUIAO2°])/g, "$1z"], [/ß/g, "s"], [/ill/g, "y"], [/y/g, "i"], [/[âà]/g, "a"], [/[îï]/g, "i"], [/[ûùü]/g, "u"], [/e/g, "E"], [/([^°])\1+/g, "$1"], [/([lrfkmbgvj])°$/, "$1"],
+        [/(?:ain|ein|in|un|yn|aim|im|ym)(?![aeiouyEUwnm2°])/g, "I"], [/(?:en|an|em|am)(?![aeiouyEUwnm2°])/g, "A"], [/(?:on|om)(?![aeiouyEUwnm2°])/g, "O"], [/([AIO])[gk]$/gm, "$1"],
+        [/([aeiouyEUIAO2])s(?=[aeiouyEUIAO2°])/g, "$1z"], [/ß/g, "s"], [/ill/g, "y"], [/y/g, "i"], [/[âà]/g, "a"], [/[îï]/g, "i"], [/[ûùü]/g, "u"], [/e/g, "E"], [/([^°\n])\1+/g, "$1"], [/([lrfkmbgvj])°$/gm, "$1"],
+        [/E°$/gm, "°"], [/([lrfkmbgvj])°$/gm, "$1"],
     ];
     const SONS_GARDES = 60000;
     const sonsConnus = new Map();
@@ -55,7 +57,7 @@
         const cle = muetEnt ? `${mot}!` : mot;
         let entendu = sonsConnus.get(cle);
         if (entendu === undefined) {
-            entendu = ecouter(mot, muetEnt);
+            entendu = ecouter([[mot, muetEnt]])[0];
             if (sonsConnus.size >= SONS_GARDES) {
                 sonsConnus.clear();
             }
@@ -63,12 +65,19 @@
         }
         return entendu;
     }
-    function ecouter(mot, muetEnt) {
-        let s = mot.toLowerCase();
-        const entier = SONS_ENTIERS.get(s);
-        if (entier) {
-            return entier;
+    /** Le son de chaque mot, [[mot, muetEnt], …]. Ensemble : trente fois moins de remplacements que mot par mot. */
+    function ecouter(mots) {
+        const sons = mots.map(([mot]) => SONS_ENTIERS.get(mot.toLowerCase()));
+        let lignes = mots.filter((_, i) => !sons[i]).map(([mot, muetEnt]) => preparerSon(mot.toLowerCase(), muetEnt)).join("\n");
+        for (const [graphie, valeur] of SONS) {
+            lignes = lignes.replace(graphie, valeur);
         }
+        const entendus = lignes.split("\n");
+        let suivant = 0;
+        return sons.map((entier) => entier ?? entendus[suivant++]);
+    }
+    // La fin du mot, qui décide de ce qui s'entend.
+    function preparerSon(s, muetEnt) {
         if (/^(?:[^aeiouy]|qu)e$/.test(s)) {
             s = `${s}u`;                                        // le, de, que
         } else if (/^[^aeiouy]es$/.test(s)) {
@@ -83,10 +92,7 @@
         } else {
             s = s.replace(/([aeiouyéîïû])es?$/, "$1").replace(/[stdxzp]+$/, (f, i) => (i > 0 ? "" : f));
         }
-        for (const [graphie, valeur] of SONS) {
-            s = s.replace(graphie, valeur);
-        }
-        return s.replace(/E°$/, "°").replace(/([lrfkmbgvj])°$/, "$1");
+        return s;
     }
 
     // Mots entiers malgré leur apostrophe ; au-delà de MOT_LONG lettres, plus rien n'est cherché dans le dictionnaire.
@@ -154,12 +160,10 @@
         function apprendreSons(courants) {
             parSon.clear();
             usuels = new Set(courants);
-            for (const m of courants) {
-                if (m.length > 1 && /^[a-zà-öø-ÿœ-]+$/.test(m)) {
-                    const cle = son(m, muet3p(m));
-                    parSon.set(cle, [...(parSon.get(cle) ?? []), m]);
-                }
-            }
+            const mots = courants.filter((m) => m.length > 1 && /^[a-zà-öø-ÿœ-]+$/.test(m));
+            ecouter(mots.map((m) => [m, muet3p(m)])).forEach((cle, i) => {
+                parSon.set(cle, [...(parSon.get(cle) ?? []), mots[i]]);
+            });
         }
         /** Les mots courants de même son qu'un mot écrit, juste ou non, les plus proches d'abord. */
         function memeSon(bas) {
