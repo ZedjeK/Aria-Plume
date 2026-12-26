@@ -309,6 +309,11 @@
             return { debut, local, mots, ici, alertes: [], posees: [] };
         }
 
+        function apresDeterminant(mots, mot) {
+            const avant = mots[mots.indexOf(mot) - 1]?.jeton;
+            return avant?.genre === "mot" && /^\p{Ll}/u.test(mot.jeton.mot) && getMorph(avant.bas).some((m) => /:D(?=[:/])/.test(m));
+        }
+
         /** Les alertes des règles dans ce passage : contredites, elles tombent ; sinon, leurs propositions sont reclassées. */
         function jugerRegles(p) {
             const douteuses = [];
@@ -321,8 +326,17 @@
                 if (seul && contradiction(p.local, locale, seul) > R.doute) {
                     douteuses.push(locale);
                 }
-                if (seul?.gestes.length && !alerte.suggestions.some((s) => egal(s) === egal(p.local.slice(start, end)))) {
-                    reclasser(locale, seul);
+                if (seul?.gestes.length) {
+                    // Le même mot avec une majuscule (« bruxelles ») : la règle a la main. Sauf un prénom derrière
+                    // un déterminant (« domine la coline ») : la colline passe devant ; pas un lieu (« la bretagne »).
+                    const nomPropre = alerte.suggestions.filter((s) => egal(s) === egal(p.local.slice(start, end)));
+                    if (!nomPropre.length) {
+                        reclasser(locale, seul);
+                    } else if (seul.inconnu && apresDeterminant(p.mots, seul) && nomPropre.every((s) => getMorph(s).every((m) => /:M[12]/.test(m)))) {
+                        locale.suggestions = alerte.suggestions.filter((s) => !nomPropre.includes(s));
+                        reclasser(locale, seul);
+                        locale.suggestions = [...locale.suggestions, ...nomPropre].slice(0, 5);
+                    }
                 }
                 if (touches.length > 1 && touches.length <= GROUPE_MOTS && alerte.suggestions.length && ++groupes <= DOUTES_PAR_PASSAGE) {
                     reclasserGroupe(p, locale);
