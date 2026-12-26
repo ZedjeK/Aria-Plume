@@ -1,16 +1,16 @@
 <!--
   L'éditeur de correction (issue 48, maquette 2) : le texte sur toute la largeur, les fautes soulignées, et une fiche sous le
-  mot choisi. F8 va d'une faute à l'autre, Maj+F8 revient, Maj+F7 cherche des synonymes, comme un double-clic.
+  mot choisi. F8 va d'une faute à l'autre, Maj+F8 revient, Maj+F7 cherche des synonymes, comme un double-clic ;
+  un verbe s'y change aussi de temps (issue 49).
 
   Le texte est un vrai champ, posé sur un calque qui porte les soulignements : la frappe, la sélection et Ctrl+Z restent ceux
   de Windows. Chaque correction passe par ce champ, donc s'annule comme une frappe.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
-  import { Bouton, Panneau, messageErreur, type Outils } from 'aria-interface';
+  import { tick } from 'svelte';
+  import { Bouton, messageErreur, type Outils } from 'aria-interface';
   import {
     ajouterVocabulaire,
-    etatMoteur,
     ignorerFaute,
     lirePropres,
     noterCorrections,
@@ -20,7 +20,10 @@
     type Langue,
     type Synonymes,
   } from '../api';
+  import AvecMoteur from '../composants/AvecMoteur.svelte';
   import Fiche from '../composants/Fiche.svelte';
+  import { chercherVerbe, poser as poserVerbe } from '../conjugaison';
+  import { conjugueur } from '../conjugueur.svelte';
   import {
     autour,
     corrigeables,
@@ -41,6 +44,7 @@
   import { jouerGeste } from '../geste';
   import { LONGUEUR_MAXIMALE, redaction } from '../redaction.svelte';
   import { aCompter } from '../recurrentes';
+  import { traducteur } from '../traducteur.svelte';
 
   interface Props {
     outils: Outils;
@@ -51,10 +55,12 @@
   let { outils, surMoteur }: Props = $props();
   const signaler = (texte: string, erreur?: boolean) => outils.signaler(texte, erreur);
 
-  /** Le mot dont on cherche les synonymes ; `trouves` : null pendant la recherche. */
+  /** Le mot dont on cherche les synonymes, et la conjugaison si c'est un verbe ; `trouves` : null pendant la recherche. */
   interface Recherche {
     vise: Placee;
     trouves: Synonymes | null;
+    verbe: Awaited<ReturnType<typeof chercherVerbe>>;
+    liste: 'synonymes' | 'conjugaison';
     panne: string;
   }
 
@@ -64,8 +70,11 @@
     { id: 'en', titre: 'Anglais' },
   ];
 
-  let moteur = $state<EtatMoteur | null>(null);
-  let panneMoteur = $state('');
+  const LISTES: { id: Recherche['liste']; titre: string }[] = [
+    { id: 'synonymes', titre: 'Synonymes' },
+    { id: 'conjugaison', titre: 'Conjugaison' },
+  ];
+
   let couleurs = $state.raw<Couleurs | null>(null);
 
   let racine = $state<HTMLElement>();
@@ -95,22 +104,12 @@
   });
 
   async function preparer(): Promise<void> {
-    try {
-      moteur = await etatMoteur();
-      surMoteur(moteur);
-      const propres = await lirePropres();
-      couleurs = propres.colors;
-      redaction.delai = propres.debounceMs;
-      panneMoteur = '';
-    } catch (e) {
-      panneMoteur = messageErreur(e);
-      return;
-    }
+    const propres = await lirePropres();
+    couleurs = propres.colors;
+    redaction.delai = propres.debounceMs;
     // Le dictionnaire ou les réglages ont pu changer depuis la dernière lecture.
-    if (moteur.pret && !vide) redaction.relire();
+    if (!vide) redaction.relire();
   }
-
-  onMount(() => void preparer());
 
   function fermer(): void {
     ouverte = null;
@@ -163,7 +162,8 @@
     await tick();
     feuille?.querySelector(`mark[data-debut="${debut}"]`)?.scrollIntoView({ block: 'nearest' });
     fiche?.scrollIntoView({ block: 'nearest' });
-    if (auClavier) (fiche?.querySelector('button') ?? fiche)?.focus({ preventScroll: true });
+    const premier = fiche?.querySelector<HTMLElement>('.prendre') ?? fiche?.querySelector('button') ?? fiche;
+    if (auClavier) premier?.focus({ preventScroll: true });
   }
 
   async function ouvrir(faute: Placee, auClavier: boolean): Promise<void> {
@@ -278,6 +278,8 @@
     const demandee: Recherche = {
       vise: { start: debut, end: fin, mot, message: '', suggestions: [], rule: 'synonymes', kind: 'style' },
       trouves: null,
+      verbe: null,
+      liste: 'synonymes',
       panne: '',
     };
     ouverte = null;
@@ -285,7 +287,11 @@
     await montrer(debut, false);
     let suite: Recherche;
     try {
-      suite = { ...demandee, trouves: await synonymes(mot, autour(texte, debut, fin), redaction.langue) };
+      const [trouves, verbe] = await Promise.all([
+        synonymes(mot, autour(texte, debut, fin), redaction.langue),
+        redaction.lue === 'fr' ? chercherVerbe(texte, debut, fin) : null,
+      ]);
+      suite = { ...demandee, trouves, verbe, liste: trouves.groups.length === 0 && verbe?.vise ? 'conjugaison' : 'synonymes' };
     } catch (e) {
       suite = { ...demandee, panne: messageErreur(e) };
     }
@@ -295,8 +301,29 @@
     await montrer(debut, auClavier);
   }
 
-  function direSynonymes({ trouves, panne }: Recherche): string {
+  /** Change le verbe de temps ; le mot d'avant s'élide ou se rouvre avec lui. */
+  function changerTemps({ vise, verbe }: Recherche, forme: string): void {
+    const place = verbe?.vise;
+    const pose = place && poserVerbe(redaction.texte, place.debut, place.fin, forme);
+    if (!pose) return;
+    // Le verbe seul garde sa majuscule ; avec le mot d'avant, c'est lui qui porte celle de la phrase.
+    const seul = pose.debut === vise.start;
+    remplacer({ ...pose, par: seul ? garderMajuscule(vise.mot, pose.par) : pose.par });
+  }
+
+  function ouvrirConjugaison(infinitif: string): void {
+    conjugueur.choisir(infinitif);
+    outils.ouvrir('conjugaison');
+  }
+
+  function traduireAilleurs(): void {
+    traducteur.prendre(redaction.texte);
+    outils.ouvrir('traduction');
+  }
+
+  function direRecherche({ trouves, verbe, liste, panne }: Recherche): string {
     if (panne) return panne;
+    if (liste === 'conjugaison') return verbe?.vise ? `${verbe.infinitif}, ${verbe.vise.personne}` : '';
     if (!trouves) return 'Recherche…';
     if (trouves.groups.length === 0) return 'Aucun synonyme trouvé.';
     if (!trouves.lemma || trouves.lemma.toLowerCase() === trouves.word.toLowerCase()) return '';
@@ -325,7 +352,7 @@
 
   function auClavier(e: KeyboardEvent): void {
     // Une fenêtre du socle est ouverte par-dessus la page : le clavier est à elle.
-    if (!moteur?.pret || document.querySelector('dialog[open]')) return;
+    if (!racine || document.querySelector('dialog[open]')) return;
     const dansLaFiche = fiche?.contains(document.activeElement) ?? false;
     if (e.key === 'F8') {
       e.preventDefault();
@@ -372,17 +399,19 @@
 
 <h1 class="cache">Correction</h1>
 
-{#if panneMoteur}
-  <Panneau titre="Moteur">
-    <p>{panneMoteur}</p>
-    <Bouton onclick={() => void preparer()}>Réessayer</Bouton>
-  </Panneau>
-{:else if moteur && !moteur.pret}
-  <Panneau titre="Moteur" accentue>
-    <p>Le moteur de correction n'est pas encore installé sur ce PC. L'Accueil dit ce qu'il y a à recevoir.</p>
-    <Bouton genre="principal" onclick={() => outils.ouvrir('accueil')}>Aller à l'Accueil</Bouton>
-  </Panneau>
-{:else if moteur}
+{#snippet onglets()}
+  {#each LISTES as { id, titre } (id)}
+    <button
+      type="button"
+      aria-pressed={recherche?.liste === id}
+      onclick={() => {
+        if (recherche) recherche = { ...recherche, liste: id };
+      }}>{titre}</button
+    >
+  {/each}
+{/snippet}
+
+<AvecMoteur {outils} {surMoteur} surPret={preparer}>
   <div class="page-editeur" bind:this={racine}>
     <div class="barre">
       <select
@@ -396,8 +425,9 @@
       >
         {#each LANGUES as langue (langue.id)}<option value={langue.id}>{langue.titre}</option>{/each}
       </select>
-      <span class="aide">F8 : faute suivante · Maj+F7 : synonymes</span>
+      <span class="aide" title="F8 : faute suivante · Maj+F7 : synonymes et temps du verbe">F8 : faute · Maj+F7 : mot</span>
       <Bouton genre="discret" petit desactive={redaction.texte === ''} onclick={effacer}>Effacer</Bouton>
+      <Bouton petit desactive={vide} onclick={traduireAilleurs}>Traduire</Bouton>
       <Bouton petit desactive={vide} onclick={() => void copier()}>Copier</Bouton>
     </div>
 
@@ -432,7 +462,7 @@
           oncontextmenu={auClicDroit}
           spellcheck="false"
           aria-label="Texte à corriger"
-          placeholder="Écris ou colle ton texte : les fautes se soulignent. Clique sur l'une d'elles pour la corriger, ou double-clique sur un mot pour ses synonymes."
+          placeholder="Écris ou colle ton texte : les fautes se soulignent. Clique sur l'une d'elles pour la corriger, ou double-clique sur un mot pour ses synonymes, et sur un verbe pour le changer de temps."
         ></textarea>
       </div>
       {#if courante}
@@ -456,18 +486,34 @@
           {/snippet}
         </Fiche>
       {:else if recherche}
-        {@const { vise, trouves } = recherche}
+        {@const ici = recherche}
+        {@const { vise, trouves, verbe, liste } = ici}
+        {@const temps = liste === 'conjugaison' ? (verbe?.vise?.choix ?? []) : []}
         <Fiche
           bind:element={fiche}
           mot={vise.mot}
-          genre="Synonymes"
+          genre={liste === 'conjugaison' ? 'Conjugaison' : 'Synonymes'}
           couleur="var(--cyan)"
-          message={direSynonymes(recherche)}
-          groupes={trouves ? groupes(trouves) : []}
+          message={direRecherche(ici)}
+          groupes={liste === 'conjugaison'
+            ? [{ titre: '', choix: temps.map((t) => t.forme), details: new Map(temps.map((t) => [t.forme, t.temps])) }]
+            : trouves
+              ? groupes(trouves)
+              : []}
           {place}
-          surChoix={(par) => remplacer({ debut: vise.start, fin: vise.end, par: garderMajuscule(vise.mot, par) })}
+          surChoix={(par) =>
+            liste === 'conjugaison'
+              ? changerTemps(ici, par)
+              : remplacer({ debut: vise.start, fin: vise.end, par: garderMajuscule(vise.mot, par) })}
           surFermer={() => passer(false)}
-        />
+          onglets={verbe?.vise ? onglets : undefined}
+        >
+          {#snippet actions()}
+            {#if verbe}
+              <button type="button" onclick={() => ouvrirConjugaison(verbe.infinitif)}>Toute la conjugaison</button>
+            {/if}
+          {/snippet}
+        </Fiche>
       {/if}
     </div>
 
@@ -497,7 +543,7 @@
       </Bouton>
     </div>
   </div>
-{/if}
+</AvecMoteur>
 
 <style>
   .page-editeur {

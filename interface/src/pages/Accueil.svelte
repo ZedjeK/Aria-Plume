@@ -1,17 +1,15 @@
 <!--
-  Le moteur et son installation, ce que l'ancienne version a laissé, et une traduction provisoire : les pages de traduction
-  et de conjugaison (issue 49) la remplaceront.
+  Le moteur et son installation, ce que l'ancienne version a laissé, et le chemin vers les pages de travail.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Bouton, Panneau, TacheEnCours, messageErreur, taches, type Identite } from 'aria-interface';
+  import { Bouton, Panneau, TacheEnCours, messageErreur, taches, type Outils } from 'aria-interface';
   import { proposition } from '../ancienne';
   import {
     etatMoteur,
     installerMoteur,
     rattacherAncienne,
     restesAncienne,
-    traduire,
     type EtatMoteur,
     type RestesAncienne,
   } from '../api';
@@ -19,13 +17,19 @@
   import { annonce, ligne } from '../moteur';
 
   interface Props {
-    identite: Identite | null;
-    signaler: (texte: string, erreur?: boolean) => void;
+    outils: Outils;
     /** Où en est le moteur, à chaque lecture. */
     surMoteur: (etat: EtatMoteur) => void;
   }
 
-  let { identite, signaler, surMoteur }: Props = $props();
+  let { outils, surMoteur }: Props = $props();
+  const signaler = (texte: string, erreur?: boolean) => outils.signaler(texte, erreur);
+
+  const PAGES = [
+    { id: 'correction', titre: 'Corriger un texte' },
+    { id: 'traduction', titre: 'Traduire' },
+    { id: 'conjugaison', titre: 'Conjuguer un verbe' },
+  ];
 
   /** Où en est le moteur ; null tant qu'on ne le sait pas. */
   let moteur = $state<EtatMoteur | null>(null);
@@ -36,11 +40,6 @@
   /** Vrai aussi quand cette page a été quittée puis rouverte pendant l'installation. */
   const installation = $derived(demandee || installations.some((t) => t.etape === 'en-cours'));
   const aInstaller = $derived(moteur ? annonce(moteur) : '');
-
-  let texte = $state('');
-  let enCours = $state(false);
-  let traduction = $state('');
-  const traductions = $derived(Object.values(taches).filter((t) => t.libelle === 'Traduction'));
 
   async function lireMoteur(): Promise<void> {
     try {
@@ -93,22 +92,10 @@
     await jouerGeste(installerMoteur, signaler, messageErreur);
     demandee = false;
   }
-
-  async function faire(geste: () => Promise<void>) {
-    enCours = true;
-    traduction = '';
-    await jouerGeste(geste, signaler, messageErreur);
-    enCours = false;
-  }
-
-  const lancerTraduction = () =>
-    faire(async () => {
-      traduction = (await traduire(texte, 'auto')).text;
-    });
 </script>
 
 <h1>Accueil</h1>
-{#if identite}<p class="sous-titre">{identite.promesse}</p>{/if}
+{#if outils.identite}<p class="sous-titre">{outils.identite.promesse}</p>{/if}
 
 {#if aRattacher}
   <Panneau titre="Ancienne version">
@@ -152,33 +139,18 @@
 {/if}
 
 {#if moteur?.pret}
-  <Panneau titre="Traduire un texte" accentue>
-    <textarea bind:value={texte} rows="6" aria-label="Texte à traduire" placeholder="Écris ou colle ton texte."
-    ></textarea>
+  <Panneau titre="Le moteur est prêt" accentue>
+    <p>Tout se passe sur ton PC : aucun texte n'en sort.</p>
     <div class="actions">
-      <Bouton genre="principal" desactive={enCours || !texte.trim()} onclick={lancerTraduction}>Traduire</Bouton>
+      {#each PAGES as { id, titre } (id)}<Bouton onclick={() => outils.ouvrir(id)}>{titre}</Bouton>{/each}
     </div>
-    {#each traductions as tache (tache.id)}
-      <TacheEnCours {tache} {signaler} />
-    {/each}
-  </Panneau>
-{/if}
-
-{#if traduction}
-  <Panneau titre="Traduction">
-    <p class="traduit">{traduction}</p>
   </Panneau>
 {/if}
 
 <style>
-  textarea {
-    width: 100%;
-    box-sizing: border-box;
-    resize: vertical;
-  }
-
   .actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 12px;
     margin-top: 16px;
@@ -186,9 +158,5 @@
 
   li {
     margin-bottom: 8px;
-  }
-
-  .traduit {
-    white-space: pre-wrap;
   }
 </style>

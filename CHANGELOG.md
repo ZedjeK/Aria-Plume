@@ -17,6 +17,13 @@ sont dans `docs/releases/`.
   fiche s'ouvre sous le mot, avec l'explication, les propositions, « Ignorer » et « Ajouter au dictionnaire ». F8 va d'une
   faute à l'autre et un chiffre pose le mot ; « Tout corriger » s'annule d'un seul Ctrl+Z.
 - Les synonymes d'un mot s'ouvrent dans la même fiche, par un double-clic ou Maj+F7.
+- Un verbe s'y change aussi de temps, à la même personne : « je prends » devient « j'ai pris » d'un seul choix. Dans le doute
+  (« la porte »), rien n'est proposé.
+- La page Traduction met ton texte et sa traduction côte à côte : écrire d'un côté traduit de l'autre, et les termes de ton
+  vocabulaire sont marqués. « tu » ou « vous » se choisit pour un seul texte. « Relire en français » ramène la traduction dans
+  ta langue et marque ce qui a bougé.
+- La page Conjugaison montre tous les temps d'un verbe sur un écran, avec négation, question, temps composés, pronominal et
+  féminin. Une forme conjuguée marche aussi, et un verbe mal écrit propose ses voisins.
 - Une page Vocabulaire réunit tes mots dans une seule table : dictionnaire, glossaire, termes à garder tels quels et fautes
   ignorées. Le même champ cherche et ajoute ; une liste de mots s'importe et s'exporte en fichier texte.
 - Les Paramètres règlent ce que la correction signale, les répétitions, le français écrit soigné, « tu » ou « vous » et la
@@ -47,6 +54,8 @@ sont dans `docs/releases/`.
 
 ### Corrigé
 
+- Conjugueur : « suis » donne d'abord le verbe être, « vis » vivre et « faut » falloir. L'auxiliaire annoncé pour « se lever »
+  est bien « être ».
 - Extension : dans les éditeurs qui tiennent leur propre texte, comme ceux de certaines messageries, le mot corrigé, traduit
   ou remplacé par un synonyme est bien pris en compte. Il changeait à l'écran, mais l'éditeur gardait l'ancien.
 - Extension : dans ces mêmes éditeurs, ce qui est tapé ou corrigé est toujours relu, et les soulignements disparaissent quand

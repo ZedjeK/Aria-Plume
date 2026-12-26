@@ -1,6 +1,6 @@
 <!--
-  La fiche sous un mot de l'éditeur : ce qui cloche, et de quoi le remplacer. La même sert aux synonymes. Elle se pose dans
-  la zone qui défile, à la place que la page lui donne.
+  La fiche sous un mot de l'éditeur : ce qui cloche, et de quoi le remplacer. La même sert aux synonymes et à la conjugaison.
+  Elle se pose dans la zone qui défile, à la place que la page lui donne.
   Au clavier : les flèches vont d'un bouton à l'autre, un chiffre prend l'un des neuf premiers choix ; Échap est à la page.
 -->
 <script lang="ts">
@@ -9,6 +9,8 @@
   interface Groupe {
     titre: string;
     choix: string[];
+    /** Une précision à côté d'un choix : le temps d'un verbe. */
+    details?: ReadonlyMap<string, string>;
   }
 
   interface Props {
@@ -23,6 +25,8 @@
     /** `auClavier` : le choix ne vient pas de la souris. */
     surChoix: (choix: string, auClavier: boolean) => void;
     surFermer: () => void;
+    /** Sous le mot, de quoi passer d'une liste à l'autre. */
+    onglets?: Snippet | undefined;
     actions?: Snippet;
     element?: HTMLElement | undefined;
   }
@@ -36,6 +40,7 @@
     place,
     surChoix,
     surFermer,
+    onglets,
     actions,
     element = $bindable(),
   }: Props = $props();
@@ -85,6 +90,7 @@
     <b class="mot">{mot}</b>
     <span class="genre" style:color={couleur}>{genre}</span>
   </div>
+  {#if onglets}<div class="actions onglets">{@render onglets()}</div>{/if}
   {#if message}<p class="message">{message}</p>{/if}
   {#each vus as groupe (groupe.titre)}
     {#if groupe.titre}<p class="titre">{groupe.titre}</p>{/if}
@@ -92,7 +98,8 @@
       {#each groupe.choix as choix (choix)}
         {@const numero = numeros.get(`${groupe.titre} ${choix}`) ?? 0}
         <button type="button" class="prendre" onclick={(e) => surChoix(choix, e.detail === 0)}>
-          {#if numero <= 9}<kbd aria-hidden="true">{numero}</kbd>{/if}{choix === '' ? '(retirer)' : choix}
+          {#if numero <= 9}<kbd aria-hidden="true">{numero}</kbd>{/if}<span>{choix === '' ? '(retirer)' : choix}</span>
+          {#if groupe.details?.has(choix)}<small>{groupe.details.get(choix)}</small>{/if}
         </button>
       {/each}
     </div>
@@ -191,6 +198,26 @@
   .actions :global(button:hover) {
     color: var(--texte);
     border-color: var(--texte-2);
+  }
+
+  .actions.onglets {
+    margin: 8px 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .onglets :global(button[aria-pressed='true']) {
+    border-color: var(--cyan);
+    background: var(--cyan);
+    color: var(--fond);
+    font-weight: 600;
+  }
+
+  small {
+    margin-left: 4px;
+    color: var(--texte-2);
+    font-size: 12px;
+    font-weight: 500;
   }
 
   .choix .prendre {

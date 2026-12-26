@@ -70,9 +70,60 @@ export interface Synonymes {
 export const synonymes = (mot: string, contexte: string, langue: Langue): Promise<Synonymes> =>
   invoke<Synonymes>('synonymes', { mot, contexte, langue });
 
-/** La traduction dans l'autre langue ; « annulée » si sa tâche a été annulée. */
-export const traduire = (texte: string, langue: Langue): Promise<Traduction> =>
-  invoke<Traduction>('traduire', { texte, langue });
+/**
+ * La traduction dans l'autre langue ; « annulée » si sa tâche a été annulée, ou si une autre traduction l'a remplacée.
+ * `registre` : pour ce texte seulement, vers le français ; null : celui des Paramètres.
+ */
+export const traduire = (texte: string, langue: Langue, registre: 'tu' | 'vous' | null = null): Promise<Traduction> =>
+  invoke<Traduction>('traduire', { texte, langue, registre });
+
+export interface OptionsConjugaison {
+  pronominal: boolean;
+  negative: boolean;
+  /** Les temps composés à la place des temps simples. */
+  compound: boolean;
+  interrogative: boolean;
+  feminine: boolean;
+}
+
+export interface Mode {
+  /** « Indicatif », « Subjonctif »… */
+  name: string;
+  /** Les six personnes (trois à l'impératif), avec leur pronom ; vide pour une forme qui n'existe pas. */
+  tenses: { name: string; forms: string[] }[];
+}
+
+export interface VerbeConjugue {
+  found: true;
+  input: string;
+  infinitive: string;
+  /** Les autres verbes que cette forme peut être. */
+  others: string[];
+  /** Le verbe était donné conjugué. */
+  fromForm: boolean;
+  info: string;
+  auxiliary: string;
+  /** -1 : jamais ; 0 : possible ; 1 : toujours ; 2 : cas particuliers. */
+  pronominable: number;
+  incomplete: boolean;
+  /** Celles qui ont servi : un verbe toujours pronominal le reste. */
+  options: OptionsConjugaison;
+  infinitiveForm: string;
+  presentParticiple: string;
+  pastParticiples: string[];
+  moods: Mode[];
+}
+
+export interface VerbeInconnu {
+  found: false;
+  input: string;
+  /** Des verbes proches. */
+  suggestions: string[];
+}
+
+/** Tous les temps d'un verbe, à l'infinitif ou conjugué. */
+export const conjuguer = (verbe: string, options: OptionsConjugaison): Promise<VerbeConjugue | VerbeInconnu> =>
+  invoke<VerbeConjugue | VerbeInconnu>('conjuguer', { verbe, options });
 
 export const etatMoteur = (): Promise<EtatMoteur> => invoke<EtatMoteur>('etat_moteur');
 

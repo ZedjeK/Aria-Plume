@@ -9,8 +9,10 @@
   import type { EtatMoteur } from './api';
   import { pastilleMoteur } from './moteur';
   import Accueil from './pages/Accueil.svelte';
+  import Conjugaison from './pages/Conjugaison.svelte';
   import Correction from './pages/Correction.svelte';
   import ReglagesPlume from './pages/ReglagesPlume.svelte';
+  import Traduction from './pages/Traduction.svelte';
   import Vocabulaire from './pages/Vocabulaire.svelte';
 
   // Les familles des pages du travail de l'appli.
@@ -20,6 +22,8 @@
       pages: [
         { id: 'accueil', titre: 'Accueil' },
         { id: 'correction', titre: 'Correction', pleineHauteur: true, serree: true },
+        { id: 'traduction', titre: 'Traduction', pleineHauteur: true, serree: true, large: true },
+        { id: 'conjugaison', titre: 'Conjugaison', pleineHauteur: true, serree: true },
         { id: 'vocabulaire', titre: 'Vocabulaire' },
       ],
     },
@@ -49,9 +53,13 @@
 <Fenetre {logo} {familles} {pastilles} {motif} accueil="correction" parametres={reglagesDePlume}>
   {#snippet contenu(page, outils)}
     {#if page === 'accueil'}
-      <Accueil identite={outils.identite} signaler={outils.signaler} surMoteur={(etat) => (moteur = etat)} />
+      <Accueil {outils} surMoteur={(etat) => (moteur = etat)} />
     {:else if page === 'correction'}
       <Correction {outils} surMoteur={(etat) => (moteur = etat)} />
+    {:else if page === 'traduction'}
+      <Traduction {outils} surMoteur={(etat) => (moteur = etat)} />
+    {:else if page === 'conjugaison'}
+      <Conjugaison {outils} surMoteur={(etat) => (moteur = etat)} />
     {:else if page === 'vocabulaire'}
       <Vocabulaire signaler={outils.signaler} />
     {/if}

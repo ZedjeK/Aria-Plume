@@ -2,18 +2,10 @@
 // construite (interface/dist), sous la politique de sécurité de l'application, avec le vrai moteur. Seules les commandes de
 // l'exe sont remplacées ; elles ont leurs essais en Rust.
 //     npm --prefix interface run build ; node tests/interface/editeur.mjs      (CAPTURES=<dossier> pour des images)
-import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { createAria } from "../../extension/core/index.js";
-import { nodePlatform } from "../../extension/core/platform/node.js";
-import { createService } from "../../extension/core/service.js";
-import { attendre, jusqua, ouvrir } from "../extension/navigateur.mjs";
+import { attendre, jusqua } from "../extension/navigateur.mjs";
+import { ouvrirAppli } from "./appli.mjs";
 
-const RACINE = fileURLToPath(new URL("../../", import.meta.url));
-const DIST = path.join(RACINE, "interface", "dist");
-const CSP = JSON.parse(fs.readFileSync(path.join(RACINE, "appli", "tauri.conf.json"), "utf8")).app.security.csp;
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".woff": "font/woff" };
 const TEXTE = "Bonjour à tous,\n\nSuite à la coupure de cette nuit, les serveur ont été redémarrés ce matin. J'ai verifier les sauvegardes : elles sont complètes. Le portail à retrouvé son fonctionnement normal.\n\nMerci à zorblax et à zorblax.";
 
 let echecs = 0;
@@ -27,89 +19,37 @@ const reglages = { dictionary: [], ignored: [], disabledKinds: [], repetitions: 
 const notees = [];
 let pret = true;
 let panne = "";
-const aria = createAria(nodePlatform);
-const service = createService({ aria, getSettings: async (defauts) => ({ ...defauts, ...reglages }), saveValues: async () => {} });
-const COMMANDES = {
-    corriger: ({ texte, langue }) => {
-        if (panne) {
-            throw new Error(panne);
-        }
-        return service.check({ text: texte, lang: langue, personal: true });
-    },
-    synonymes: ({ mot, contexte, langue }) => service.synonyms({ word: mot, context: contexte, hint: langue }),
-    etat_moteur: () => ({ pret, aTelecharger: [] }),
-    lire_propres: () => ({ ...reglages, colors: { orthographe: "#ff5c7a", grammaire: "#ff8a1f", style: "#5c8bff" }, debounceMs: 200, glossary: [], keepTerms: [] }),
-    ignorer_faute: ({ faute }) => void reglages.ignored.push(faute),
-    ajouter_vocabulaire: ({ texte }) => {
-        reglages.dictionary.push(texte);
-        return { ajoutes: 1, deja: 0, remplaces: 0, refuses: 0 };
-    },
-    noter_corrections: ({ acceptees }) => void notees.push(...acceptees),
-    restes_ancienne: () => ({ raccourci: false, demarrage: false }),
-    socle_identite: () => ({ nom: "Plume", version: "0.0.0", promesse: "Essai", enFond: true, modules: [], recents: [] }),
-    socle_lire_reglages: () => ({ format: 1, fond: { actif: false, vitesse: "lente", minimum: 1, maximum: 2 }, chercherMisesAJour: false, assistantVu: true, notifications: false, raccourcis: {}, fichiersRecents: 10, appli: {} }),
-    socle_lire_taches: () => [],
-    socle_lire_journal: () => [],
-};
-
-async function servir(demande, reponse) {
-    const chemin = new URL(demande.url, "http://x").pathname;
-    if (chemin === "/appel") {
-        let corps = "";
-        for await (const bloc of demande) {
-            corps += bloc;
-        }
-        const { cmd, args } = JSON.parse(corps);
-        try {
-            const resultat = await COMMANDES[cmd]?.(args);
-            reponse.end(JSON.stringify({ ok: resultat ?? null }));
-        } catch (erreur) {
-            reponse.end(JSON.stringify({ ko: erreur.message }));
-        }
-        return;
-    }
-    const fichier = path.join(DIST, chemin === "/" ? "index.html" : chemin);
-    if (!fichier.startsWith(DIST) || !fs.existsSync(fichier)) {
-        reponse.writeHead(404).end();
-        return;
-    }
-    reponse.writeHead(200, { "content-type": TYPES[path.extname(fichier)] ?? "application/octet-stream", "content-security-policy": CSP });
-    reponse.end(fs.readFileSync(fichier));
-}
-
-// Le pont de Tauri, et les prototypes gelés comme dans la fenêtre de l'application (freezePrototype).
-const AVANT = `
-window.__refus = [];
-document.addEventListener("securitypolicyviolation", (e) => window.__refus.push(e.violatedDirective + " " + e.blockedURI));
-let suivant = 1;
-window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
-window.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: "principale" }, currentWebview: { label: "principale", windowLabel: "principale" } },
-    transformCallback: () => suivant++,
-    unregisterCallback() {},
-    convertFileSrc: (c) => c,
-    async invoke(cmd, args) {
-        if (cmd.startsWith("plugin:")) { return cmd.endsWith("|listen") ? suivant++ : null; }
-        const r = await (await fetch("/appel", { method: "POST", body: JSON.stringify({ cmd, args }) })).json();
-        if (r.ko) { throw r.ko; }
-        return r.ok;
-    },
-};
-Object.freeze(Object.prototype);`;
-
-const nav = await ouvrir({ extension: false, servir, avant: AVANT, taille: [900, 600] });
+const { nav, fermer } = await ouvrirAppli({
+    reglages,
+    commandes: ({ service }) => ({
+        corriger: ({ texte, langue }) => {
+            if (panne) {
+                throw new Error(panne);
+            }
+            return service.check({ text: texte, lang: langue, personal: true });
+        },
+        etat_moteur: () => ({ pret, aTelecharger: [] }),
+        ignorer_faute: ({ faute }) => void reglages.ignored.push(faute),
+        ajouter_vocabulaire: ({ texte }) => {
+            reglages.dictionary.push(texte);
+            return { ajoutes: 1, deja: 0, remplaces: 0, refuses: 0 };
+        },
+        noter_corrections: ({ acceptees }) => void notees.push(...acceptees),
+    }),
+});
 const { evaluer, touche, cliquer, taper } = nav;
 const ZONE = 'document.querySelector("textarea")';
 const lireTexte = () => evaluer(`${ZONE}.value`);
 const curseur = () => evaluer(`${ZONE}.selectionStart`);
 const marques = () => evaluer('[...document.querySelectorAll("mark:not(.vise)")].map((m) => m.textContent)');
-const fiche = () => evaluer(`(() => { const f = document.querySelector('[role="dialog"].fiche'); if (!f) return null; const c = (s) => [...f.querySelectorAll(s)].map((b) => b.lastChild.textContent.trim()); const r = f.getBoundingClientRect(), z = document.querySelector(".feuille").getBoundingClientRect(); return { nom: f.getAttribute("aria-label"), message: f.querySelector(".message")?.textContent ?? "", choix: c(".prendre"), actions: c(".actions button"), clavier: f.contains(document.activeElement), chiffres: getComputedStyle(f.querySelector("kbd") ?? f).display, dedans: r.left >= z.left && r.right <= z.right && r.top >= z.top - 1 && r.bottom <= z.bottom + 1 }; })()`);
+const fiche = () => evaluer(`(() => { const f = document.querySelector('[role="dialog"].fiche'); if (!f) return null; const c = (s) => [...f.querySelectorAll(s)].map((b) => (b.querySelector("span") ?? b).textContent.trim()); const r = f.getBoundingClientRect(), z = document.querySelector(".feuille").getBoundingClientRect(); return { nom: f.getAttribute("aria-label"), message: f.querySelector(".message")?.textContent ?? "", choix: c(".prendre"), actions: c(".actions button"), clavier: f.contains(document.activeElement), chiffres: getComputedStyle(f.querySelector("kbd") ?? f).display, dedans: r.left >= z.left && r.right <= z.right && r.top >= z.top - 1 && r.bottom <= z.bottom + 1 }; })()`);
 const etat = () => evaluer('document.querySelector(".etat")?.textContent ?? ""');
 const bilan = () => evaluer('document.querySelector(".bilan")?.textContent.trim() ?? ""');
 const auTexte = () => evaluer(`document.activeElement === ${ZONE}`);
 const centreDe = (selecteur, filtre = "true") => evaluer(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(selecteur)})].find((e) => ${filtre}); if (!e) return null; const r = e.getClientRects()[0]; return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 const marque = (mot) => centreDe("mark", `e.textContent === ${JSON.stringify(mot)}`);
 const bouton = (nom) => centreDe("button", `e.textContent.trim() === ${JSON.stringify(nom)}`);
+const onglet = (nom) => centreDe(".onglets button", `e.textContent.trim() === ${JSON.stringify(nom)}`);
 const F8 = (maj = false) => touche("F8", "F8", 119, maj ? 8 : 0);
 const chiffre = (n) => touche(String(n), `Digit${n}`, 48 + n, 0, { text: String(n) });
 const annuler = () => touche("z", "KeyZ", 90, 2, { commands: ["undo"] });
@@ -153,7 +93,7 @@ try {
     await calme(FAUTES);
     await cliquer(await marque("verifier"));
     await ficheDe("verifier");
-    await cliquer(await centreDe(".prendre", 'e.lastChild.textContent.trim() === "vérifié"'));
+    await cliquer(await centreDe(".prendre", 'e.querySelector("span").textContent === "vérifié"'));
     verifier("un clic sur une proposition la pose", (await lireTexte()).includes("J'ai vérifié les") && await fiche() === null && await auTexte(), await lireTexte());
     verifier("la correction acceptée est comptée dans sa famille", notees.length === 1 && notees[0].famille === "orthographe", notees);
     await annuler();
@@ -243,6 +183,36 @@ try {
     verifier("un double-clic aussi", (await jusqua(async () => { const g = await fiche(); return g?.choix.length && g; }, 5000))?.nom === "Synonymes : répond", await fiche());
     await echap();
 
+    // Un verbe change de temps, et le mot d'avant suit
+    await remplir("Je prends le train.");
+    await placer(5);
+    await touche("F7", "F7", 118, 8);
+    f = await jusqua(async () => { const g = await fiche(); return g?.choix.length && g; }, 5000);
+    verifier("un verbe ouvre ses synonymes, avec un onglet Conjugaison", f?.nom === "Synonymes : prends" && !!await onglet("Conjugaison") && f.actions.includes("Toute la conjugaison"), f);
+    await cliquer(await onglet("Conjugaison"));
+    f = await fiche();
+    verifier("l'onglet montre les autres temps, à la même personne", f?.nom === "Conjugaison : prends" && f.message === "prendre, avec « je »" && f.dedans, f);
+    await photo("ed-7-conjugaison");
+    await cliquer(await centreDe(".prendre", 'e.textContent.includes("passé composé")'));
+    verifier("un temps choisi se pose, élision comprise", await lireTexte() === "J'ai pris le train.", await lireTexte());
+    await annuler();
+    verifier("un seul Ctrl+Z l'annule", await lireTexte() === "Je prends le train.", await lireTexte());
+    await placer(5);
+    await touche("F7", "F7", 118, 8);
+    await jusqua(async () => !!await onglet("Conjugaison"), 5000);
+    for (let i = 0; i < 40 && await evaluer("document.activeElement.textContent.trim()") !== "Conjugaison"; i++) {
+        await touche("ArrowLeft", "ArrowLeft", 37);
+    }
+    await entree();
+    await chiffre(2);
+    verifier("tout au clavier aussi", await lireTexte() === "Je prendrai le train.", await lireTexte());
+    await remplir("La porte est ouverte.");
+    await placer(5);
+    await touche("F7", "F7", 118, 8);
+    await jusqua(async () => (await fiche())?.choix.length, 5000);
+    verifier("un nom qui ressemble à un verbe n'a pas d'onglet", (await fiche())?.nom === "Synonymes : porte" && !(await fiche()).actions.includes("Toute la conjugaison") && await evaluer('!document.querySelector(".onglets")'), await fiche());
+    await echap();
+
     // Un long texte
     const ligne = "Cette phrase est juste et ne demande rien à personne, même si elle est un peu longue pour cette fenêtre. ";
     await remplir(`${`${ligne.repeat(3)}\n`.repeat(40)}Les serveur dorment.\n`);
@@ -272,7 +242,7 @@ try {
 
     // Quitter la page, effacer
     await cliquer(await bouton("Accueil"));
-    await jusqua(() => evaluer('/Traduire/.test(document.body.innerText)'), 3000);
+    await jusqua(() => evaluer('/moteur est prêt/i.test(document.body.innerText)'), 3000);
     await cliquer(await bouton("Correction"));
     await jusqua(() => evaluer(`!!${ZONE}`), 5000);
     verifier("le texte est encore là au retour", await lireTexte() === long && await calme(["serveur"]));
@@ -302,7 +272,6 @@ try {
     verifier("essai interrompu", false, erreur.stack);
     await photo("ed-echec");
 } finally {
-    await nav.fermer();
-    await aria.close();
+    await fermer();
 }
 process.exit(echecs ? 1 : 0);
