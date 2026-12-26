@@ -82,7 +82,7 @@
                         gestes.push({ ...geste, note });
                     }
                 }
-                mots.push({ jeton, garder, gestes, inconnu: morceau.types[i].inconnu, plancher: meilleures.at(-1)[1] });
+                mots.push({ jeton, garder, gestes, inconnu: morceau.types[i].inconnu, plancher: meilleures.at(-1)[1], possibles: morceau.places[i].formes.map((f) => egal(f.forme)) });
             }));
             return mots;
         }
@@ -101,12 +101,17 @@
             return meilleur;
         }
 
+        // Le modèle garde le mot écrit, et toutes les propositions de la règle lui semblent bien moins probables. Une
+        // proposition qu'il ne connaît pas (majuscule, deux mots, préposition) n'est pas jugée : la règle a la main.
         function contredite(texte, alerte, mot) {
             if (mot.inconnu || mot.garder < -0.7 || !alerte.suggestions.length) {
                 return false;
             }
             const plancher = mot.plancher - mot.garder;
-            return alerte.suggestions.every((s) => (ecartDe(texte, alerte, s, [mot]) ?? plancher) < -R.veto);
+            return alerte.suggestions.every((s) => {
+                const ecart = ecartDe(texte, alerte, s, [mot]) ?? (mot.possibles.includes(egal(s)) ? plancher : Infinity);
+                return ecart < -R.veto;
+            });
         }
 
         function reclasser(alerte, mot) {
@@ -136,7 +141,7 @@
                 if (seul && contredite(texte, alerte, seul)) {
                     continue;
                 }
-                if (seul?.gestes.length) {
+                if (seul?.gestes.length && !alerte.suggestions.some((s) => egal(s) === egal(texte.slice(alerte.start, alerte.end)))) {
                     reclasser(alerte, seul);
                 }
                 out.push(alerte);
