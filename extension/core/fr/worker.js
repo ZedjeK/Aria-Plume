@@ -24,7 +24,7 @@ importScripts(...[
 ].map((file) => BASE + file));
 importScripts(new URL("homophones.js", self.location).href);
 // Familles de règles d'Aria, une par fichier : chacune s'inscrit auprès de Homophones avant create().
-importScripts(...["accords", "conjugaison", "homophones", "participes", "precision"].map((famille) => new URL(`familles/${famille}.js`, self.location).href));
+importScripts(...["accords", "conjugaison", "homophones", "participes", "precision", "typographie"].map((famille) => new URL(`familles/${famille}.js`, self.location).href));
 importScripts(new URL("register.js", self.location).href);
 importScripts(new URL("proches.js", self.location).href);
 importScripts(new URL("../shared/frequences-data.js", self.location).href, new URL("../shared/frequences.js", self.location).href);
@@ -1383,7 +1383,8 @@ function buildMerged(line, parts, start, end) {
     return {
         start,
         end,
-        kind: "grammaire",
+        // (Campagne 15 : des remarques de mise en forme regroupées restent de la mise en forme.)
+        kind: parts.every((part) => part.kind === "typographie") ? "typographie" : "grammaire",
         detail: [...new Set(parts.map((part) => part.detail))].join("+"),
         message: `${list} ${verb}. ${solutions.length > 1 ? "Choisis la correction à garder." : "Voici la correction complète."}`,
         suggestions: solutions,
@@ -3269,6 +3270,14 @@ function capitalAtStart(line, previous) {
     if (previous !== null && previous.trim() !== "" && !/[.!?…:,;)»”"]\s*$/.test(previous)) {
         return null;
     }
+    if (self.Typographie.state.lowercase) {
+        return null;  // campagne 15 : « je rentre tard, garde-moi une part », un message écrit sans majuscules
+    }
+    // Un élément d'énumération (« des vis et des chevilles ; »), une note entre parenthèses, une ligne de définition
+    // (« date de réception → à demander ») : pas une phrase.
+    if (/[;,]\s*$/.test(line) && !/[.!?]\s/.test(line) || /^\s*\(/.test(line) || /^[^.!?]*→/.test(line)) {
+        return null;
+    }
     const match = PARAGRAPH_WORD.exec(line);
     if (!match || /^(https?|www|ftp)\b/i.test(line.trim()) || /[@#/\\]/.test(line.slice(0, match.index + match[0].length + 1))) {
         return null;
@@ -3284,7 +3293,12 @@ function capitalAtStart(line, previous) {
     }
     // Un mot ou une locution cités en tête (« « que » après l'adjectif : … ») : une mention, pas le début d'une phrase.
     // Une citation de quatre mots ou plus, qui finit par une ponctuation, ou suivie de « dit-il », en est une.
-    const cited = /^\s*[«“]\s*([^«»“”]*?)\s*[»”]\s*(\S.*)/u.exec(line);
+    // (Campagne 15 : aussi une citation plus longue que suit une virgule, une parenthèse, une flèche ou deux-points,
+    // « « une semaine et demie », « deux heures et demie » : … » ; une réplique est suivie de son incise.)
+    const cited = /^[\s(]*[«“]\s*([^«»“”]*?)\s*[»”]\s*(\S.*)/u.exec(line);
+    if (cited && !/[.!?…]$/.test(cited[1]) && /^(?:[,;]\s*[«“]|[(:→=+/])/.test(cited[2])) {
+        return null;
+    }
     if (cited && !/[.!?…,]$/.test(cited[1]) && cited[1].split(/\s+/).length <= 3 && !/^,?\s*(?:\p{L}+\s)?\p{L}+-(?:t-)?(?:je|il|elle|on|ils|elles)(?![\p{L}-])/u.test(cited[2])) {
         return null;
     }
@@ -3313,13 +3327,19 @@ function capitalAtStart(line, previous) {
 // anglais : soulignées dans la couleur du style, laissées hors de « Tout corriger » et désactivables
 // à part (campagne du 14/12/2026 : elles faisaient l'essentiel des fausses alertes hors orthographe
 // sur les phrases justes de Tatoeba).
+// Campagne 15 : les règles d'espace et de majuscule de Grammalecte que remplace la famille typographie
+// (familles/typographie.js), et ses règles sans type (sigles à points, numéros), de la mise en forme elles aussi.
+const REPLACED_TYPOGRAPHY = /^(?:typo_espace_|typo_virgule_|typo_point_(?:entre|collé)|typo_parenthèse_|majuscule_)/;
+// « plusieurs stacks, .NET et Python », « les autres (.ckpt, .pt) » : un point qui ouvre un nom, pas une ponctuation de trop.
+const dotName = (line, err) => /^typo_ponctuation_/.test(err.sRuleId) && /\s\.$/.test(line.slice(err.nStart, err.nEnd)) && /^\p{L}/u.test(line.slice(err.nEnd));
+const FORMATTING_RULES = /^(?:p_|num_|typo_)/;
 const TYPOGRAPHY_TYPES = new Set(["typo", "apos", "esp", "tab", "nbsp", "virg", "poncfin", "unit", "num", "liga", "mapos"]);
 
 function grammalecteKind(err) {
     if (/^g\d__pleo_/.test(err.sRuleId)) {
         return "style";  // pléonasmes (« reporter à une date ultérieure ») : une remarque de style
     }
-    return TYPOGRAPHY_TYPES.has(err.sType) ? "typographie" : "grammaire";
+    return TYPOGRAPHY_TYPES.has(err.sType) || FORMATTING_RULES.test(err.sRuleId) ? "typographie" : "grammaire";
 }
 
 // Nom en tête de phrase, sans déterminant (avis, titre, note : « Salle propre et bien équipée ») : le
@@ -3747,11 +3767,21 @@ function c11spVerbless(line) {
     return found;
 }
 
+// Campagne 15 : « Les billets pour marseille », « à séville » : derrière une préposition, le même mot avec sa
+// majuscule passe devant tout autre (merveille), que le modèle de langue remontait parce qu'il est plus courant.
+function placeNameFirst(word, before, suggestions) {
+    const name = suggestions.find((sugg) => sugg !== word && sugg.toLowerCase() === word);
+    if (!name || word.length < 4 || !/(?:^|[\s(«])(?:à|de|pour|vers|en|au|aux|chez|avec|et)\s+$/iu.test(before)) {
+        return suggestions;
+    }
+    return [name, ...suggestions.filter((sugg) => sugg !== name)];
+}
+
 // Analyse d'une ligne (un paragraphe) : Grammalecte, règles d'Aria, majuscule, orthographe.
 // Positions dans la ligne. Sans `spelling`, seulement la grammaire (seconde passe, voir plus bas).
 function analyzeLine(line, previous, technical, spelling = true) {
     const matches = [];
-    const grammar = dropFamiliarAvoirEte(gc_engine.parse(line, "FR", false, null, false)).map((err) => ({
+    const grammar = dropFamiliarAvoirEte(gc_engine.parse(line, "FR", false, null, false)).filter((err) => !REPLACED_TYPOGRAPHY.test(err.sRuleId) && !dotName(line, err)).map((err) => ({
         start: err.nStart,
         end: err.nEnd,
         kind: grammalecteKind(err),
@@ -3785,13 +3815,26 @@ function analyzeLine(line, previous, technical, spelling = true) {
     if (!spelling) {
         return { matches, vetoes };
     }
-    const capital = capitalAtStart(line, previous);
-    if (capital) {
+    // Campagne 15 : espaces, majuscules et « ? » que la ligne montre (familles/typographie.js). La majuscule se pose à la
+    // fin, par-dessus la correction du mot.
+    const formatting = self.Typographie.line(line);
+    const capitals = [capitalAtStart(line, previous), ...formatting.filter((m) => /majuscule/.test(m.rule))].filter(Boolean);
+    for (const { parts, ...m } of formatting.filter((other) => !capitals.includes(other))) {
+        const crossing = matches.filter((other) => other.start < m.end && m.start < other.end);
+        if (!crossing.length) {
+            matches.push(m);
+        } else if (parts) {
+            matches.push(...parts);  // « ( trés bon ) » : une remarque par parenthèse, la faute reste visible
+        }
+    }
+    for (const capital of capitals) {
         const covering = matches.filter((m) => m.start <= capital.start && m.end > capital.start && m.rule !== "spelling");
         if (covering.length) {
             // Une autre faute sur le premier mot (« personnes ne… ») : sa correction prend la majuscule.
             for (const m of covering) {
-                m.suggestions = m.suggestions.map((sugg) => (sugg ? sugg[0].toUpperCase() + sugg.slice(1) : sugg));
+                const at = capital.start - m.start;
+                const rest = line.slice(m.start, capital.start);
+                m.suggestions = m.suggestions.map((sugg) => (sugg.length > at && sugg.startsWith(rest) ? rest + sugg[at].toUpperCase() + sugg.slice(at + 1) : sugg));
             }
         } else {
             matches.push({ ...capital });
@@ -3799,7 +3842,7 @@ function analyzeLine(line, previous, technical, spelling = true) {
     }
     const commands = commandSpans(line);
     for (const err of [...spellChecker.parseParagraph(line), ...loneGraveErrors(line)]) {
-        if (capital && err.nStart === capital.start && spellChecker.isValid(capital.suggestions[0])) {
+        if (capitals.some((capital) => err.nStart === capital.start && spellChecker.isValid(capital.suggestions[0]))) {
             continue;  // « ok » au début : c'est la majuscule qui manque (Ok), pas l'orthographe
         }
         const lower = err.sValue.toLowerCase();
@@ -3829,15 +3872,16 @@ function analyzeLine(line, previous, technical, spelling = true) {
         const rebuilt = (context.person || context.subject) && ranked[0] && c13InventedForm(err.sValue, context);
         const sure = rebuilt && rebuilt.near === 0 && ranked[0].toLowerCase() === rebuilt.form;
         // En tête de phrase, le mot proposé prend la majuscule qui manque aussi (« Le train est parti. problaime réglé »).
-        const opening = err.sValue[0] === err.sValue[0].toLowerCase() && (/\p{L}{3,}[.!?]\s+$/u.test(before) || (!/\p{L}/u.test(before) && ranked.length > 0 && capitalAtStart(line.slice(0, err.nStart) + ranked[0] + line.slice(err.nEnd), previous) !== null));
+        const opening = err.sValue[0] === err.sValue[0].toLowerCase() && !self.Typographie.state.lowercase && (/\p{L}{3,}[.!?]\s+$/u.test(before) || (!/\p{L}/u.test(before) && ranked.length > 0 && capitalAtStart(line.slice(0, err.nStart) + ranked[0] + line.slice(err.nEnd), previous) !== null));
         const withCapital = (list) => (opening ? list.map((sugg) => sugg[0].toUpperCase() + sugg.slice(1)) : list);
+        const suggestions = withCapital(withApostrophe(sure ? ranked : fitInSentence(line, err.nStart, err.nEnd, c11cjKeepPerson(context, ranked, c13RankInContext(line, err.nStart, err.nEnd, err.sValue, context) ?? contextRerank(line, err.nStart, err.nEnd, ranked)))));
         matches.push({
             start: err.nStart,
             end: err.nEnd,
             kind: "orthographe",
             detail: "spelling",
             message: "Mot absent du dictionnaire.",
-            suggestions: withCapital(withApostrophe(sure ? ranked : fitInSentence(line, err.nStart, err.nEnd, c11cjKeepPerson(context, ranked, c13RankInContext(line, err.nStart, err.nEnd, err.sValue, context) ?? contextRerank(line, err.nStart, err.nEnd, ranked))))),
+            suggestions: placeNameFirst(err.sValue, before, suggestions),
             rule: "spelling",
         });
     }
@@ -3936,7 +3980,7 @@ function c11spBestEdit(word, context) {
 // Pas la typographie ni le style, ni la majuscule de début de phrase.
 function c11spSureFix(line, m) {
     const first = m.suggestions[0];
-    if (!first || !["grammaire", "orthographe"].includes(m.kind) || m.rule === "aria_majuscule_debut") {
+    if (!first || !["grammaire", "orthographe"].includes(m.kind) || /^aria_(?:typo_)?majuscule/.test(m.rule)) {
         return null;
     }
     const word = line.slice(m.start, m.end);
@@ -4205,6 +4249,7 @@ function mergeSpelling(matches) {
 
 function check(text, formal = false, repetitionDistance = 0) {
     setFormal(formal);
+    self.Typographie.read(text);
     fitBudget = FIT_BUDGET;
     c11spBudget = C11SP_BUDGET;
     settleBudget = SETTLE_BUDGET;
