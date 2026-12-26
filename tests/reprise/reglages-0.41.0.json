@@ -1,0 +1,86 @@
+{
+    "liveEnabled": true,
+    "disabledHosts": [
+        "example.com"
+    ],
+    "debounceMs": 700,
+    "englishDialect": "british",
+    "disabledKinds": [
+        "style"
+    ],
+    "hideNativeSpellcheck": false,
+    "formalFrench": true,
+    "formalHosts": [
+        "mail.google.com",
+        "outlook.live.com",
+        "outlook.office.com",
+        "outlook.office365.com"
+    ],
+    "casualHosts": [
+        "discord.com"
+    ],
+    "translateRegister": "vous",
+    "repetitions": true,
+    "repetitionDistance": 40,
+    "trackMistakes": true,
+    "reviewBeforeSend": true,
+    "colors": {
+        "orthographe": "#ff5c7a",
+        "grammaire": "#ff8a1f",
+        "style": "#5c8bff"
+    },
+    "ignored": [
+        {
+            "word": "nickel",
+            "rule": "spelling",
+            "kind": "orthographe"
+        }
+    ],
+    "dictionary": [
+        "Elegoo",
+        "systemd",
+        "VLAN"
+    ],
+    "glossary": [
+        {
+            "fr": "borne",
+            "en": "access point"
+        },
+        {
+            "fr": "poste de travail",
+            "en": "workstation"
+        }
+    ],
+    "keepTerms": [
+        "Aria Plume"
+    ],
+    "mistakeStats": {
+        "homophones": {
+            "count": 4,
+            "last": "2026-12-20T09:12:00.000Z",
+            "examples": [
+                {
+                    "from": "et",
+                    "to": "est"
+                }
+            ]
+        },
+        "participe": {
+            "count": 2,
+            "last": "2026-12-21T18:03:00.000Z",
+            "examples": []
+        }
+    },
+    "mistakeStatsSince": "2026-11-20T08:00:00.000Z",
+    "hotkey": "Alt+Shift+C",
+    "startWithWindows": false,
+    "installProposal": true,
+    "fond.actif": true,
+    "fond.vitesse": "lente",
+    "fond.minimum": 3,
+    "fond.maximum": 8,
+    "checkUpdates": false,
+    "updateCheckedAt": null,
+    "updateNotified": null,
+    "officeSeen": {}
+}

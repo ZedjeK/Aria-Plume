@@ -67,8 +67,13 @@ if (type === "module") {
         overrideMimeType() {}
 
         send() {
-            this.responseText = readText(this.url);
             this.status = 200;
+            if (this.responseType === "arraybuffer") {
+                const octets = fs.readFileSync(new URL(this.url));
+                this.response = octets.buffer.slice(octets.byteOffset, octets.byteOffset + octets.byteLength);
+            } else {
+                this.responseText = readText(this.url);
+            }
         }
     }
     const context = {

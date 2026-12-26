@@ -76,7 +76,8 @@ async function gunzip(buffer) {
 
 const toHex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, "0")).join("");
 
-export function createAria(platform) {
+// models : adresse du registre des modèles de traduction, s'ils ne sont pas à côté du moteur.
+export function createAria(platform, { models = PATHS.models } = {}) {
     const checkers = {};
     const loadTimes = {};
     const warmPairs = new Set();
@@ -171,10 +172,10 @@ export function createAria(platform) {
         if (!translatorPromise) {
             translatorPromise = (async () => {
                 const start = performance.now();
-                const registry = await readJson(PATHS.models);
+                const registry = await readJson(models);
                 for (const entry of registry) {
                     for (const file of Object.values(entry.files)) {
-                        file.name = new URL(file.name, PATHS.models).href;
+                        file.name = new URL(file.name, models).href;
                     }
                 }
                 const { BatchTranslator, TranslatorBacking } = await platform.importModule(PATHS.bergamot);
@@ -216,8 +217,9 @@ export function createAria(platform) {
     const FEMININE_SPEAKER = /\b(?:I['’]m|I\s+am|as)\s+(?:a|an|the|your|his|her|their|my\s+\w+['’]s)\s+(?:\w+\s+)?(?:woman|girl|mother|mom|mum|wife|sister|daughter|aunt|grandmother|grandma|lady|actress|waitress|queen|princess|bride|girlfriend|niece|nun|businesswoman|policewoman|hostess|stewardess)\b|\b(?:I['’]m|I\s+am)\s+(?:pregnant|a\s+mother|a\s+mom)\b/i;
     const FIRST_PERSON = /\b(?:I|I['’]m|I['’]ve|I['’]ll|I['’]d|me|myself)\b/;
     // Relecture du français produit par le modèle : seulement des fautes de grammaire sûres
-    // (accords surtout), jamais l'orthographe (noms propres, marques) ni le style.
-    const PROOFREAD_SKIP = /maj|capital|typo|neg|pleo|repet|style|apos|esp|nbsp|virg|ponct|eleu|registre/i;
+    // (accords surtout), jamais l'orthographe (noms propres, marques) ni le style, ni ce que seul le modèle de langue
+    // voit : il a appris les fautes des gens, pas celles d'un traducteur.
+    const PROOFREAD_SKIP = /maj|capital|typo|neg|pleo|repet|style|apos|esp|nbsp|virg|ponct|eleu|registre|aria_modele/i;
     async function proofread(output, lang) {
         const client = await getChecker(lang);
         const { clean, toOriginal } = prepareText(output);

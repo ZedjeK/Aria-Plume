@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 -12 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+<!-- Le symbole d'Aria Plume : une plume pleine, en diagonale. C'est le seul dessin propre à l'appli (décision 0016) :
+     il va au pied de sa cartouche et sur la bande orange de sa mini-cartouche, à côté du A de la famille
+     (docs/logo.svg), qui ne change pas. Centré sur 0,0 dans le carré de -12 à 12, sans couleur (currentColor) ;
+     il doit rester lisible à 16 px.
+     Après une modification : .\tools\icone.ps1 (icône Windows, docs\logo.png, logo du menu, aperçu GitHub). -->
+<path fill="currentColor" stroke-width="1" d="M11.5-11.5C3-12.5-5-8-7-0.5L-8 8L-5.6 5.6L6-7L-4 7C2 7.5 6.5 4.5 8.5 1L4.5 1.5C9.5-1.5 12-6 11.5-11.5Z"/>
+<path d="M-11 11L-6 6"/>
+</svg>

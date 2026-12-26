@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/logo.png" width="160" alt="Logo d'Aria Plume : un A néon glitché traversé d'une plume orange">
+  <img src="docs/logo.png" width="160" alt="Logo d'Aria Plume : le A néon de la famille Aria dans sa cartouche, avec une plume">
 </p>
 
 <h1 align="center">Aria Plume</h1>
@@ -145,8 +145,8 @@ Dans les [Releases](https://github.com/ZedjeK/Aria-Plume/releases) : `Aria-Plume
 
 ### Limites à connaître
 
-- Les règles d'homophones sont prudentes et laissent passer les cas ambigus (« **Sa** plante encore », où « plante » peut être un nom) et les mots inconnus du dictionnaire.
-- Les règles de grammaire d'Aria restent prudentes : « elle s'est **coupée** le doigt » (*coupé*, à cause du complément « le doigt ») n'est pas encore repéré, et avec *nous* ou *vous* (qui peuvent désigner une seule personne), l'accord du participe pronominal est laissé à Grammalecte.
+- Les règles d'homophones sont prudentes et laissent passer les mots inconnus du dictionnaire et les phrases fautives qui restent possibles telles quelles : « Un bon repas **est** un bon film », écrit pour « et », passe sans alerte, alors que « La voiture **est** la moto sont au garage » est repéré. *et*/*est*, *ou*/*où* et *a*/*à* sont les paires qui échappent le plus souvent.
+- Les règles de grammaire d'Aria restent prudentes : avec *vous*, qui peut désigner une seule personne, « vous vous êtes trompé de porte » n'est jamais signalé, même si tu t'adresses à un groupe.
 - Les homophones couverts par Aria sont sa/ça, et/est, a/à, ces/ses/c'est/s'est, on/ont, quel/qu'elle, ni/n'y, son/sont, ou/où et ce/se, plus des paires de sens (mer/mère, amande/amende…) que les mots de la phrase départagent. Les autres restent à la charge de Grammalecte, et un cas que le contexte ne tranche pas n'est pas signalé : « La mère était trop agitée pour sortir le bateau » passe sans alerte, « nous avons nagé dans la mère » est repéré.
 - La traduction manque parfois de contexte : seul, « Le serveur est tombé en panne » devient « The **waiter** broke down ». Le glossaire corrige les termes que tu y mets ; relis le reste du jargon technique.
 - Un terme imposé par le glossaire ne change pas les mots autour : en français, l'article reste celui que le modèle avait choisi (« le borne Wi-Fi » si le modèle pensait à « le point d'accès »).
@@ -166,6 +166,7 @@ Toute la logique (correction, traduction, conjugaison, synonymes) vit dans `exte
 ```sh
 node tests/node/smoke.mjs     # le moteur sous Node : vérification, traduction, conjugaison, synonymes
 node tests/bench/run.mjs      # banc de mesure : corpus FR et EN, textes avec fautes, tests de Grammalecte, exemples WordNet
+node tests/node/paquets.mjs   # les paquets du moteur et des modèles : reproductibles, avec leurs licences, à la bonne version
 node tests/node/chemins.mjs   # le moteur dans un dossier « Héléna Bérani » (accents, espaces) ; moteur de traduction cassé puis réparé
 node tests/bench/robustesse.mjs   # cas limites : vide, énorme, emojis, code, URL, chemins, accents décomposés…
 node tests/bench/endurance.mjs --minutes 60   # phrases générées à la volée pendant une heure
@@ -212,8 +213,9 @@ extension/
 │   ├── fr/
 │   │   ├── worker.js           # Grammalecte : suggestions améliorées, accords complets, synonymes, conjugaison, répétitions
 │   │   ├── homophones.js       # règles d'Aria : homophones, participes, concordance, registre… et outils communs
-│   │   └── familles/           # règles d'Aria rangées par famille, un fichier chacune : accords, conjugaison,
-│   │                           # homophones, participes, précision
+│   │   ├── familles/           # règles d'Aria rangées par famille, un fichier chacune : accords, conjugaison,
+│   │   │                       # homophones, participes, précision, typographie
+│   │   └── modele/             # modèle de langue : lit la phrase, départage et complète les règles
 │   ├── en/
 │   │   ├── worker.js           # Harper
 │   │   ├── rules.js            # règles anglaises d'Aria (then/than, your/you're, its/it's…)
@@ -232,12 +234,13 @@ extension/
 ├── options/                    # page de réglages
 ├── test/                       # banc d'essai
 ├── icons/                      # logo (SVG) et icônes de l'extension
-├── data/                       # thésaurus anglais tiré de WordNet et sa licence
+├── data/                       # thésaurus anglais tiré de WordNet et sa licence, modèle de langue français
 ├── engines/                    # Grammalecte (et son thésaurus), Harper, Bergamot (tiers, non modifiés)
 └── models/                     # modèles de traduction Mozilla (gzip) et leurs empreintes
 app/                            # application de bureau (Electron) : fenêtre, raccourci global, pont, MCP — voir app/README.md
 tools/
-└── build-thesaurus-en.mjs      # conversion de WordNet en thésaurus anglais
+├── build-thesaurus-en.mjs      # conversion de WordNet en thésaurus anglais
+└── modele-fr/                  # fabrication du modèle de langue français, étape par étape (LISEZMOI.md)
 tests/
 ├── bench/                      # banc de mesure (run.mjs), robustesse (robustesse.mjs), endurance (endurance.mjs)
 ├── extension/                  # l'extension dans Chromium : identifiant (id.mjs), pont de bout en bout (pont.mjs)
@@ -246,6 +249,6 @@ tests/
 
 ## Licence
 
-Code d'Aria Plume sous licence [MIT](LICENSE). Les composants tiers gardent leur propre licence : Grammalecte sous GPL-3.0, Harper sous Apache-2.0, Bergamot et les modèles Mozilla sous MPL-2.0, WordNet sous la licence de Princeton. Comme l'extension embarque Grammalecte, l'extension prise comme un tout est diffusée selon les termes de la GPL-3.0. Détails et textes complets : [LICENCES-TIERS.txt](LICENCES-TIERS.txt).
+Code d'Aria Plume sous licence [MIT](LICENSE). Les composants tiers gardent leur propre licence : Grammalecte sous GPL-3.0, Harper sous Apache-2.0, Bergamot et les modèles Mozilla sous MPL-2.0, WordNet sous la licence de Princeton. Comme le moteur et l'extension embarquent Grammalecte, chacun, pris comme un tout, est diffusé selon les termes de la GPL-3.0. Détails et textes complets : [moteur/LICENCES-TIERS.txt](moteur/LICENCES-TIERS.txt) ; pour l'exe, [LICENCES-TIERS.txt](LICENCES-TIERS.txt).
 
 Aria Plume n'est ni affilié ni approuvé par les projets Grammalecte, Harper, Bergamot, Mozilla ou WordNet.
