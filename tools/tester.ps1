@@ -205,8 +205,13 @@ finally { Pop-Location }
 # non-régression tournent sous Node, sans l'exe.
 Push-Location -LiteralPath $racine
 try {
-    # Le banc en quatre parts, les plus longues d'abord ; robustesse.mjs mesure des durées, il passe donc seul.
-    $parts = 1..4 | ForEach-Object { "tests/bench/run.mjs --part $_/4" }
+    # Le banc en quatre parts, les plus longues d'abord ; robustesse.mjs mesure des durées, il passe donc seul. La CI
+    # lance ce script deux fois : le banc, long et sans rien de PowerShell, n'y passe que sous PowerShell 7.
+    $parts = @()
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop') {
+        Write-Host '== Moteur (tests/bench/run.mjs) : déjà joué dans la CI sous PowerShell 7, pas rejoué ici'
+    }
+    else { $parts = @(1..4 | ForEach-Object { "tests/bench/run.mjs --part $_/4" }) }
     $essais = 'modele', 'hote', 'smoke', 'chemins', 'paquets', 'transition' | ForEach-Object { "tests/node/$_.mjs" }
     Controler-Ensemble ($parts + $essais)
     Controler 'Moteur (tests/bench/robustesse.mjs)' { node tests/bench/robustesse.mjs }
