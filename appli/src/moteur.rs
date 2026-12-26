@@ -41,8 +41,8 @@ pub const MODELES: &str = "bergamot-fr-en-2.0.0";
 const DELAI_DE_DEMARRAGE: Duration = Duration::from_secs(30);
 /// Au-delà, le moteur est tenu pour bloqué : arrêté, puis relancé à la demande suivante.
 const DELAI_DE_REPONSE: Duration = Duration::from_secs(10 * 60);
-/// Sans demande pendant ce temps, le moteur est arrêté : il rend de 400 Mo à 1,1 Go, et la première correction suivante
-/// prend environ 4 secondes, le temps de recharger ses dictionnaires (mesuré le 26/12/2026).
+/// Sans demande pendant ce temps, le moteur est arrêté : il rend de 400 Mo à 1,1 Go. Recharger ses dictionnaires lui prend
+/// 2,5 secondes (mesuré le 26/12/2026) : il s'éveille dès que la fenêtre revient (icone_moteur.rs).
 const REPOS: Duration = Duration::from_secs(5 * 60);
 /// Le rythme auquel une attente regarde si elle est annulée.
 const PAS: Duration = Duration::from_millis(100);
@@ -260,6 +260,18 @@ impl Moteur {
         *verrou(&self.processus) = None;
     }
 
+    /// Lance le moteur s'il dort, et lui fait charger ses dictionnaires : la première vraie demande n'attend plus. `None`
+    /// s'il est déjà là.
+    pub fn eveiller(&self) -> Option<Result<Value, Echec>> {
+        let la = verrou(&self.processus).as_ref().is_some_and(|p| p.vivant());
+        (!la).then(|| {
+            self.demander(
+                json!({ "cmd": "corriger", "texte": "Bonjour.", "langue": "fr" }),
+                || false,
+            )
+        })
+    }
+
     /// Envoie une demande (un objet JSON avec sa commande `cmd`) et attend sa réponse, tant que `annulee` rend faux.
     ///
     /// # Errors
@@ -382,6 +394,11 @@ pub fn trouver(commun: &Commun, eleve: bool) -> Result<Installe, String> {
     })
 }
 
+/// Le moteur est-il installé ? Lit le disque, ne lance rien.
+pub fn installe() -> bool {
+    Commun::du_profil().is_ok_and(|commun| trouver(&commun, false).is_ok())
+}
+
 /// La commande qui lance le moteur installé dans le dossier commun, et l'inscription de l'appli au registre.
 fn commande_depuis(commun: &Commun, eleve: bool) -> Result<Command, String> {
     let Installe {
@@ -452,7 +469,7 @@ const annulees = [];
 const entree = readline.createInterface({ input: process.stdin });
 entree.on("line", (ligne) => {
     const d = JSON.parse(ligne);
-    if (d.cmd === "echo") repondre({ id: d.id, ok: true, result: process.pid });
+    if (d.cmd === "corriger" || d.cmd === "echo") repondre({ id: d.id, ok: true, result: process.pid });
     if (d.cmd === "lent") setTimeout(() => repondre({ id: d.id, ok: true, result: "lent" }), 3000);
     if (d.cmd === "refus") repondre({ id: d.id, ok: false, error: "refusé" });
     if (d.cmd === "tombe") process.exit(3);
@@ -545,6 +562,15 @@ repondre({ id: 0, ok: true, result: "prêt" });
             assert_eq!(lente.join().unwrap(), Ok(json!("lent")));
         });
         attendre_l_arret(&moteur);
+    }
+
+    #[test]
+    fn un_moteur_endormi_s_eveille_une_seule_fois() {
+        let dossier = Dossier::new("eveil");
+        let moteur = faux_moteur(&dossier);
+        let premier = moteur.eveiller().unwrap().unwrap();
+        assert!(moteur.eveiller().is_none(), "il était déjà là");
+        assert_eq!(demander(&moteur, "echo").unwrap(), premier);
     }
 
     #[test]

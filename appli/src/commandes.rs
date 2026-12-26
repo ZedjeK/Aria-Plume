@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{AppHandle, State};
 
 use crate::ancienne::{self, Registre, Restes};
+use crate::icone_moteur;
 use crate::installation::{self, EtatMoteur};
 use crate::moteur::{Echec, MOTEUR};
 
@@ -46,6 +47,18 @@ fn dire(etat: &Etat, echec: Echec) -> String {
     echec.to_string()
 }
 
+/// Pose une demande au moteur ; l'icône près de l'horloge apprend au passage s'il marche.
+fn demander(
+    app: &AppHandle,
+    etat: &Etat,
+    demande: Value,
+    annulee: impl Fn() -> bool,
+) -> Result<Value, String> {
+    let issue = MOTEUR.demander(demande, annulee);
+    icone_moteur::apres_demande(app, &issue);
+    issue.map_err(|echec| dire(etat, echec))
+}
+
 /// Les réglages que le moteur lit, sous leur nom : dictionnaire, glossaire, français soigné… Les autres (couleurs,
 /// sites, fautes récurrentes) ne le concernent pas. Il les revérifie lui-même.
 const POUR_LE_MOTEUR: &[&str] = &[
@@ -69,20 +82,26 @@ fn reglages_du_moteur(dossier: &Dossier) -> Value {
 
 /// Les fautes d'un texte, avec leurs propositions.
 #[tauri::command(async)]
-pub fn corriger(etat: State<'_, Etat>, texte: String, langue: String) -> Result<Value, String> {
+pub fn corriger(
+    app: AppHandle,
+    etat: State<'_, Etat>,
+    texte: String,
+    langue: String,
+) -> Result<Value, String> {
     verifier(&texte, &langue)?;
     let reglages = reglages_du_moteur(&etat.dossier);
-    MOTEUR
-        .demander(
-            json!({ "cmd": "corriger", "texte": texte, "langue": langue, "reglages": reglages }),
-            || false,
-        )
-        .map_err(|echec| dire(&etat, echec))
+    demander(
+        &app,
+        &etat,
+        json!({ "cmd": "corriger", "texte": texte, "langue": langue, "reglages": reglages }),
+        || false,
+    )
 }
 
 /// Les synonymes d'un mot, ou de trois au plus ; `contexte` : le texte autour, qui en dit la langue.
 #[tauri::command(async)]
 pub fn synonymes(
+    app: AppHandle,
     etat: State<'_, Etat>,
     mot: String,
     contexte: String,
@@ -92,12 +111,12 @@ pub fn synonymes(
     if mot.trim().is_empty() || mot.chars().count() > MOT_MAXIMAL {
         return Err("choisis un à trois mots".to_owned());
     }
-    MOTEUR
-        .demander(
-            json!({ "cmd": "synonymes", "texte": mot, "contexte": contexte, "langue": langue }),
-            || false,
-        )
-        .map_err(|echec| dire(&etat, echec))
+    demander(
+        &app,
+        &etat,
+        json!({ "cmd": "synonymes", "texte": mot, "contexte": contexte, "langue": langue }),
+        || false,
+    )
 }
 
 /// Les options du conjugueur, sous les noms du moteur.
@@ -112,16 +131,21 @@ pub struct Options {
 
 /// Tous les temps d'un verbe, donné à l'infinitif ou conjugué ; à défaut, les verbes proches.
 #[tauri::command(async)]
-pub fn conjuguer(etat: State<'_, Etat>, verbe: String, options: Options) -> Result<Value, String> {
+pub fn conjuguer(
+    app: AppHandle,
+    etat: State<'_, Etat>,
+    verbe: String,
+    options: Options,
+) -> Result<Value, String> {
     if verbe.trim().is_empty() || verbe.chars().count() > MOT_MAXIMAL {
         return Err("écris un seul verbe".to_owned());
     }
-    MOTEUR
-        .demander(
-            json!({ "cmd": "conjuguer", "verbe": verbe, "options": options }),
-            || false,
-        )
-        .map_err(|echec| dire(&etat, echec))
+    demander(
+        &app,
+        &etat,
+        json!({ "cmd": "conjuguer", "verbe": verbe, "options": options }),
+        || false,
+    )
 }
 
 /// Le numéro de la dernière traduction demandée : la page retraduit à chaque pause, une nouvelle demande remplace celle
@@ -154,12 +178,12 @@ pub fn traduire(
         tache
     });
     let reglages = reglages_du_moteur(&etat.dossier);
-    let issue = MOTEUR
-        .demander(
-            json!({ "cmd": "traduire", "texte": texte, "de": langue, "registre": registre, "reglages": reglages }),
-            || TRADUCTION.load(Ordering::SeqCst) != numero || tache.as_ref().is_some_and(taches::Tache::annulee),
-        )
-        .map_err(|echec| dire(&etat, echec));
+    let issue = demander(
+        &app,
+        &etat,
+        json!({ "cmd": "traduire", "texte": texte, "de": langue, "registre": registre, "reglages": reglages }),
+        || TRADUCTION.load(Ordering::SeqCst) != numero || tache.as_ref().is_some_and(taches::Tache::annulee),
+    );
     if let Some(tache) = tache {
         tache.finir(match &issue {
             Ok(_) => Ok("texte traduit".to_owned()),
@@ -180,8 +204,10 @@ fn telechargements(etat: &Etat) -> PathBuf {
 
 /// Où en est le moteur sur ce PC, et ce qui reste à télécharger. Sans réseau.
 #[tauri::command(async)]
-pub fn etat_moteur(etat: State<'_, Etat>) -> Result<EtatMoteur, String> {
-    installation::etat(&telechargements(&etat))
+pub fn etat_moteur(app: AppHandle, etat: State<'_, Etat>) -> Result<EtatMoteur, String> {
+    let lu = installation::etat(&telechargements(&etat));
+    icone_moteur::apres_lecture(&app, lu.as_ref().is_ok_and(|moteur| moteur.pret));
+    lu
 }
 
 /// Télécharge et installe ce qui manque au moteur. Une tâche du socle : visible, et annulable.
@@ -199,6 +225,9 @@ pub fn installer_moteur(app: AppHandle, etat: State<'_, Etat>) -> Result<(), Str
         "moteur",
         issue.as_ref().map_or_else(String::as_str, String::as_str),
     );
+    if issue.is_ok() {
+        icone_moteur::apres_installation(&app);
+    }
     tache.finir(issue.clone());
     issue.map(|_| ())
 }

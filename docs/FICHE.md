@@ -28,6 +28,6 @@ jour quand l'appli change.
 | Prochaine version : objectif | une application utilisable sur le socle : fenêtre, correction, traduction, conjugaison, réglages, icône et reprise des données |
 | Non-objectifs | aucune règle ni fonction nouvelle pendant la refonte ; ni Linux ni macOS ; aucun service en ligne, aucune télémétrie |
 | Plateformes | Windows 11 et Windows 10 22H2 |
-| Budget | exe de 10 Mo au plus ; mémoire au repos de 600 Mo au plus, moteur et WebView2 compris (maquette : 591 Mo, 0.40.0 : 827 Mo) ; fenêtre ouverte en 2 s au plus |
+| Budget | exe de 10 Mo au plus ; mémoire au repos de 600 Mo au plus, moteur et WebView2 compris (maquette : 591 Mo, 0.40.0 : 827 Mo ; mesuré le 26/12/2026 : 508 Mo de mémoire de travail, le moteur arrêté après cinq minutes sans demande, contre 1 153 Mo après une correction et une traduction) ; fenêtre ouverte en 2 s au plus |
 
 La refonte et ses jalons : issue « Migration vers le socle ».

@@ -30,8 +30,10 @@ sont dans `docs/releases/`.
   variante d'anglais. Réglages et vocabulaire s'exportent dans un fichier et s'importent ; un fichier invalide ne change rien.
 - Les Paramètres règlent aussi la pause avant de relire et la couleur des soulignements, et montrent tes fautes récurrentes,
   avec la règle à retenir.
-- Laissée de côté cinq minutes, l'application arrête son moteur et rend sa mémoire. Il repart seul à la demande suivante, qui
-  prend alors quelques secondes.
+- L'icône près de l'horloge dit si le moteur est prêt, à installer ou en panne, et son menu mène à la correction, à la
+  traduction et à la conjugaison.
+- Laissée de côté cinq minutes, l'application arrête son moteur et rend sa mémoire. Il se réveille quand la fenêtre revient au
+  premier plan, et son démarrage est plus court d'un tiers.
 - L'accueil propose de rattacher à cette version le raccourci du Bureau et le démarrage avec Windows de la 0.41, qui visaient
   encore l'ancienne application.
 
