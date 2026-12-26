@@ -48,6 +48,10 @@ const TEMOINS = ["Les enfant jouent dehors.", "Ma sœur chante bien, elle a une 
 const original = fs.readFileSync(path.join(copie, MODELE));
 const [simple] = await corriger(TEMOINS);
 dire(simple.corrections.includes("enfants"), "avec le modèle, une faute simple est corrigée", simple.corrections.join(", "));
+// Un accent oublié passe devant un changement d'article ; un vrai désaccord garde l'autre article.
+const [accent, article] = await corriger(["Merci de votre patience, et désolé pour la gène.", "Prends la vol de dix heures."]);
+dire(accent.corrections[0] === "la gêne", "« la gène » → « la gêne », pas « le gène »", accent.corrections.join(", "));
+dire(article.corrections[0] === "le vol", "« la vol » → « le vol »", article.corrections.join(", "));
 
 const abimes = {
     absent: null,

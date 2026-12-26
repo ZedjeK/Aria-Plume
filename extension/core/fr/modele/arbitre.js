@@ -20,6 +20,7 @@
         inconnuRegle: 3,    // une proposition que les règles n'avaient pas
         proche: 4,          // une proposition de plus ne sort que si elle reste à cet écart de la meilleure
         groupeRang: 1,      // l'avance de la première version des règles, pour une alerte sur plusieurs mots
+        groupeArticle: 1.5, // ce que coûte une autre version quand un accent suffit à l'accord
         groupeInconnu: -6,  // un mot inconnu dans une version proposée
         tours: 3,           // relectures de la phrase corrigée
         voisine: 40,        // lettres : à moins, deux fautes trouvées ensemble attendent chacune leur tour
@@ -38,6 +39,7 @@
     const NORMES = /ppas_(?:relative|cod|combien|quel|pronominal|invariable|l_avant)|_COD_|homophone_courant|_c13_sens|quelque_quel|quoique|plutot|ballade|demi_accord|gn_nombre_|gn_vingt|__eleu_|cens[ée]_sens|personne_complement|toute_tout|quant_quand|qu_en_quand|repaire|sans_cent|pres_pret|près_prêt|envie_envi/;
     const JUGEES = new Set(["orthographe", "grammaire"]);
     const droite = (texte) => texte.replace(/’/g, "'");
+    const sansAccent = (texte) => texte.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
     const egal = (texte) => droite(texte).toLowerCase();
 
     const NOMBRE = { s: "singulier", p: "pluriel" };
@@ -273,11 +275,23 @@
             return out.sort((a, b) => b.ecart - a.ecart);
         }
 
+        /** Un article et son nom, « la gêne » : ont-ils un genre en commun ? */
+        function memeGenre(groupe) {
+            const genres = droite(groupe).split(/\s+/).map((mot, i) => new Set(getMorph(mot.toLowerCase()).filter((m) => (i ? /:N(?=[:/])/ : /:D(?=[:/])/).test(m))
+                .flatMap((m) => (/:e(?=[:/])/.test(m) ? ["m", "f"] : m.match(/(?<=:)[mf](?=[:/])/g) ?? []))));
+            return genres.length === 2 && [...genres[0]].some((g) => genres[1].has(g));
+        }
+
         // Une alerte sur plusieurs mots (« ma demandé » → « ma demandée ») : le modèle corrige ce groupe à son idée, un mot
-        // à la fois, puis la version dont tous les mots vont le mieux dans la phrase passe devant.
+        // à la fois, puis la version dont tous les mots vont le mieux dans la phrase passe devant. S'y ajoute
+        // celle où un accent suffit à l'accord : « la gène » → « la gêne », là où la règle n'a que « le gène ». On se trompe
+        // d'accent bien plus souvent que d'article.
         function reclasserGroupe(p, alerte) {
             const pose = (s) => p.local.slice(0, alerte.start) + s + p.local.slice(alerte.end);
             const autour = (mots, longueur) => mots.filter((m) => m.jeton.fin >= alerte.start - 1 && m.jeton.debut <= alerte.start + longueur + 1);
+            const accents = p.mots.filter((m) => !m.inconnu).flatMap((m) => m.gestes)
+                .filter((g) => g.debut >= alerte.start && g.fin <= alerte.end && sansAccent(g.texte) === sansAccent(p.local.slice(g.debut, g.fin)))
+                .map((g) => p.local.slice(alerte.start, g.debut) + g.texte + p.local.slice(g.fin, alerte.end)).filter(memeGenre);
             let sienne = p.local.slice(alerte.start, alerte.end);
             for (let tour = 0; tour < GROUPE_TOURS; tour++) {
                 const fin = alerte.start + sienne.length;
@@ -290,10 +304,11 @@
                 sienne = sienne.slice(0, geste.debut - alerte.start) + geste.texte + sienne.slice(geste.fin - alerte.start);
             }
             const ecrit = droite(p.local.slice(alerte.start, alerte.end));
-            const versions = [...new Set([...alerte.suggestions.slice(0, GROUPE_VERSIONS), sienne].map(droite))].filter((v) => v && v !== ecrit);
+            const versions = [...new Set([...alerte.suggestions.slice(0, GROUPE_VERSIONS), sienne, ...accents].map(droite))].filter((v) => v && v !== ecrit);
+            const miennes = new Set(accents.map(droite));
             const notees = versions.map((v, rang) => {
                 const mots = autour(lire(pose(v)), v.length);
-                return { v, score: mots.reduce((n, m) => n + (m.inconnu ? R.groupeInconnu : Math.max(m.garder, -12)), 0) - R.groupeRang * Math.min(rang, 1) };
+                return { v, score: mots.reduce((n, m) => n + (m.inconnu ? R.groupeInconnu : Math.max(m.garder, -12)), 0) - R.groupeRang * Math.min(rang, 1) - (accents.length && !miennes.has(v) ? R.groupeArticle : 0) };
             });
             const tete = notees.sort((a, b) => b.score - a.score).map((x) => x.v);
             alerte.suggestions = [...new Set([...tete, ...alerte.suggestions.map(droite)])].slice(0, 5);
