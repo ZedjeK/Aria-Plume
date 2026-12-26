@@ -1,20 +1,18 @@
 <!--
-  Page provisoire : corriger ou traduire un texte, pour éprouver le moteur. L'éditeur (issue 48) et les pages de
-  traduction et de conjugaison (issue 49) la remplaceront.
+  Le moteur et son installation, ce que l'ancienne version a laissé, et une traduction provisoire : les pages de traduction
+  et de conjugaison (issue 49) la remplaceront.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Bouton, Panneau, TacheEnCours, messageErreur, taches, type Identite } from 'aria-interface';
   import { proposition } from '../ancienne';
   import {
-    corriger,
     etatMoteur,
     installerMoteur,
     rattacherAncienne,
     restesAncienne,
     traduire,
     type EtatMoteur,
-    type Faute,
     type RestesAncienne,
   } from '../api';
   import { jouerGeste } from '../geste';
@@ -41,8 +39,6 @@
 
   let texte = $state('');
   let enCours = $state(false);
-  /** Les fautes du texte corrigé, tel qu'il était à la demande ; null tant que rien n'est corrigé. */
-  let fautes = $state<{ mot: string; faute: Faute }[] | null>(null);
   let traduction = $state('');
   const traductions = $derived(Object.values(taches).filter((t) => t.libelle === 'Traduction'));
 
@@ -100,18 +96,10 @@
 
   async function faire(geste: () => Promise<void>) {
     enCours = true;
-    fautes = null;
     traduction = '';
     await jouerGeste(geste, signaler, messageErreur);
     enCours = false;
   }
-
-  const lancerCorrection = () =>
-    faire(async () => {
-      const demande = texte;
-      const reponse = await corriger(demande, 'auto');
-      fautes = reponse.matches.map((faute) => ({ mot: demande.slice(faute.start, faute.end), faute }));
-    });
 
   const lancerTraduction = () =>
     faire(async () => {
@@ -164,33 +152,15 @@
 {/if}
 
 {#if moteur?.pret}
-  <Panneau titre="Ton texte" accentue>
-    <textarea bind:value={texte} rows="6" aria-label="Texte à corriger ou à traduire" placeholder="Écris ou colle ton texte."
+  <Panneau titre="Traduire un texte" accentue>
+    <textarea bind:value={texte} rows="6" aria-label="Texte à traduire" placeholder="Écris ou colle ton texte."
     ></textarea>
     <div class="actions">
-      <Bouton desactive={enCours || !texte.trim()} onclick={lancerTraduction}>Traduire</Bouton>
-      <Bouton genre="principal" desactive={enCours || !texte.trim()} onclick={lancerCorrection}>Corriger</Bouton>
+      <Bouton genre="principal" desactive={enCours || !texte.trim()} onclick={lancerTraduction}>Traduire</Bouton>
     </div>
     {#each traductions as tache (tache.id)}
       <TacheEnCours {tache} {signaler} />
     {/each}
-  </Panneau>
-{/if}
-
-{#if fautes}
-  <Panneau titre="Correction">
-    {#if fautes.length === 0}
-      <p>Aucune faute trouvée.</p>
-    {:else}
-      <ul>
-        {#each fautes as { mot, faute } (`${faute.start}-${faute.rule}`)}
-          <li>
-            <strong>{mot}</strong>{#if faute.suggestions.length}{' → '}{faute.suggestions.slice(0, 3).join(', ')}{/if}
-            <span class="discret">{faute.message}</span>
-          </li>
-        {/each}
-      </ul>
-    {/if}
   </Panneau>
 {/if}
 

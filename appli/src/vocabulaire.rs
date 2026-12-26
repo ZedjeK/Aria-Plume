@@ -21,11 +21,14 @@ const OCTETS_MAX: u64 = 5_000_000;
 
 /// Les réglages que les Paramètres changent un par un.
 const REGLABLES: &[&str] = &[
+    "colors",
+    "debounceMs",
     "disabledKinds",
     "englishDialect",
     "formalFrench",
     "repetitionDistance",
     "repetitions",
+    "trackMistakes",
     "translateRegister",
 ];
 
@@ -84,7 +87,7 @@ fn entrees(appli: &Objet, liste: Liste) -> Vec<Value> {
     }
 }
 
-fn enregistrer(dossier: &Dossier, changer: impl FnOnce(&mut Objet)) -> Result<(), String> {
+pub fn enregistrer(dossier: &Dossier, changer: impl FnOnce(&mut Objet)) -> Result<(), String> {
     Reglages::modifier(dossier, |reglages| changer(&mut reglages.appli))
         .map(|_| ())
         .map_err(|e| format!("rien n'a été enregistré : {e}"))
@@ -191,6 +194,38 @@ fn ajouter(dossier: &Dossier, liste: Liste, texte: &str, anglais: Option<&str>) 
         ));
     }
     Ok(ajout)
+}
+
+/// Ne signale plus une faute : ce mot, pour cette règle.
+fn ignorer(dossier: &Dossier, faute: &Value) -> Result<(), String> {
+    let mot = faute
+        .get("word")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    let lue = propres::ignoree(faute)
+        // Un mot ou une règle coupés ne correspondraient plus à rien.
+        .filter(|lue| !mot.is_empty() && lue["word"] == mot && lue["rule"] == faute["rule"])
+        .ok_or("cette faute ne peut pas être ignorée")?;
+    let mut pleine = false;
+    enregistrer(dossier, |appli| {
+        let mut gardees = entrees(appli, Liste::Ignores);
+        if gardees.contains(&lue) {
+            return;
+        }
+        gardees.push(lue);
+        pleine = gardees.len() > Liste::Ignores.maximum();
+        if !pleine {
+            appli.insert(Liste::Ignores.cle().to_owned(), Value::Array(gardees));
+        }
+    })?;
+    if pleine {
+        return Err(format!(
+            "la liste des fautes ignorées s'arrête à {} : retires-en dans Vocabulaire",
+            Liste::Ignores.maximum()
+        ));
+    }
+    Ok(())
 }
 
 fn retirer(dossier: &Dossier, liste: Liste, entree: &Value) -> Result<(), String> {
@@ -324,6 +359,12 @@ pub fn ajouter_vocabulaire(
         return Err("ce texte est trop long : rien n'a changé".to_owned());
     }
     ajouter(&etat.dossier, liste, &texte, anglais.as_deref())
+}
+
+/// Ignore une faute que la correction vient de signaler.
+#[tauri::command(async)]
+pub fn ignorer_faute(etat: State<'_, Etat>, faute: Value) -> Result<(), String> {
+    ignorer(&etat.dossier, &faute)
 }
 
 /// Retire une entrée d'une liste.
@@ -460,6 +501,42 @@ mod tests {
         let demesuree: String = (0..200_000).map(|n| format!("terme{n},")).collect();
         assert!(ajouter(&dossier, Liste::Gardes, &demesuree, None).is_err());
         assert_eq!(lire(&dossier, "keepTerms"), json!([]));
+    }
+
+    #[test]
+    fn une_faute_s_ignore_une_fois_et_se_tait_par_son_mot_et_sa_regle() {
+        let (_temp, dossier) = dossier("voc-ignorer");
+        let faute = json!({ "word": "nickel", "rule": "spelling", "kind": "orthographe" });
+        ignorer(&dossier, &faute).unwrap();
+        ignorer(&dossier, &faute).unwrap();
+        assert_eq!(lire(&dossier, "ignored"), json!([faute]));
+        for refusee in [
+            json!("nickel"),
+            json!({ "word": " ", "rule": "spelling" }),
+            json!({ "word": "nickel" }),
+            json!({ "word": "a".repeat(201), "rule": "spelling" }),
+        ] {
+            assert!(ignorer(&dossier, &refusee).is_err(), "{refusee}");
+        }
+        assert_eq!(lire(&dossier, "ignored"), json!([faute]));
+    }
+
+    #[test]
+    fn les_couleurs_et_le_delai_se_reglent_dans_leurs_bornes() {
+        let (_temp, dossier) = dossier("voc-couleurs");
+        assert_eq!(lire(&dossier, "debounceMs"), 500);
+        regler(&dossier, "debounceMs", &json!(50)).unwrap();
+        assert_eq!(lire(&dossier, "debounceMs"), 200);
+        regler(
+            &dossier,
+            "colors",
+            &json!({ "style": "#ABCDEF", "grammaire": "red;}" }),
+        )
+        .unwrap();
+        assert_eq!(
+            lire(&dossier, "colors"),
+            json!({ "orthographe": "#ff5c7a", "grammaire": "#ff8a1f", "style": "#abcdef" })
+        );
     }
 
     #[test]

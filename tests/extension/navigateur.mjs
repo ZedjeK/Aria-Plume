@@ -1,6 +1,7 @@
 // Pilote un navigateur Chromium du poste (Edge, Chrome, Chromium) avec l'extension chargée, par son protocole de
 // débogage, sans aucun paquet à installer. Profil jetable, sans fenêtre : le navigateur de l'utilisateur n'est pas touché.
 //     const nav = await ouvrir({ page: "<!doctype html>…" }); …; await nav.fermer();
+// Sans extension, pour l'interface de l'application : { extension: false, servir: (demande, reponse) => …, avant: "script" }.
 // NAVIGATEUR=<chemin de l'exe> pour en choisir un autre ; EXTENSION=<dossier> pour une autre version de l'extension 
 // FENETRE=1 pour le voir travailler.
 import { spawn } from "node:child_process";
@@ -33,13 +34,17 @@ export async function jusqua(essai, ms = 20000, pas = 100) {
     return null;
 }
 
-export async function ouvrir({ page }) {
+export async function ouvrir({ page, extension = true, servir = null, avant = "", taille = [1100, 900] }) {
     const exe = CONNUS.find((c) => c && fs.existsSync(c));
     if (!exe) {
         throw new Error("Aucun navigateur Chromium trouvé : donne son chemin dans NAVIGATEUR.");
     }
     const profil = fs.mkdtempSync(path.join(os.tmpdir(), "aria-plume-extension-"));
     const serveur = http.createServer((demande, reponse) => {
+        if (servir) {
+            servir(demande, reponse);
+            return;
+        }
         reponse.writeHead(200, { "content-type": "text/html; charset=utf-8" });
         reponse.end(page);
     });
@@ -47,7 +52,8 @@ export async function ouvrir({ page }) {
     const adresse = `http://127.0.0.1:${serveur.address().port}/`;
     const processus = spawn(exe, [
         ...(process.env.FENETRE ? [] : ["--headless=new"]), `--user-data-dir=${profil}`, "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
-        "--disable-sync", "--disable-background-networking", "--window-size=1100,900", `--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`, "about:blank",
+        "--disable-sync", "--disable-background-networking", `--window-size=${taille}`,
+        ...(extension ? [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`] : []), "about:blank",
     ], { stdio: ["ignore", "ignore", "pipe"] });
     let journal = "";
     processus.stderr.on("data", (d) => { journal += d; });
@@ -94,6 +100,10 @@ export async function ouvrir({ page }) {
     await dire("Runtime.enable");
     await dire("Page.enable");
     await dire("DOM.enable");
+    if (!extension) {
+        await dire("Emulation.setDeviceMetricsOverride", { width: taille[0], height: taille[1], deviceScaleFactor: 1, mobile: false });
+        await dire("Page.addScriptToEvaluateOnNewDocument", { source: avant });
+    }
     await dire("Page.navigate", { url: adresse });
 
     const evaluer = async (code, contextId = undefined, session = onglet) => {
@@ -104,8 +114,8 @@ export async function ouvrir({ page }) {
         return result.value;
     };
     // Le monde isolé du script de page : c'est lui qui voit les soulignements des zones éditables.
-    const monde = await jusqua(() => contextes.find((c) => c.auxData?.type === "isolated" && /^chrome-extension:/.test(c.origin)), 15000);
-    if (!monde) {
+    const monde = extension && await jusqua(() => contextes.find((c) => c.auxData?.type === "isolated" && /^chrome-extension:/.test(c.origin)), 15000);
+    if (extension && !monde) {
         throw new Error("L'extension ne s'est pas chargée dans la page.");
     }
     const dansExtension = (code) => evaluer(code, monde.id);
@@ -132,15 +142,16 @@ export async function ouvrir({ page }) {
         const q = model.content;
         return { x: (q[0] + q[4]) / 2, y: (q[1] + q[5]) / 2, haut: q[1] };
     }
-    async function cliquer({ x, y }, bouton = "left") {
+    async function cliquer({ x, y }, bouton = "left", fois = 1) {
         for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
-            await dire("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : bouton, buttons: type === "mousePressed" ? (bouton === "left" ? 1 : 2) : 0, clickCount: type === "mouseMoved" ? 0 : 1 });
+            await dire("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : bouton, buttons: type === "mousePressed" ? (bouton === "left" ? 1 : 2) : 0, clickCount: type === "mouseMoved" ? 0 : fois });
         }
     }
     const taper = (text) => dire("Input.insertText", { text });
-    async function touche(key, code, virtuel, modifiers = 0) {
+    // plus : { text } pour une touche qui écrit, { commands: ["undo"] } pour un raccourci du champ.
+    async function touche(key, code, virtuel, modifiers = 0, plus = {}) {
         for (const type of ["keyDown", "keyUp"]) {
-            await dire("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: virtuel, modifiers });
+            await dire("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: virtuel, modifiers, ...(type === "keyDown" ? plus : {}) });
         }
     }
 

@@ -15,6 +15,9 @@ const propres: Propres = {
   formalFrench: false,
   repetitionDistance: 30,
   repetitions: true,
+  colors: { orthographe: '#ff5c7a', grammaire: '#ff8a1f', style: '#5c8bff' },
+  debounceMs: 500,
+  trackMistakes: true,
   translateRegister: 'site',
 };
 const table = lignes(propres);

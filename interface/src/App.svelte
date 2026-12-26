@@ -9,6 +9,7 @@
   import type { EtatMoteur } from './api';
   import { pastilleMoteur } from './moteur';
   import Accueil from './pages/Accueil.svelte';
+  import Correction from './pages/Correction.svelte';
   import ReglagesPlume from './pages/ReglagesPlume.svelte';
   import Vocabulaire from './pages/Vocabulaire.svelte';
 
@@ -18,6 +19,7 @@
       titre: 'Travail',
       pages: [
         { id: 'accueil', titre: 'Accueil' },
+        { id: 'correction', titre: 'Correction', pleineHauteur: true, serree: true },
         { id: 'vocabulaire', titre: 'Vocabulaire' },
       ],
     },
@@ -44,10 +46,12 @@
   <ReglagesPlume {signaler} />
 {/snippet}
 
-<Fenetre {logo} {familles} {pastilles} {motif} parametres={reglagesDePlume}>
+<Fenetre {logo} {familles} {pastilles} {motif} accueil="correction" parametres={reglagesDePlume}>
   {#snippet contenu(page, outils)}
     {#if page === 'accueil'}
       <Accueil identite={outils.identite} signaler={outils.signaler} surMoteur={(etat) => (moteur = etat)} />
+    {:else if page === 'correction'}
+      <Correction {outils} surMoteur={(etat) => (moteur = etat)} />
     {:else if page === 'vocabulaire'}
       <Vocabulaire signaler={outils.signaler} />
     {/if}

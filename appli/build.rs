@@ -13,17 +13,22 @@ const ELEVEE_EN_PERMANENCE: bool = false;
 const COMMANDES_APPLI: &[&str] = &[
     "ajouter_vocabulaire",
     "corriger",
+    "effacer_recurrentes",
     "etat_moteur",
     "exporter_dictionnaire",
     "exporter_propres",
+    "ignorer_faute",
     "importer_dictionnaire",
     "importer_propres",
     "installer_moteur",
     "lire_propres",
+    "lire_recurrentes",
+    "noter_corrections",
     "rattacher_ancienne",
     "regler_propre",
     "restes_ancienne",
     "retirer_vocabulaire",
+    "synonymes",
     "traduire",
 ];
 

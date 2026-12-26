@@ -32,6 +32,8 @@ const travail = (id) => `hote-${id}`;
 
 const COMMANDES = {
     corriger: (d) => serviceAvec(d.reglages).check({ text: String(d.texte ?? ""), lang: d.langue ?? "auto", personal: true }),
+    // « contexte » : le texte autour du mot, qui dit sa langue mieux que lui.
+    synonymes: (d) => serviceAvec(d.reglages).synonyms({ word: d.texte, context: String(d.contexte ?? ""), hint: d.langue }),
     traduire: (d) => serviceAvec(d.reglages).translate({ text: String(d.texte ?? ""), from: d.de ?? "auto", jobId: travail(d.id) }),
 };
 

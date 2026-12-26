@@ -15,6 +15,13 @@ pub const LISTE_MAX: usize = 2000;
 const STATISTIQUES_MAX: usize = 200_000;
 const GENRES: &[&str] = &["orthographe", "grammaire", "style", "typographie"];
 
+/// Les couleurs d'origine des soulignements ; la typographie prend celle du style.
+const COULEURS: &[(&str, &str)] = &[
+    ("orthographe", "#ff5c7a"),
+    ("grammaire", "#ff8a1f"),
+    ("style", "#5c8bff"),
+];
+
 /// Les réglages d'une seule valeur.
 const SIMPLES: &[&str] = &[
     "liveEnabled",
@@ -64,6 +71,7 @@ pub fn a_montrer(appli: &Objet) -> Objet {
         "dictionary": [], "glossary": [], "keepTerms": [], "ignored": [],
         "disabledKinds": [], "formalFrench": false, "repetitions": true, "repetitionDistance": 30,
         "englishDialect": "american", "translateRegister": "site",
+        "debounceMs": 500, "trackMistakes": true, "colors": {},
     });
     let Value::Object(mut montres) = par_defaut else {
         return Objet::new();
@@ -71,6 +79,12 @@ pub fn a_montrer(appli: &Objet) -> Objet {
     for (cle, valeur) in &mut montres {
         if let Some(lue) = tri.appli.remove(cle) {
             *valeur = lue;
+        }
+    }
+    // Une couleur jamais choisie, ou illisible, garde celle d'origine.
+    if let Some(Value::Object(couleurs)) = montres.get_mut("colors") {
+        for (genre, origine) in COULEURS {
+            couleurs.entry(*genre).or_insert_with(|| Value::from(*origine));
         }
     }
     montres
@@ -268,7 +282,7 @@ fn traduction(valeur: &Value) -> Option<Value> {
 }
 
 /// Une faute ignorée : le mot et la règle ; un genre inconnu compte comme de la grammaire.
-fn ignoree(valeur: &Value) -> Option<Value> {
+pub fn ignoree(valeur: &Value) -> Option<Value> {
     let texte =
         |cle: &str| -> Option<String> { Some(valeur.get(cle)?.as_str()?.chars().take(200).collect()) };
     let genre = valeur.get("kind").and_then(|g| parmi(g, GENRES));
@@ -309,7 +323,7 @@ fn couleurs(valeur: &Value) -> Option<Value> {
     let mut gardees = Objet::new();
     for (genre, couleur) in valeur.as_object()? {
         if let Some(couleur) = couleur.as_str()
-            && ["orthographe", "grammaire", "style"].contains(&genre.as_str())
+            && COULEURS.iter().any(|(connu, _)| connu == genre)
             && couleur.len() == 7
             && couleur
                 .strip_prefix('#')

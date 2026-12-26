@@ -19,6 +19,8 @@ use crate::moteur::{Echec, MOTEUR};
 
 /// La plus longue demande acceptée de l'interface, en caractères.
 const TEXTE_MAXIMAL: usize = 200_000;
+/// Trois mots tiennent largement dedans.
+const MOT_MAXIMAL: usize = 80;
 
 fn verifier(texte: &str, langue: &str) -> Result<(), String> {
     if texte.chars().count() > TEXTE_MAXIMAL {
@@ -69,6 +71,26 @@ pub fn corriger(etat: State<'_, Etat>, texte: String, langue: String) -> Result<
     MOTEUR
         .demander(
             json!({ "cmd": "corriger", "texte": texte, "langue": langue, "reglages": reglages }),
+            || false,
+        )
+        .map_err(|echec| dire(&etat, echec))
+}
+
+/// Les synonymes d'un mot, ou de trois au plus ; `contexte` : le texte autour, qui en dit la langue.
+#[tauri::command(async)]
+pub fn synonymes(
+    etat: State<'_, Etat>,
+    mot: String,
+    contexte: String,
+    langue: String,
+) -> Result<Value, String> {
+    verifier(&contexte, &langue)?;
+    if mot.trim().is_empty() || mot.chars().count() > MOT_MAXIMAL {
+        return Err("choisis un à trois mots".to_owned());
+    }
+    MOTEUR
+        .demander(
+            json!({ "cmd": "synonymes", "texte": mot, "contexte": contexte, "langue": langue }),
             || false,
         )
         .map_err(|echec| dire(&etat, echec))

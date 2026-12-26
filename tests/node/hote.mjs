@@ -104,6 +104,13 @@ try {
     const traduction = await demander("traduire", { texte: "Le pare-feu bloque les connexions entrantes." }).reponse;
     verifier("une traduction est servie", /firewall/i.test(traduction.result?.text ?? ""), traduction.error ?? traduction.result?.text);
 
+    const proches = async (texte, contexte) => (await demander("synonymes", { texte, contexte, langue: "auto" }).reponse).result;
+    const rapides = await proches("rapides", "Les serveurs sont rapides ce matin.");
+    verifier("les synonymes suivent l'accord et la langue de la phrase",
+        rapides?.lang === "fr" && rapides.groups.some((g) => g.words.includes("véloces")) && (await proches("quick", "The quick brown fox jumps over the dog."))?.lang === "en",
+        JSON.stringify(rapides?.groups?.[0]?.words?.slice(0, 5)));
+    verifier("un mot sans synonyme rend une liste vide", (await proches("zorblax", "Le zorblax tourne."))?.groups?.length === 0);
+
     const inconnue = await demander("toString").reponse;
     verifier("une commande inconnue est refusée", inconnue.ok === false && /inconnue/.test(inconnue.error));
 

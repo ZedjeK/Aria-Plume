@@ -10,6 +10,7 @@ mod commandes;
 mod installation;
 mod moteur;
 mod propres;
+mod recurrentes;
 mod reprise;
 mod transition;
 mod vocabulaire;
@@ -37,7 +38,10 @@ const IDENTITE: Identite = Identite {
 /// Les lignes de l'appli dans le menu de l'icône de notification (appli en arrière-plan). À adapter : « Agir sans
 /// ouvrir » (`EntreeMenu::agir`, fait par `Appli::sur_menu`) et « Aller à » (`EntreeMenu::aller_a`, une page de
 /// l'interface). Voir socle/LISEZ-MOI.md du modèle, « Icône de notification : état et menu ».
-const MENU_ICONE: &[EntreeMenu] = &[EntreeMenu::aller_a("accueil", "Accueil")];
+const MENU_ICONE: &[EntreeMenu] = &[
+    EntreeMenu::aller_a("correction", "Correction"),
+    EntreeMenu::aller_a("accueil", "Accueil"),
+];
 
 // L'état de l'icône de notification, lui, vient de l'appli : à chaque changement de son métier (un service démarre,
 // s'arrête, demande attention), elle appelle `fenetre::icone::changer`. Sans cet appel, l'icône reste délavée sur
@@ -53,10 +57,15 @@ fn main() {
             commandes::installer_moteur,
             commandes::rattacher_ancienne,
             commandes::restes_ancienne,
+            commandes::synonymes,
             commandes::traduire,
+            recurrentes::effacer_recurrentes,
+            recurrentes::lire_recurrentes,
+            recurrentes::noter_corrections,
             vocabulaire::ajouter_vocabulaire,
             vocabulaire::exporter_dictionnaire,
             vocabulaire::exporter_propres,
+            vocabulaire::ignorer_faute,
             vocabulaire::importer_dictionnaire,
             vocabulaire::importer_propres,
             vocabulaire::lire_propres,

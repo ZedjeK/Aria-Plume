@@ -10,6 +10,7 @@ export interface Faute {
   message: string;
   suggestions: string[];
   rule: string;
+  kind: Genre;
 }
 
 export interface Correction {
@@ -49,6 +50,26 @@ export type Langue = 'auto' | 'fr' | 'en';
 export const corriger = (texte: string, langue: Langue): Promise<Correction> =>
   invoke<Correction>('corriger', { texte, langue });
 
+/** Des synonymes de même nature (« verbe », « adjectif, nom »). */
+export interface GroupeDeSynonymes {
+  pos: string;
+  words: string[];
+}
+
+export interface Synonymes {
+  word: string;
+  /** Le mot du dictionnaire, quand le texte en a une forme accordée. */
+  lemma?: string | undefined;
+  /** Vrai quand les synonymes n'ont pas pu être accordés comme le mot. */
+  base?: boolean | undefined;
+  groups: GroupeDeSynonymes[];
+  lang: 'fr' | 'en';
+}
+
+/** Les synonymes d'un à trois mots ; `contexte` : le texte autour, qui en dit la langue. */
+export const synonymes = (mot: string, contexte: string, langue: Langue): Promise<Synonymes> =>
+  invoke<Synonymes>('synonymes', { mot, contexte, langue });
+
 /** La traduction dans l'autre langue ; « annulée » si sa tâche a été annulée. */
 export const traduire = (texte: string, langue: Langue): Promise<Traduction> =>
   invoke<Traduction>('traduire', { texte, langue });
@@ -80,18 +101,28 @@ export type Genre = 'orthographe' | 'grammaire' | 'style' | 'typographie';
 export type Registre = 'site' | 'tu' | 'vous' | 'libre';
 export type Anglais = 'american' | 'british' | 'canadian' | 'australian' | 'indian';
 
+/** Les couleurs des soulignements, en « #rrggbb » ; la typographie prend celle du style. */
+export type Couleurs = Record<'orthographe' | 'grammaire' | 'style', string>;
+
 /** Les réglages de l'appli que la fenêtre change un par un. */
 export interface Reglables {
+  /** Une couleur absente reprend celle d'origine. */
+  colors: Partial<Couleurs>;
+  /** La pause attendue avant de relire, en millisecondes. */
+  debounceMs: number;
   disabledKinds: Genre[];
   englishDialect: Anglais;
   formalFrench: boolean;
   repetitionDistance: number;
   repetitions: boolean;
+  /** Compter les corrections acceptées. */
+  trackMistakes: boolean;
   translateRegister: Registre;
 }
 
 /** Le vocabulaire et les réglages propres à l'appli, complets, sous les noms du moteur et de l'extension. */
 export interface Propres extends Reglables {
+  colors: Couleurs;
   dictionary: string[];
   glossary: Traduit[];
   keepTerms: string[];
@@ -120,6 +151,27 @@ export const reglerPropre = <C extends keyof Reglables>(cle: C, valeur: Reglable
 /** `anglais` : la traduction, pour le glossaire. */
 export const ajouterVocabulaire = (liste: Liste, texte: string, anglais: string | null = null): Promise<Ajout> =>
   invoke<Ajout>('ajouter_vocabulaire', { liste, texte, anglais });
+
+/** Ne signale plus ce mot pour cette règle ; la page Vocabulaire le garde, et sait l'en retirer. */
+export const ignorerFaute = (faute: Ignoree): Promise<void> => invoke<void>('ignorer_faute', { faute });
+
+/** Une correction acceptée, dans sa famille de fautes (`recurrentes.ts`). */
+export interface Acceptee {
+  famille: string;
+  mot: string;
+  correction: string;
+}
+
+/** Les corrections comptées, par famille, telles que `reglages.json` les garde. */
+export interface Recurrentes {
+  familles: unknown;
+  depuis: string | null;
+}
+
+export const noterCorrections = (acceptees: Acceptee[]): Promise<void> =>
+  invoke<void>('noter_corrections', { acceptees, quand: new Date().toISOString() });
+export const lireRecurrentes = (): Promise<Recurrentes> => invoke<Recurrentes>('lire_recurrentes');
+export const effacerRecurrentes = (): Promise<void> => invoke<void>('effacer_recurrentes');
 
 export const retirerVocabulaire = (liste: Liste, entree: string | Traduit | Ignoree): Promise<void> =>
   invoke<void>('retirer_vocabulaire', { liste, entree });

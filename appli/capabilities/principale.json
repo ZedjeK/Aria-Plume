@@ -5,17 +5,22 @@
   "permissions": [
     "allow-ajouter-vocabulaire",
     "allow-corriger",
+    "allow-effacer-recurrentes",
     "allow-etat-moteur",
     "allow-exporter-dictionnaire",
     "allow-exporter-propres",
+    "allow-ignorer-faute",
     "allow-importer-dictionnaire",
     "allow-importer-propres",
     "allow-installer-moteur",
     "allow-lire-propres",
+    "allow-lire-recurrentes",
+    "allow-noter-corrections",
     "allow-rattacher-ancienne",
     "allow-regler-propre",
     "allow-restes-ancienne",
     "allow-retirer-vocabulaire",
+    "allow-synonymes",
     "allow-traduire"
   ]
 }
