@@ -119,18 +119,21 @@
             }).slice(0, FUSIONS);
         }
 
-        function morceau(jetons) {
+        function morceau(jetons, aCorriger) {
             const ts = jetons.map(typeDe);
             const places = jetons.map((jeton, i) => ({
-                formes: formes(ts[i]),
+                formes: ts[i].inconnu && !aCorriger(jeton) ? [] : formes(ts[i]),
                 fusions: fusions(jetons, ts, i),
                 supprimable: SUPPRIMABLES.has(jeton.bas) || (i > 0 && jetons[i - 1].bas === jeton.bas),
             }));
             return { jetons, types: ts, casse: jetons.map((jeton) => casse(jeton.mot)), places };
         }
 
-        /** Le texte en morceaux d'une à quelques phrases, sans jamais mêler deux lignes. */
-        function preparer(texte) {
+        /**
+         * Le texte en morceaux d'une à quelques phrases, sans jamais mêler deux lignes. aCorriger(jeton) : un mot inconnu
+         * que les règles signalent ; les autres (noms propres, marques) n'ont pas de proposition, longues à chercher.
+         */
+        function preparer(texte, aCorriger = () => true) {
             const out = [];
             let courant = [];
             let phrase = [];
@@ -164,7 +167,7 @@
             });
             finir();
             vider();
-            return out.map(morceau);
+            return out.map((jetonsDuMorceau) => morceau(jetonsDuMorceau, aCorriger));
         }
 
         // La majuscule du mot écrit passe à la forme proposée.

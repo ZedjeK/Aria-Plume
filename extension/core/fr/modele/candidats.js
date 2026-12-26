@@ -38,17 +38,55 @@
     const INSERTIONS = ["de", "d'", "à", "le", "la", "l'", "les", "un", "une", "des", "du", "au", "en", "que", "qu'", "qui", "ne", "n'", "pas", "se", "s'", "est", "a", "et", "y", "il", "elle", "je", "j'", "tu", "on", "nous", "vous", "ce", "c'", "sur", "dans", "pour", "plus", "me", "m'", "te", "t'", "être", "avoir", "par", "avec", "ou", "ils", "sont", "ont", "ai", "si", "tout", "fait"];
     const SUPPRIMABLES = new Set([...INSERTIONS, "aussi", "très", "mais", "donc", "aux", "leur", "lui", "mon", "son", "ça", "bien"]);
 
-    // Le son approché d'un mot : deux formes de même son se confondent bien plus souvent.
+    // Le son approché d'un mot : deux formes de même son se confondent bien plus souvent. « petit » et « petite » ne
+    // sonnent pas pareil, « petite » et « petites » si. muetEnt : verbe à la 3e personne du pluriel (« aiment »).
+    const SONS_ENTIERS = new Map(Object.entries({ est: "E", es: "E", et: "E", ai: "E", eu: "u", eus: "u", eut: "u", un: "I", il: "il", ils: "il", femme: "fam", femmes: "fam", sept: "sEt°", hier: "iEr", enfer: "Afer", hiver: "ivEr", hivers: "ivEr" }));
+    // Les graphies d'un même son, dans l'ordre ; « ß » tient lieu du s qui ne sonne jamais z.
+    const SONS = [
+        [/[’']/g, ""], [/[œæ]/g, "e"], [/ph/g, "f"], [/sc(?=[eiyéèê])|ç|c(?=[eiyéèêë])|ss/g, "ß"], [/ch|sh/g, "S"], [/th/g, "t"], [/h/g, ""], [/qu|q|c/g, "k"],
+        [/ge(?=[aoâôu])/g, "j"], [/gu(?=[eiyéèê])/g, "G"], [/g(?=[eiyéèê])/g, "j"], [/G/g, "g"], [/x(?=.)/g, "ks"],
+        [/eau|au|ô/g, "o"], [/ou|où/g, "U"], [/oi|oî/g, "wa"], [/aî/g, "E"], [/eu/g, "2"], [/(?:ai|ei)(?![nm](?![aeiouyéèê°]))/g, "E"], [/[éèêë]/g, "E"],
+        [/(?:ain|ein|in|un|yn|aim|im|ym)(?![aeiouyEUwnm2°])/g, "I"], [/(?:en|an|em|am)(?![aeiouyEUwnm2°])/g, "A"], [/(?:on|om)(?![aeiouyEUwnm2°])/g, "O"], [/([AIO])[gk]$/, "$1"],
+        [/([aeiouyEUIAO2])s(?=[aeiouyEUIAO2°])/g, "$1z"], [/ß/g, "s"], [/ill/g, "y"], [/y/g, "i"], [/[âà]/g, "a"], [/[îï]/g, "i"], [/[ûùü]/g, "u"], [/e/g, "E"], [/([^°])\1+/g, "$1"], [/([lrfkmbgvj])°$/, "$1"],
+    ];
+    const SONS_GARDES = 60000;
+    const sonsConnus = new Map();
     function son(mot, muetEnt = false) {
-        let s = mot.toLowerCase().replace(/[’']/g, "").replace(/œ/g, "e").replace(/æ/g, "e");
-        s = muetEnt ? s.replace(/(?:e|aie?)nt$/, (f) => (f.length > 3 ? "ai" : "")) : s;
-        s = s.replace(/(?:er|ez|ée?s?|ais?|ait|aient|et|è|ê[st]?|aies?)$/, "E").replace(/(?:es|e|s|t|d|x|z|p|ds|ts|ps)+$/, (f, i) => (i > 0 ? "" : f));
-        s = s.replace(/h/g, (f, i) => (/[cpst]/.test(s[i - 1] ?? "") ? "h" : "")).replace(/ph/g, "f").replace(/ch|sh/g, "S").replace(/th/g, "t").replace(/sc(?=[eiéèy])/g, "s");
-        s = s.replace(/eau|au|ô/g, "o").replace(/ou|où/g, "U").replace(/oi|oî/g, "wa").replace(/eu/g, "2").replace(/(?:ai|ei)(?!n(?![aeiouyéèê])|m(?![aeiouyéèê]))/g, "E").replace(/[éèêë]/g, "E");
-        s = s.replace(/(?:ain|ein|in|un|yn|im|ym|aim)(?![aeiouyEUw2n])/g, "I").replace(/(?:en|an|em|am)(?![aeiouyEUw2nm])/g, "A").replace(/(?:on|om)(?![aeiouyEUw2nm])/g, "O");
-        s = s.replace(/qu|q/g, "k").replace(/c(?=[eiyE2I])/g, "s").replace(/ç/g, "s").replace(/c/g, "k").replace(/ge(?=[aoUOA])/g, "j").replace(/g(?=[eiyE2I])/g, "j").replace(/gu(?=[eiyE2I])/g, "g");
-        s = s.replace(/([aeiouyEUIAO2])s(?=[aeiouyEUIAO2])/g, "$1z").replace(/ill/g, "y").replace(/y/g, "i").replace(/[âà]/g, "a").replace(/[îï]/g, "i").replace(/[ûùü]/g, "u").replace(/x/g, "ks").replace(/(.)\1+/g, "$1");
-        return s;
+        const cle = muetEnt ? `${mot}!` : mot;
+        let entendu = sonsConnus.get(cle);
+        if (entendu === undefined) {
+            entendu = ecouter(mot, muetEnt);
+            if (sonsConnus.size >= SONS_GARDES) {
+                sonsConnus.clear();
+            }
+            sonsConnus.set(cle, entendu);
+        }
+        return entendu;
+    }
+    function ecouter(mot, muetEnt) {
+        let s = mot.toLowerCase();
+        const entier = SONS_ENTIERS.get(s);
+        if (entier) {
+            return entier;
+        }
+        if (/^(?:[^aeiouy]|qu)e$/.test(s)) {
+            s = `${s}u`;                                        // le, de, que
+        } else if (/^[^aeiouy]es$/.test(s)) {
+            s = s.replace(/es$/, "é");                          // les, des
+        } else if (muetEnt) {
+            s = s.replace(/aient$/, "é").replace(/ent$/, "e");
+        }
+        if (/(?:..er|ez|ée?s?|ais?|ait|aient|et|è|ê[st]?|aies?)$/.test(s) && s !== "cher") {
+            s = s.replace(/(?:er|ez|ée?s?|ais?|ait|aient|et|è|ê[st]?|aies?)$/, "é");
+        } else if (/[^aeiouyéèêîïôûùà]es?$/.test(s)) {
+            s = s.replace(/es?$/, "e°");                        // la consonne d'avant s'entend
+        } else {
+            s = s.replace(/([aeiouyéîïû])es?$/, "$1").replace(/[stdxzp]+$/, (f, i) => (i > 0 ? "" : f));
+        }
+        for (const [graphie, valeur] of SONS) {
+            s = s.replace(graphie, valeur);
+        }
+        return s.replace(/E°$/, "°").replace(/([lrfkmbgvj])°$/, "$1");
     }
 
     /** Découpe un texte : [{ mot, bas, debut, fin, genre }] ; genre : "mot", "nombre", "signe" ou "ligne". */

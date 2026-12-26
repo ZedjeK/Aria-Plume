@@ -857,6 +857,20 @@ function hyphenatedSuggestions(word, context) {
     return [...new Set([...whole, ...known])].filter((form) => form !== word).slice(0, MAX_SUGGESTIONS);
 }
 
+// Les suggestions de Grammalecte, longues à chercher et les mêmes dans toutes les phrases.
+const nativeCache = new Map();
+function nativeSuggestions(word) {
+    let list = nativeCache.get(word);
+    if (!list) {
+        list = [...spellChecker.suggest(word, MAX_SUGGESTIONS + 5)].flat().map((w) => w.replace(/’/g, "'"));
+        if (nativeCache.size >= SUGGESTION_CACHE_MAX) {
+            nativeCache.clear();
+        }
+        nativeCache.set(word, list);
+    }
+    return list;
+}
+
 // noteCosts : reçoit les propositions et leur coût quand elles viennent des retouches, pas d'une forme sûre.
 function computeSpellSuggestions(word, context = {}, noteCosts = null) {
     const known = COMMON_MISSPELLINGS[word.toLowerCase()];
@@ -875,7 +889,7 @@ function computeSpellSuggestions(word, context = {}, noteCosts = null) {
     }
     const barbarism = barbarismSuggestions(word);
     // Apostrophe droite, comme les retouches : « quoiqu’il » et « quoiqu'il » ne font qu'une suggestion.
-    const native = [...spellChecker.suggest(word, MAX_SUGGESTIONS + 5)].flat().map((w) => w.replace(/’/g, "'"));
+    const native = nativeSuggestions(word);
     let scored = [];
     if (word.length <= 25 && editCandidatesBudget > 0) {
         editCandidatesBudget--;
@@ -2922,7 +2936,7 @@ function loadModel() {
                 isValid: (word) => spellChecker.isValid(word), getMorph: (word) => spellChecker.getMorph(word), commonness, candidats: candidates,
                 estForme: (word) => spellChecker.oMainDic.lookup(word), proposer: (word) => modelProposals(word, candidates),
             }, network.vocabulaires);
-            languageModel = { network, preparation, arbiter: Arbitre.create(preparation, { getMorph: (word) => spellChecker.getMorph(word) }) };
+            languageModel = Arbitre.create(preparation, network, { getMorph: (word) => spellChecker.getMorph(word) });
         } catch (error) {
             console.warn("Modèle de langue français non chargé :", error?.message ?? error);
         }
@@ -4327,9 +4341,7 @@ function check(text, formal = false, repetitionDistance = 0) {
     if (model) {
         editCandidatesBudget = MAX_EDIT_CANDIDATES_WORDS;
         nearBudget = MAX_EDIT_CANDIDATES_WORDS;
-        const pieces = model.preparation.preparer(text);
-        const notes = pieces.map((piece) => model.network.noter(piece, model.preparation));
-        return { matches: model.arbiter.reunir(text, matches, pieces, notes, vetoed), ms: performance.now() - start };
+        return { matches: model.reunir(text, matches, vetoed), ms: performance.now() - start };
     }
     return { matches, ms: performance.now() - start };
 }
