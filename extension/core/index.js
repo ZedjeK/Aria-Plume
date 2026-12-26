@@ -217,8 +217,9 @@ export function createAria(platform, { models = PATHS.models } = {}) {
     const FEMININE_SPEAKER = /\b(?:I['’]m|I\s+am|as)\s+(?:a|an|the|your|his|her|their|my\s+\w+['’]s)\s+(?:\w+\s+)?(?:woman|girl|mother|mom|mum|wife|sister|daughter|aunt|grandmother|grandma|lady|actress|waitress|queen|princess|bride|girlfriend|niece|nun|businesswoman|policewoman|hostess|stewardess)\b|\b(?:I['’]m|I\s+am)\s+(?:pregnant|a\s+mother|a\s+mom)\b/i;
     const FIRST_PERSON = /\b(?:I|I['’]m|I['’]ve|I['’]ll|I['’]d|me|myself)\b/;
     // Relecture du français produit par le modèle : seulement des fautes de grammaire sûres
-    // (accords surtout), jamais l'orthographe (noms propres, marques) ni le style.
-    const PROOFREAD_SKIP = /maj|capital|typo|neg|pleo|repet|style|apos|esp|nbsp|virg|ponct|eleu|registre/i;
+    // (accords surtout), jamais l'orthographe (noms propres, marques) ni le style, ni ce que seul le modèle de langue
+    // voit : il a appris les fautes des gens, pas celles d'un traducteur.
+    const PROOFREAD_SKIP = /maj|capital|typo|neg|pleo|repet|style|apos|esp|nbsp|virg|ponct|eleu|registre|aria_modele/i;
     async function proofread(output, lang) {
         const client = await getChecker(lang);
         const { clean, toOriginal } = prepareText(output);
