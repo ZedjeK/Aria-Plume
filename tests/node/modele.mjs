@@ -8,6 +8,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const EXTENSION = fileURLToPath(new URL("../../extension/", import.meta.url));
 const MODELE = path.join("data", "modele-fr.bin");
+if (!fs.existsSync(path.join(EXTENSION, MODELE))) {
+    console.log("Pas de modèle dans extension/data : rien à essayer, les règles travaillent seules.");
+    process.exit(0);
+}
 let echecs = 0;
 function dire(bon, quoi, detail = "") {
     echecs += bon ? 0 : 1;
