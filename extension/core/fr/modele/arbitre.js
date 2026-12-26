@@ -9,7 +9,10 @@
     // Écarts en logarithme de probabilité : 1 ≈ 2,7 fois plus probable, 3 ≈ 20 fois.
     const REGLAGES = {
         ajouter: -0.5,      // une faute que seul le modèle voit, quand le mot écrit et le mot attendu s'entendent pareil
+        sobre: 1.5,         // le même écart, dans un texte où rien d'autre n'est faux : l'auteur fait peu de fautes
+        densite: 60,        // une faute pour autant de mots, et le texte n'est plus sobre
         audible: 1.5,       // la même, quand ils ne sonnent pas pareil : on se trompe moins souvent à l'oreille
+        nette: 0.7,         // un mot inconnu compte comme une faute quand le modèle voit bien lequel était voulu
         doute: 1,           // une alerte des règles contredite d'autant se rejuge une fois les autres fautes corrigées…
         veto: 5,            // … et ne sort pas si le modèle la contredit alors d'autant
         muette: 0.2,        // une alerte sans proposition ne sort que si le modèle doute du mot écrit
@@ -19,6 +22,8 @@
         tours: 3,           // relectures de la phrase corrigée
         voisine: 40,        // lettres : à moins, deux fautes trouvées ensemble attendent chacune leur tour
         doubler: 1.5,       // un petit mot oublié ou de trop
+        fusion: 0.5,        // deux mots pour un (« plus tôt », « plutôt »)
+        nombreLibre: 1.5,   // le pluriel d'un nom que rien n'accorde : « Décisions : », « un local à vélos »
     };
     const MORCEAUX_GARDES = 1000;
     const MOTS_PAR_VERIFICATION = 8000;     // au-delà, les règles travaillent seules sur la fin du texte
@@ -218,25 +223,44 @@
             return { start: debut + ecart, end: fin + ecart };
         }
 
-        /** L'écart demandé pour signaler une faute que les règles n'ont pas vue. */
-        function demande(ecrit, geste) {
-            if (geste.sorte >= SORTE.insertion) {
-                return R.ajouter + R.doubler;
+        // Un nom dont seul le nombre change, sans déterminant, nombre ni adjectif devant : les deux se disent souvent.
+        function nombreLibre(mots, i, geste) {
+            const morphs = getMorph(mots[i].jeton.mot);
+            if (geste.sorte !== SORTE.flexionSon || !morphs.length || !morphs.every((m) => /:N:/.test(m))) {
+                return false;
             }
-            const muet = geste.sorte === SORTE.flexionSon || son(ecrit) === son(geste.texte);
-            return R.ajouter + (muet ? 0 : R.audible);
+            const avant = mots[i - 1]?.jeton;
+            return !avant || avant.genre === "signe" || (avant.genre === "mot" && !getMorph(avant.mot).some((m) => /:(?:D|A)(?=[:/])/.test(m)));
+        }
+
+        /** L'écart demandé pour signaler une faute que les règles n'ont pas vue. */
+        function demande(mots, i, geste, ajouter) {
+            if (geste.sorte >= SORTE.insertion) {
+                return ajouter + R.doubler;
+            }
+            if (geste.sorte === SORTE.fusion) {
+                return ajouter + R.fusion;
+            }
+            const muet = geste.sorte === SORTE.flexionSon || son(mots[i].jeton.mot) === son(geste.texte);
+            return ajouter + (muet ? 0 : R.audible) + (nombreLibre(mots, i, geste) ? R.nombreLibre : 0);
+        }
+
+        // Au milieu de mots inconnus (« Looks good to me », « git commit ») : une citation, pas du français.
+        function cite(mots, i) {
+            const voisins = [i - 2, i - 1, i + 1, i + 2].map((k) => mots[k]).filter((m) => m?.jeton.genre === "mot");
+            return voisins.filter((m) => m.inconnu).length * 2 > voisins.length;
         }
 
         /** Les fautes que le modèle voit dans ce texte : [{ start, end, ecart, geste, suggestions }], les plus sûres d'abord. */
-        function fautes(mots) {
+        function fautes(mots, ajouter) {
             const out = [];
-            for (const mot of mots) {
+            for (const [i, mot] of mots.entries()) {
                 const [premier] = mot.gestes;
-                if (!premier || mot.inconnu) {
+                if (!premier || mot.inconnu || cite(mots, i)) {
                     continue;
                 }
                 const ecart = premier.note - mot.garder;
-                if (ecart >= demande(mot.jeton.mot, premier)) {
+                if (ecart >= demande(mots, i, premier, ajouter)) {
                     const memes = mot.gestes.filter((g) => g.debut === premier.debut && g.fin === premier.fin && (g === premier || (g.sorte < SORTE.insertion && g.note > premier.note - R.proche)));
                     out.push({ start: premier.debut, end: premier.fin, ecart, geste: premier, suggestions: memes.slice(0, 5).map((g) => g.texte) });
                 }
@@ -283,10 +307,16 @@
             }
             // Une faute en cache une autre, ou en fait voir une qui n'existe pas (« Les retours accepté » : retours, ou
             // accepté ?). La plus sûre est corrigée d'abord, puis la phrase corrigée se relit.
+            const sures = () => out.filter((m) => m.kind === "grammaire" || (m.kind === "orthographe" && nette(m))).length;
+            const nette = (alerte) => mots.some((m) => m.inconnu && m.jeton.debut < alerte.end && m.jeton.fin > alerte.start && m.gestes[0]?.note > -R.nette);
+            let ajouter = R.sobre;
             const libre = (f) => !out.some((m) => JUGEES.has(m.kind) && occupe(m, f)) && !epargnes.some((m) => occupe(m, f));
             for (let tour = 0; tour < R.tours; tour++) {
+                if (sures() * R.densite >= mots.length && out.length) {
+                    ajouter = R.ajouter;
+                }
                 const { texte: corrige, zones } = poser(texte, posees);
-                const trouvees = fautes(posees.length ? lire(corrige) : mots);
+                const trouvees = fautes(posees.length ? lire(corrige) : mots, ajouter);
                 let nouvelles = 0;
                 const prises = [];
                 for (const f of trouvees) {
