@@ -39,6 +39,9 @@ sont dans `docs/releases/`.
   avec la phrase (« La convention a été renouvèlé » donne « renouvelée »).
 - Une phrase juste après correction est moins souvent soulignée à nouveau : « Celles que tu m'as prêtées » et « Chacun a
   son avis » ne le sont plus.
+- Elle s'appuie aussi sur un petit modèle de langue, qui lit toute la phrase et choisit le mot qui y va : « désolé pour la
+  gène » donne « la gêne », plus « le gène ». Il arrive avec le moteur et tourne sur ton PC : aucun texte n'en sort.
+- Elle relit mieux les espaces, les majuscules et la ponctuation, et laisse tranquilles les messages écrits sans majuscules.
 - Elle retrouve les mots collés (« Avezvous » devient « Avez-vous ») et le trait d'union oublié (« Coupe la en deux »
   devient « Coupe-la en deux »).
 

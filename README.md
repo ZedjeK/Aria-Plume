@@ -213,8 +213,9 @@ extension/
 │   ├── fr/
 │   │   ├── worker.js           # Grammalecte : suggestions améliorées, accords complets, synonymes, conjugaison, répétitions
 │   │   ├── homophones.js       # règles d'Aria : homophones, participes, concordance, registre… et outils communs
-│   │   └── familles/           # règles d'Aria rangées par famille, un fichier chacune : accords, conjugaison,
-│   │                           # homophones, participes, précision
+│   │   ├── familles/           # règles d'Aria rangées par famille, un fichier chacune : accords, conjugaison,
+│   │   │                       # homophones, participes, précision, typographie
+│   │   └── modele/             # modèle de langue : lit la phrase, départage et complète les règles
 │   ├── en/
 │   │   ├── worker.js           # Harper
 │   │   ├── rules.js            # règles anglaises d'Aria (then/than, your/you're, its/it's…)
@@ -233,12 +234,13 @@ extension/
 ├── options/                    # page de réglages
 ├── test/                       # banc d'essai
 ├── icons/                      # logo (SVG) et icônes de l'extension
-├── data/                       # thésaurus anglais tiré de WordNet et sa licence
+├── data/                       # thésaurus anglais tiré de WordNet et sa licence, modèle de langue français
 ├── engines/                    # Grammalecte (et son thésaurus), Harper, Bergamot (tiers, non modifiés)
 └── models/                     # modèles de traduction Mozilla (gzip) et leurs empreintes
 app/                            # application de bureau (Electron) : fenêtre, raccourci global, pont, MCP — voir app/README.md
 tools/
-└── build-thesaurus-en.mjs      # conversion de WordNet en thésaurus anglais
+├── build-thesaurus-en.mjs      # conversion de WordNet en thésaurus anglais
+└── modele-fr/                  # fabrication du modèle de langue français, étape par étape (LISEZMOI.md)
 tests/
 ├── bench/                      # banc de mesure (run.mjs), robustesse (robustesse.mjs), endurance (endurance.mjs)
 ├── extension/                  # l'extension dans Chromium : identifiant (id.mjs), pont de bout en bout (pont.mjs)
