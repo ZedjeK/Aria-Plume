@@ -8,7 +8,8 @@
 (function () {
     // Écarts en logarithme de probabilité : 1 ≈ 2,7 fois plus probable, 3 ≈ 20 fois.
     const REGLAGES = {
-        ajouter: 0.5,       // une faute que seul le modèle voit
+        ajouter: -0.5,      // une faute que seul le modèle voit, quand le mot écrit et le mot attendu s'entendent pareil
+        audible: 1.5,       // la même, quand ils ne sonnent pas pareil : on se trompe moins souvent à l'oreille
         doute: 1,           // une alerte des règles contredite d'autant se rejuge une fois les autres fautes corrigées…
         veto: 5,            // … et ne sort pas si le modèle la contredit alors d'autant
         muette: 0.2,        // une alerte sans proposition ne sort que si le modèle doute du mot écrit
@@ -17,11 +18,15 @@
         proche: 4,          // une proposition de plus ne sort que si elle reste à cet écart de la meilleure
         tours: 3,           // relectures de la phrase corrigée
         voisine: 40,        // lettres : à moins, deux fautes trouvées ensemble attendent chacune leur tour
-        doubler: 0.4,       // mot répété ou oublié : la preuve demandée en plus (multiplié par l'écart « ajouter »)
+        doubler: 1.5,       // un petit mot oublié ou de trop
     };
     const MORCEAUX_GARDES = 1000;
     const MOTS_PAR_VERIFICATION = 8000;     // au-delà, les règles travaillent seules sur la fin du texte
     const ETRANGER = 0.5;                   // part de mots inconnus à partir de laquelle un morceau n'est pas du français
+    // Règles qui appliquent une norme que l'usage bouscule, ou qui reconnaissent une tournure entière : accord avec un
+    // complément placé avant, « quel que soit », « plus tôt », « sensé », « vingts », élision… Le modèle, qui juge à la
+    // fréquence, n'a pas à les faire taire.
+    const NORMES = /ppas_(?:relative|cod|combien|quel|pronominal|invariable|l_avant)|_COD_|homophone_courant|_c13_sens|quelque_quel|quoique|plutot|ballade|demi_accord|gn_nombre_|gn_vingt|__eleu_|cens[ée]_sens|personne_complement|toute_tout|quant_quand|qu_en_quand|repaire|sans_cent|pres_pret|près_prêt|envie_envi/;
     const JUGEES = new Set(["orthographe", "grammaire"]);
     const droite = (texte) => texte.replace(/’/g, "'");
     const egal = (texte) => droite(texte).toLowerCase();
@@ -51,7 +56,7 @@
     /** preparation : Preparation.create(…) ; reseau : Reseau.create(…). */
     function create(preparation, reseau, { getMorph, reglages = {} }) {
         const R = { ...REGLAGES, ...reglages };
-        const { SORTE } = self.Candidats;
+        const { SORTE, son } = self.Candidats;
 
         function expliquer(ecrit, geste) {
             const juste = geste.texte;
@@ -141,14 +146,26 @@
             return meilleur;
         }
 
+        /** Même verbe, même personne, autre temps ou autre mode : « est » → soit, « aurais » → avais. */
+        function changeDeMode(ecrit, propose) {
+            const lire1 = (mot) => getMorph(mot).filter((m) => /:V/.test(m)).map((m) => ({ lemme: m.slice(1, m.indexOf("/")), personnes: m.match(/:[123][sp]/g) ?? [], temps: m.match(/:(?:I[pqsf]|K|S[pq]|E)(?=[:/])/g) ?? [] }));
+            const [a, b] = [lire1(ecrit), lire1(propose)];
+            const commun = (x, y) => x.some((v) => y.includes(v));
+            return a.some((x) => b.some((y) => x.lemme === y.lemme && commun(x.personnes, y.personnes) && !commun(x.temps, y.temps)));
+        }
+
         // De combien le modèle préfère le mot écrit à toutes les propositions de la règle. Une proposition qu'il ne
-        // connaît pas (majuscule, deux mots, préposition) n'est pas jugée : la règle a la main.
+        // connaît pas (majuscule, deux mots, préposition) n'est pas jugée : la règle a la main. Ni un changement de temps
+        // ou de mode (« bien qu'il est là » → soit) : il l'a trop peu vu, et les règles savent ce que la conjonction demande.
         function contradiction(texte, alerte, mot) {
-            if (mot.inconnu || mot.garder < -0.7) {
+            if (mot.inconnu || mot.garder < -0.7 || NORMES.test(alerte.rule)) {
                 return -Infinity;
             }
             if (!alerte.suggestions.length) {
                 return mot.garder > -R.muette ? Infinity : -Infinity;
+            }
+            if (changeDeMode(texte.slice(alerte.start, alerte.end), alerte.suggestions[0])) {
+                return -Infinity;
             }
             const plancher = mot.plancher - mot.garder;
             return -Math.max(...alerte.suggestions.map((s) => ecartDe(texte, alerte, s, [mot]) ?? (mot.possibles.includes(egal(s)) ? plancher : Infinity)));
@@ -201,7 +218,14 @@
             return { start: debut + ecart, end: fin + ecart };
         }
 
-        const demande = (geste) => R.ajouter * (geste.sorte >= SORTE.insertion ? 1 + R.doubler : 1);
+        /** L'écart demandé pour signaler une faute que les règles n'ont pas vue. */
+        function demande(ecrit, geste) {
+            if (geste.sorte >= SORTE.insertion) {
+                return R.ajouter + R.doubler;
+            }
+            const muet = geste.sorte === SORTE.flexionSon || son(ecrit) === son(geste.texte);
+            return R.ajouter + (muet ? 0 : R.audible);
+        }
 
         /** Les fautes que le modèle voit dans ce texte : [{ start, end, ecart, geste, suggestions }], les plus sûres d'abord. */
         function fautes(mots) {
@@ -212,7 +236,7 @@
                     continue;
                 }
                 const ecart = premier.note - mot.garder;
-                if (ecart >= demande(premier)) {
+                if (ecart >= demande(mot.jeton.mot, premier)) {
                     const memes = mot.gestes.filter((g) => g.debut === premier.debut && g.fin === premier.fin && (g === premier || (g.sorte < SORTE.insertion && g.note > premier.note - R.proche)));
                     out.push({ start: premier.debut, end: premier.fin, ecart, geste: premier, suggestions: memes.slice(0, 5).map((g) => g.texte) });
                 }
