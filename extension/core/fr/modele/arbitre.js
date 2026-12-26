@@ -332,7 +332,7 @@
                     const nomPropre = alerte.suggestions.filter((s) => egal(s) === egal(p.local.slice(start, end)));
                     if (!nomPropre.length) {
                         reclasser(locale, seul);
-                    } else if (seul.inconnu && apresDeterminant(p.mots, seul) && nomPropre.every((s) => getMorph(s).every((m) => /:M[12]/.test(m)))) {
+                    } else if (seul.inconnu && seul.gestes[0].note > -R.nette && apresDeterminant(p.mots, seul) && nomPropre.every((s) => getMorph(s).every((m) => /:M[12]/.test(m)))) {
                         locale.suggestions = alerte.suggestions.filter((s) => !nomPropre.includes(s));
                         reclasser(locale, seul);
                         locale.suggestions = [...locale.suggestions, ...nomPropre].slice(0, 5);
