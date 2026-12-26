@@ -3464,7 +3464,7 @@ function c13MissingHyphen(line) {
             const verb = !has(a, /:[GW]/) && (/^l[ae]s?$/.test(b.lower) || !has(a, /:[NA]/));
             const clause = c11cjTail(line.slice(0, a.start)).split(/[,;:.!?…«»"“”()]/).at(-1);
             const subject = /(?:^|\s)(?:vous|nous|tu|qui)(?=\s)/i.test(clause);
-            const free = !after || !after.word ? /^[,;.!?…)]?$/.test(after?.text ?? "") : C13_NOT_A_NOUN.test(after.lower.replace("'", "")) || (has(after, /:Y/) && !has(after, /:[NA]/) && morphOf(a).some((m) => C13_ORDER_INFINITIVE.has(m.slice(1, m.indexOf("/")))));
+            const free = !after || !after.word ? /^[,;.!?…)]?$/.test(after?.text ?? "") : C13_NOT_A_NOUN.test(after.lower.replaceAll("'", "")) || (has(after, /:Y/) && !has(after, /:[NA]/) && morphOf(a).some((m) => C13_ORDER_INFINITIVE.has(m.slice(1, m.indexOf("/")))));
             const object = !!after && (C11CJ_DETERMINERS.has(after.lower) || after.lower === "que" || after.lower === "qu'");
             if (opens && verb && !subject && (/^(?:lui|leur)$/.test(b.lower) ? object : free)) {
                 add(a, b, compound, `Un ordre et son complément se lient par un trait d'union : « ${compound} ».`);

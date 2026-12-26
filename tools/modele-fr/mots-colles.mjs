@@ -31,7 +31,7 @@ const lignes = [];
 const paires = pairesCourantes();
 for (let i = part; i < paires.length; i += parts) {
     const [premier, second] = paires[i].split(" ");
-    const faute = premier.replace("'", "") + second;
+    const faute = premier.replaceAll("'", "") + second;
     if (moteur.estValide(faute)) {
         continue;
     }

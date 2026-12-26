@@ -3022,7 +3022,7 @@ Homophones.famille("homophones", (outils) => {
     const C13HO_GENDER_SWAP = new Map();
     for (const pair of C13HO_GENDER_PAIRS) {
         const [masculine, feminine] = pair.split(" ");
-        const forms = [masculine, feminine].map((form) => form.replace("*", ""));
+        const forms = [masculine, feminine].map((form) => form.replaceAll("*", ""));
         C13HO_GENDER_SWAP.set(forms[1], { det: feminine.endsWith("*") ? /^(?:un|du|au|ce|mon|ton)$/ : /^(?:le|un|du|au|ce)$/, fix: forms[0] });
         // (« la maire » se dit d'une femme : le masculin n'y est pas une faute.)
         if (forms[0] !== "maire") {

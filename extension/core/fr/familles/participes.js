@@ -2964,7 +2964,7 @@ Homophones.famille("participes", (outils) => {
         const add = (token, fix, message, rule) => {
             const forms = [...new Set([fix].flat())].filter((x) => x && x !== token.lower);
             if (forms.length && !results.some((r) => r.start < token.end && token.start < r.end)) {
-                push(token, token.end, forms, message.replace("%", forms[0]), rule, "accord");
+                push(token, token.end, forms, message.replaceAll("%", forms[0]), rule, "accord");
             }
         };
         tokens.forEach((token, i) => {
@@ -3239,7 +3239,7 @@ Homophones.famille("participes", (outils) => {
                         if (known && gender === "f") {
                             known.suggestions = [forms[0], ...known.suggestions.filter((x) => x !== forms[0])];
                         }
-                        add(token, forms, `Avec avoir, le participe s'accorde avec « ${tokens[pronounAt].text.replace("'", "")} », placé avant, qui reprend « ${tokens[before.at(-1).k].text} » : « % ».`, "ppas_cod_avant");
+                        add(token, forms, `Avec avoir, le participe s'accorde avec « ${tokens[pronounAt].text.replaceAll("'", "")} », placé avant, qui reprend « ${tokens[before.at(-1).k].text} » : « % ».`, "ppas_cod_avant");
                     }
                 }
             }
@@ -3300,7 +3300,7 @@ Homophones.famille("participes", (outils) => {
                 const number = shown.every((m) => /:p/.test(m)) ? "p" : shown.every((m) => /:s/.test(m)) ? "s" : null;
                 const gender = shown.every((m) => /:f:/.test(m)) ? "f" : "m";
                 if (number && number === (["nous", "les"].includes(text(a - 1)) ? "p" : "s") && (number === "p" || gender === "f")) {
-                    add(token, c10Forms(token, gender, number), `Avec avoir, le participe s'accorde avec « ${tokens[a - 1].text.replace("'", "")} », placé avant, comme « ${next.text} » : « % ».`, "ppas_cod_avant");
+                    add(token, c10Forms(token, gender, number), `Avec avoir, le participe s'accorde avec « ${tokens[a - 1].text.replaceAll("'", "")} », placé avant, comme « ${next.text} » : « % ».`, "ppas_cod_avant");
                 }
             }
 

@@ -4220,7 +4220,7 @@ const Homophones = (() => {
                     kind: "grammaire",
                     detail,
                     message,
-                    suggestions: [fix].flat().map((f) => keepCase(token.text, f.replace("'", apostrophe))),
+                    suggestions: [fix].flat().map((f) => keepCase(token.text, f.replaceAll("'", apostrophe))),
                     rule: `aria_homophone_${rule}`,
                 });
             };

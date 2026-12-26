@@ -55,7 +55,7 @@ const ZONES = [
     /(?:\b[A-Za-z]:\\|\\\\)[^\s"'<>|*?]+/g,                   // chemins Windows, partages réseau
     /(?<![\p{L}\p{N}])(?:~|\.{1,2})?\/[\p{L}\p{N}._@%+~-]+(?:\/[\p{L}\p{N}._@%+~-]*)*/gu, // /etc/nginx/…
     /(?<![\p{L}\p{N}_/])[\p{L}\p{N}_.-]+(?:\/[\p{L}\p{N}_.-]+)+/gu, // feature/vlan-20, sites-available/default
-    /(?<![\p{L}\p{N}_-])[\p{L}_][\p{L}\p{N}_]*(?:[-_.][\p{L}\p{N}_]+)*(?![\p{L}\p{N}_])/gu, // identifiants (filtrés plus bas)
+    /(?<![\p{L}\p{N}_-])[\p{L}_][\p{L}\p{N}_]*(?:[-.][\p{L}\p{N}_]+)*(?![\p{L}\p{N}_])/gu, // identifiants (filtrés plus bas)
     /(?<![\p{L}\p{N}])[@#][\p{L}\p{N}_-]+/gu,                 // mentions, hashtags
     /<\/?[a-zA-Z][^<>]*>/g,                                   // balises HTML
 ];
