@@ -116,4 +116,24 @@ if (!choisis.length || choisis.includes("suivi")) {
         await nav.fermer();
     }
 }
+
+// Le modèle de langue se charge aussi dans le navigateur : sans lui, « la gène » ne donnerait que « le gène » en premier.
+if (!choisis.length || choisis.includes("langue")) {
+    const nav = await ouvrir({ page: '<!doctype html><meta charset="utf-8"><textarea id="langue" rows="3" style="width:600px"></textarea>' });
+    try {
+        await nav.evaluer('document.querySelector("#langue").focus()');
+        await nav.taper("Merci de votre patience, et désolé pour la gène.");
+        const cible = await jusqua(async () => {
+            const marque = (await nav.trouver("aria-odl-overlay", (n) => n.localName === "mark")).find((m) => m.texte === "la gène");
+            return marque && nav.centre(marque).catch(() => null);
+        }, 15000);
+        await nav.cliquer(cible, "right");
+        const [bouton] = await jusqua(async () => { const l = await nav.trouver("aria-odl-bubble", (n, a) => a.class === "sugg"); return l.length && l; }, 3000) || [];
+        dire(bouton?.texte === "la gêne", "langue", "« la gène » : « la gêne » en premier", bouton?.texte ?? "aucune");
+    } catch (erreur) {
+        dire(false, "langue", "essai interrompu", erreur.message);
+    } finally {
+        await nav.fermer();
+    }
+}
 finir();
