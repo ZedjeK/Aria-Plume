@@ -1641,14 +1641,22 @@ function findInfinitive(input) {
         }
     }
     const lemmas = [];
+    const present = new Set();
     for (const candidate of candidates) {
         for (const morph of spellChecker.getMorph(candidate)) {
             const lemma = morph.slice(1, morph.indexOf("/"));
             if (/:V/.test(morph) && conj.isVerb(lemma) && !lemmas.includes(lemma)) {
                 lemmas.push(lemma);
             }
+            if (/:V.*:Ip/.test(morph)) {
+                present.add(lemma);
+            }
         }
     }
+    // La même forme pour deux verbes : le présent d'abord (« vis » : vivre avant voir), et le verbe courant (« suis » :
+    // être avant suivre, « faut » : falloir avant faillir).
+    const rank = (lemma) => (["être", "falloir"].includes(lemma) ? 2 : 0) + (present.has(lemma) ? 1 : 0);
+    lemmas.sort((a, b) => rank(b) - rank(a));
     return lemmas.length ? { infinitive: lemmas[0], others: lemmas.slice(1), pronominal, fromForm: true } : null;
 }
 
@@ -1686,7 +1694,8 @@ function conjugate(input, options = {}) {
         others: found.others ?? [],
         fromForm: found.fromForm,
         info: verb.sInfo,
-        auxiliary: verb.sVerbAux,
+        // « se lever » : je me suis levé.
+        auxiliary: pronominal ? "être" : verb.sVerbAux,
         pronominable: verb.nPronominable,
         incomplete: verb.bUncomplete,
         options: { pronominal, negative, compound, interrogative, feminine },

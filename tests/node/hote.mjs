@@ -104,6 +104,18 @@ try {
     const traduction = await demander("traduire", { texte: "Le pare-feu bloque les connexions entrantes." }).reponse;
     verifier("une traduction est servie", /firewall/i.test(traduction.result?.text ?? ""), traduction.error ?? traduction.result?.text);
 
+    const adresse = async (registre) => (await demander("traduire", { texte: "Can you check the disk?", de: "en", registre }).reponse).result?.text ?? "";
+    verifier("« tu » ou « vous » se choisit pour un texte", /\btu\b/i.test(await adresse("tu")) && /\bvous\b/i.test(await adresse("vous")));
+
+    const conjuguer = async (verbe, options) => (await demander("conjuguer", { verbe, options }).reponse).result;
+    const leve = await conjuguer("se lever", { compound: true });
+    verifier("un verbe se conjugue, avec ses options et son auxiliaire", leve?.moods?.[0]?.tenses?.[0]?.forms?.[0] === "je me suis levé" && leve.auxiliary === "être", JSON.stringify(leve)?.slice(0, 300));
+    const suis = await conjuguer("suis");
+    verifier("« suis » est d'abord le verbe être", suis?.infinitive === "être" && suis.others.includes("suivre"), suis?.infinitive);
+    const formes = await Promise.all(["vis", "faut", "prenions"].map(async (forme) => (await conjuguer(forme))?.infinitive));
+    verifier("une forme que deux verbes partagent prend le plus courant", formes.join() === "vivre,falloir,prendre", formes.join());
+    verifier("un verbe inconnu rend des verbes proches", (await conjuguer("conjuger"))?.suggestions?.[0] === "conjuguer");
+
     const proches = async (texte, contexte) => (await demander("synonymes", { texte, contexte, langue: "auto" }).reponse).result;
     const rapides = await proches("rapides", "Les serveurs sont rapides ce matin.");
     verifier("les synonymes suivent l'accord et la langue de la phrase",

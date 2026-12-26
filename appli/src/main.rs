@@ -52,6 +52,7 @@ fn main() {
     let mut appli = Appli::new(
         tauri::generate_context!(),
         tauri::generate_handler![
+            commandes::conjuguer,
             commandes::corriger,
             commandes::etat_moteur,
             commandes::installer_moteur,

@@ -8,8 +8,10 @@ use aria_coeur::fenetre::installation::est_eleve;
 use aria_coeur::fenetre::{Etat, raccourci, taches};
 use aria_coeur::reglages::Reglages;
 use aria_coeur::{Dossier, journal};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use tauri::{AppHandle, State};
 
@@ -21,6 +23,8 @@ use crate::moteur::{Echec, MOTEUR};
 const TEXTE_MAXIMAL: usize = 200_000;
 /// Trois mots tiennent largement dedans.
 const MOT_MAXIMAL: usize = 80;
+/// Au-delà, une traduction dure plus de deux secondes : elle se montre comme une tâche, qui s'annule.
+const TRADUCTION_LONGUE: usize = 5_000;
 
 fn verifier(texte: &str, langue: &str) -> Result<(), String> {
     if texte.chars().count() > TEXTE_MAXIMAL {
@@ -96,33 +100,77 @@ pub fn synonymes(
         .map_err(|echec| dire(&etat, echec))
 }
 
-/// La traduction d'un texte, dans l'autre langue. Une tâche du socle : visible, et annulable.
+/// Les options du conjugueur, sous les noms du moteur.
+#[derive(Debug, Default, Deserialize, Serialize)]
+pub struct Options {
+    pronominal: bool,
+    negative: bool,
+    compound: bool,
+    interrogative: bool,
+    feminine: bool,
+}
+
+/// Tous les temps d'un verbe, donné à l'infinitif ou conjugué ; à défaut, les verbes proches.
+#[tauri::command(async)]
+pub fn conjuguer(etat: State<'_, Etat>, verbe: String, options: Options) -> Result<Value, String> {
+    if verbe.trim().is_empty() || verbe.chars().count() > MOT_MAXIMAL {
+        return Err("écris un seul verbe".to_owned());
+    }
+    MOTEUR
+        .demander(
+            json!({ "cmd": "conjuguer", "verbe": verbe, "options": options }),
+            || false,
+        )
+        .map_err(|echec| dire(&etat, echec))
+}
+
+/// Le numéro de la dernière traduction demandée : la page retraduit à chaque pause, une nouvelle demande remplace celle
+/// qui tourne encore.
+static TRADUCTION: AtomicU64 = AtomicU64::new(0);
+
+fn verifier_registre(registre: Option<&str>) -> Result<(), String> {
+    match registre {
+        None | Some("tu" | "vous") => Ok(()),
+        Some(_) => Err("choisis « tu » ou « vous »".to_owned()),
+    }
+}
+
+/// La traduction d'un texte, dans l'autre langue ; `registre` : « tu » ou « vous » vers le français, sinon celui des
+/// réglages. Une longue traduction est une tâche du socle : visible, et annulable.
 #[tauri::command(async)]
 pub fn traduire(
     app: AppHandle,
     etat: State<'_, Etat>,
     texte: String,
     langue: String,
+    registre: Option<String>,
 ) -> Result<Value, String> {
     verifier(&texte, &langue)?;
-    let tache = taches::commencer(&app, "Traduction");
-    tache.avancer(None, "traduction en cours");
+    verifier_registre(registre.as_deref())?;
+    let numero = TRADUCTION.fetch_add(1, Ordering::SeqCst) + 1;
+    let tache = (texte.chars().count() > TRADUCTION_LONGUE).then(|| {
+        let tache = taches::commencer(&app, "Traduction");
+        tache.avancer(None, "traduction en cours");
+        tache
+    });
     let reglages = reglages_du_moteur(&etat.dossier);
-    let issue = MOTEUR.demander(
-        json!({ "cmd": "traduire", "texte": texte, "de": langue, "reglages": reglages }),
-        || tache.annulee(),
-    );
-    match issue {
-        Ok(reponse) => {
-            tache.finir(Ok("texte traduit".to_owned()));
-            Ok(reponse)
-        }
-        Err(echec) => {
-            let raison = dire(&etat, echec);
-            tache.finir(Err(raison.clone()));
-            Err(raison)
-        }
+    let issue = MOTEUR
+        .demander(
+            json!({ "cmd": "traduire", "texte": texte, "de": langue, "registre": registre, "reglages": reglages }),
+            || TRADUCTION.load(Ordering::SeqCst) != numero || tache.as_ref().is_some_and(taches::Tache::annulee),
+        )
+        .map_err(|echec| dire(&etat, echec));
+    if let Some(tache) = tache {
+        tache.finir(match &issue {
+            Ok(_) => Ok("texte traduit".to_owned()),
+            // Remplacée par la suivante : rien n'a échoué.
+            Err(_) if TRADUCTION.load(Ordering::SeqCst) != numero => {
+                Ok("remplacée par la suivante".to_owned())
+            }
+            Err(raison) => Err(raison.clone()),
+        });
     }
+    issue
 }
 
 /// Où se rangent les zips du moteur le temps de l'installer.
@@ -171,6 +219,26 @@ pub fn rattacher_ancienne(app: AppHandle, etat: State<'_, Etat>) -> Result<(), S
 mod tests {
     use super::*;
     use crate::moteur::tests::Dossier as Temporaire;
+
+    #[test]
+    fn seuls_tu_et_vous_se_choisissent_pour_un_texte() {
+        for permis in [None, Some("tu"), Some("vous")] {
+            assert_eq!(verifier_registre(permis), Ok(()));
+        }
+        assert!(verifier_registre(Some("libre")).is_err());
+    }
+
+    #[test]
+    fn les_options_du_conjugueur_gardent_les_noms_du_moteur() {
+        let lues: Options = serde_json::from_value(json!({
+            "pronominal": true, "negative": false, "compound": true, "interrogative": false, "feminine": false
+        }))
+        .unwrap();
+        let envoyees = serde_json::to_value(lues).unwrap();
+        assert_eq!(envoyees["pronominal"], true);
+        assert_eq!(envoyees["compound"], true);
+        assert!(serde_json::from_value::<Options>(json!({ "pronominal": "oui" })).is_err());
+    }
 
     #[test]
     fn le_moteur_ne_recoit_que_les_reglages_qui_le_concernent() {

@@ -34,7 +34,9 @@ const COMMANDES = {
     corriger: (d) => serviceAvec(d.reglages).check({ text: String(d.texte ?? ""), lang: d.langue ?? "auto", personal: true }),
     // « contexte » : le texte autour du mot, qui dit sa langue mieux que lui.
     synonymes: (d) => serviceAvec(d.reglages).synonyms({ word: d.texte, context: String(d.contexte ?? ""), hint: d.langue }),
-    traduire: (d) => serviceAvec(d.reglages).translate({ text: String(d.texte ?? ""), from: d.de ?? "auto", jobId: travail(d.id) }),
+    // « registre » : « tu » ou « vous » pour ce texte ; sans lui, celui des réglages.
+    traduire: (d) => serviceAvec(d.reglages).translate({ text: String(d.texte ?? ""), from: d.de ?? "auto", register: d.registre, jobId: travail(d.id) }),
+    conjuguer: (d) => serviceAvec(d.reglages).conjugate({ verb: d.verbe, options: d.options }),
 };
 
 // Les demandes en cours, et de quoi abandonner chacune.

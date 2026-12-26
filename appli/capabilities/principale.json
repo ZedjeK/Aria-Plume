@@ -4,6 +4,7 @@
   "windows": ["principale"],
   "permissions": [
     "allow-ajouter-vocabulaire",
+    "allow-conjuguer",
     "allow-corriger",
     "allow-effacer-recurrentes",
     "allow-etat-moteur",
