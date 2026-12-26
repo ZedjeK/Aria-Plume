@@ -125,6 +125,49 @@ function Controler([string]$quoi, [scriptblock]$commande) {
     }
 }
 
+# Lance ensemble des essais Node qui ne dépendent pas les uns des autres, un par cœur et quatre au plus. Chacun écrit
+# dans son fichier, montré d'un bloc quand il finit ; un échec laisse finir les autres, puis arrête tout.
+function Controler-Ensemble([string[]]$essais) {
+    $dossier = Join-Path ([IO.Path]::GetTempPath()) "aria-essais-$([guid]::NewGuid().ToString('N'))"
+    $null = New-Item -ItemType Directory -Path $dossier
+    $places = [Math]::Min(4, [Environment]::ProcessorCount)
+    $file = New-Object Collections.Generic.Queue[string]
+    foreach ($essai in $essais) { $file.Enqueue($essai) }
+    $encours = New-Object Collections.Generic.List[object]
+    $rates = New-Object Collections.Generic.List[string]
+    try {
+        while ($file.Count -or $encours.Count) {
+            while ($file.Count -and $encours.Count -lt $places) {
+                $essai = $file.Dequeue()
+                $sortie = Join-Path $dossier "$([guid]::NewGuid().ToString('N')).txt"
+                $lance = Start-Process -FilePath 'node' -ArgumentList $essai -NoNewWindow -PassThru -RedirectStandardOutput $sortie -RedirectStandardError "$sortie.erreurs"
+                $null = $lance.Handle  # sans lui, Windows PowerShell 5.1 perd le code de retour
+                $encours.Add([pscustomobject]@{ Essai = $essai; Processus = $lance; Sortie = $sortie; Debut = Get-Date })
+            }
+            Start-Sleep -Milliseconds 200
+            foreach ($fini in @($encours | Where-Object { $_.Processus.HasExited })) {
+                $null = $encours.Remove($fini)
+                $fini.Processus.WaitForExit()
+                Write-Host "== Moteur ($($fini.Essai)), $([int]((Get-Date) - $fini.Debut).TotalSeconds) s"
+                foreach ($fichier in $fini.Sortie, "$($fini.Sortie).erreurs") {
+                    Write-Host ([IO.File]::ReadAllText($fichier, [Text.Encoding]::UTF8).TrimEnd())
+                }
+                if ($fini.Processus.ExitCode -ne 0) {
+                    $rates.Add("$($fini.Essai) (code $($fini.Processus.ExitCode))")
+                }
+            }
+        }
+    }
+    finally {
+        foreach ($reste in $encours) { if (-not $reste.Processus.HasExited) { $reste.Processus.Kill(); $reste.Processus.WaitForExit() } }
+        Remove-Item -LiteralPath $dossier -Recurse -Force
+    }
+    if ($rates.Count) {
+        Write-Host "Échec : moteur, $($rates -join ', ')." -ForegroundColor Red
+        exit 1
+    }
+}
+
 Push-Location -LiteralPath (Join-Path $racine 'interface')
 try {
     Controler 'Paquets de l''interface' { npm ci --no-audit --no-fund }
@@ -162,9 +205,11 @@ finally { Pop-Location }
 # non-régression tournent sous Node, sans l'exe.
 Push-Location -LiteralPath $racine
 try {
-    foreach ($essai in 'tests/node/smoke.mjs', 'tests/node/chemins.mjs', 'tests/node/paquets.mjs', 'tests/node/transition.mjs', 'tests/node/hote.mjs', 'tests/bench/run.mjs', 'tests/bench/robustesse.mjs') {
-        Controler "Moteur ($essai)" { node $essai }
-    }
+    # Le banc en quatre parts, les plus longues d'abord ; robustesse.mjs mesure des durées, il passe donc seul.
+    $parts = 1..4 | ForEach-Object { "tests/bench/run.mjs --part $_/4" }
+    $essais = 'modele', 'hote', 'smoke', 'chemins', 'paquets', 'transition' | ForEach-Object { "tests/node/$_.mjs" }
+    Controler-Ensemble ($parts + $essais)
+    Controler 'Moteur (tests/bench/robustesse.mjs)' { node tests/bench/robustesse.mjs }
 }
 finally { Pop-Location }
 

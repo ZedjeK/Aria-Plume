@@ -3,6 +3,7 @@
 //     node tests/bench/run.mjs                  toutes les suites
 //     node tests/bench/run.mjs fr grammalecte   seulement celles-là (fr, en, grammalecte, wordnet, textes)
 //     node tests/bench/run.mjs -v               détail de chaque phrase
+//     node tests/bench/run.mjs --part 1/4       une part des suites sur quatre, pour les lancer ensemble
 //     node tests/bench/run.mjs --update         enregistre les chiffres comme nouvelle référence
 //
 // Chaque suite est comparée à baseline.json : le banc sort en erreur si une faute trouvée
@@ -94,13 +95,31 @@ const genres = args.includes("--genres");
 const GRAND = Number(args[args.indexOf("--grand") + 1]) > 0 && args.includes("--grand") ? Number(args[args.indexOf("--grand") + 1]) : 60;
 const SUITES = ["fr", "en", "grammalecte", "wordnet", "textes", "controle", "textes2", "controle2", "textes3", "controle3", "textes4", "controle4", "traduction", "trcontrole", "grandfr", "granden", "grandtr", "textes5", "controle5", "textes6", "controle6", "textes7", "controle7", "textes8", "controle8", "textes9", "controle9", "textes10", "controle10", "textes11", "controle11", "controle12", "textes13", "controle13", "bac13", "bac14", "textes15", "controle15", "bac15", "traduction3", "trcontrole3", "traduction2", "trcontrole2"];
 const chosen = args.filter((a) => SUITES.includes(a));
-const suites = chosen.length ? chosen : SUITES;
+// « --part 2/4 » : la deuxième de quatre parts, qui réunies couvrent toutes les suites, une seule fois chacune.
+const part = args.includes("--part") ? /^([1-9])\/([1-9])$/.exec(args[args.indexOf("--part") + 1])?.slice(1).map(Number) : null;
+if (args.includes("--part") && (!part || part[0] > part[1])) {
+    throw new Error("--part attend une part et un nombre de parts : --part 2/4.");
+}
+// Durées relevées, en secondes, pour des parts qui finissent ensemble ; une suite absente d'ici compte pour 20.
+const LONGUES = { textes15: 180, textes13: 116, bac13: 115, textes11: 106, controle15: 105, textes10: 87, controle10: 71, controle11: 70, controle12: 65, grandfr: 57, controle13: 53, wordnet: 46, textes5: 43 };
+function partager(noms, [numero, nombre]) {
+    const parts = Array.from({ length: nombre }, () => ({ duree: 0, noms: [] }));
+    for (const nom of [...noms].sort((a, b) => (LONGUES[b] ?? 20) - (LONGUES[a] ?? 20))) {
+        const courte = parts.reduce((a, b) => (b.duree < a.duree ? b : a));
+        courte.duree += LONGUES[nom] ?? 20;
+        courte.noms.push(nom);
+    }
+    return parts[numero - 1].noms;
+}
+const suites = part ? partager(chosen.length ? chosen : SUITES, part) : chosen.length ? chosen : SUITES;
 const here = (path) => new URL(path, import.meta.url);
 const readGzip = (path) => zlib.gunzipSync(fs.readFileSync(here(path))).toString("utf8");
 const log = (...parts) => console.log(...parts);
 const detail = (...parts) => verbose && console.log(...parts);
 
-const aria = createAria(nodePlatform);
+// Un moteur neuf par suite : le résultat ne dépend pas des suites jouées avant (le correcteur anglais classe parfois
+// deux propositions autrement selon ce qu'il a déjà lu).
+let aria = null;
 const results = {};
 
 // --- fr : corpus maison, moteur complet ---
@@ -337,10 +356,11 @@ async function loadSets(files, key) {
 const baselineFile = here("baseline.json");
 const baseline = fs.existsSync(baselineFile) ? JSON.parse(fs.readFileSync(baselineFile, "utf8")) : {};
 let regressions = 0;
-try {
-    for (const name of suites) {
-        log(`\n=== ${name}`);
-        const start = performance.now();
+for (const name of suites) {
+    log(`\n=== ${name}`);
+    const start = performance.now();
+    aria = createAria(nodePlatform);
+    try {
         results[name] = await RUNNERS[name]();
         const ref = baseline[name];
         for (const [key, value] of Object.entries(results[name])) {
@@ -353,9 +373,9 @@ try {
             regressions += better ? 0 : 1;
         }
         log(`  (${((performance.now() - start) / 1000).toFixed(1)} s)`);
+    } finally {
+        await aria.close();
     }
-} finally {
-    await aria.close();
 }
 
 if (update && raw) {
