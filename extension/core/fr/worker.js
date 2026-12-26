@@ -1020,19 +1020,23 @@ const NEAR_AFTER_SINGLE = 0.2;
 // Mots cherchés ainsi par appel, comme MAX_EDIT_CANDIDATES_WORDS : un texte anglais vérifié en français n'est fait que
 // de mots inconnus.
 let nearBudget = 0;
+const nearCache = new Map();
 function nearForms(word, context) {
     const lower = word.toLowerCase();
-    if (lower.length < NEAR_MIN || lower.length > NEAR_MAX || !/^\p{L}+$/u.test(lower) || nearBudget <= 0) {
+    if (lower.length < NEAR_MIN || lower.length > NEAR_MAX || !/^\p{L}+$/u.test(lower)) {
         return [];
     }
-    nearBudget--;
-    const rate = (limit) => proches.trouver(lower, limit).flatMap((form) => {
-        const typed = form === lower ? Infinity : proches.coutDe(lower, form, NEAR_COST_MAX);
-        return typed === Infinity ? [] : [[form, typed, typed - FREQUENCY_WEIGHT * (commonness(form) - 0.5)]];
-    }).sort((a, b) => a[2] - b[2]).slice(0, NEAR_KEPT);
-    let near = rate(2);
-    if (lower.length >= NEAR_LONG && !near.some(([form]) => self.AriaFrequences?.known(form))) {
-        near = rate(3);
+    let near = nearCache.get(lower);
+    if (!near) {
+        if (nearBudget <= 0) {
+            return [];
+        }
+        nearBudget--;
+        near = nearestWords(lower);
+        if (nearCache.size >= SUGGESTION_CACHE_MAX) {
+            nearCache.clear();
+        }
+        nearCache.set(lower, near);
     }
     // Le bon verbe à la personne de son sujet (« Nos voisins démménage » → déménagent, plus loin du mot écrit que
     // « déménage ») : une marque muette de plus.
@@ -1047,6 +1051,19 @@ function nearForms(word, context) {
         return right && right !== lower && spellChecker.isValid(right) ? [[right, typed, typed + NEAR_AGREEMENT - FREQUENCY_WEIGHT * (commonness(form) - 0.5)]] : [];
     });
     return [...near, ...agreed].filter(([form]) => !form.endsWith("è")).map(([form, , cost]) => [form, cost + placeCost(lower, form, spellChecker.getMorph(form), context, /^\p{Lu}/u.test(word))]);
+}
+
+// [[forme, coût de la faute, coût moins la fréquence], …], sans regarder la phrase.
+function nearestWords(lower) {
+    const rate = (limit) => proches.trouver(lower, limit).flatMap((form) => {
+        const typed = form === lower ? Infinity : proches.coutDe(lower, form, NEAR_COST_MAX);
+        return typed === Infinity ? [] : [[form, typed, typed - FREQUENCY_WEIGHT * (commonness(form) - 0.5)]];
+    }).sort((a, b) => a[2] - b[2]).slice(0, NEAR_KEPT);
+    let near = rate(2);
+    if (lower.length >= NEAR_LONG && !near.some(([form]) => self.AriaFrequences?.known(form))) {
+        near = rate(3);
+    }
+    return near;
 }
 
 // « convoquè », « proclamè » : la 1re personne de l'inversion (« proclamè-je »), que le dictionnaire connaît seule.
@@ -2875,6 +2892,79 @@ function contextRerank(line, start, end, suggestions) {
     return loadNgrams() ? self.AriaNgrammes.rerank("fr", line, start, end, suggestions) : suggestions;
 }
 
+// --- Modèle de langue appris (campagne 15) ---
+// Les règles disent pourquoi un mot est faux ; celui-ci dit quel mot va dans la phrase, d'après tous les autres. Il
+// note, pour chaque mot, les formes qu'on a pu vouloir écrire (modele/candidats.js), puis modele/arbitre.js réunit
+// son avis et les alertes des règles. Chargé à la première vérification, une fois par worker. Sans le fichier, ou s'il
+// est illisible, les règles travaillent seules, comme avant.
+const MODEL_FILES = ["traits", "candidats", "preparation", "reseau", "arbitre"];
+let languageModel;
+function loadModel() {
+    if (languageModel === undefined) {
+        languageModel = null;
+        try {
+            const request = new XMLHttpRequest();
+            request.open("GET", new URL("../../data/modele-fr.bin", self.location).href, false);
+            request.responseType = "arraybuffer";
+            request.send();
+            if (!request.response?.byteLength) {
+                return null;
+            }
+            importScripts(...MODEL_FILES.map((file) => new URL(`modele/${file}.js`, self.location).href));
+            const network = Reseau.create(request.response);
+            const candidates = Candidats.create({
+                isValid: (word) => spellChecker.isValid(word), getMorph: (word) => spellChecker.getMorph(word), conj, mfsp, phonet,
+                known: (word) => self.AriaFrequences.known(word), commonness, coutDe: Proches.coutDe,
+            });
+            candidates.apprendreSons([...network.vocabulaires.formes.keys()]);
+            const preparation = Preparation.create({
+                isValid: (word) => spellChecker.isValid(word), getMorph: (word) => spellChecker.getMorph(word), commonness, candidats: candidates,
+                estForme: (word) => spellChecker.oMainDic.lookup(word), proposer: (word) => modelProposals(word, candidates),
+            }, network.vocabulaires);
+            languageModel = { network, preparation, arbiter: Arbitre.create(preparation, { getMorph: (word) => spellChecker.getMorph(word) }) };
+        } catch (error) {
+            console.warn("Modèle de langue français non chargé :", error?.message ?? error);
+        }
+    }
+    return languageModel;
+}
+
+// Corrections d'un mot absent du dictionnaire, hors de toute phrase : celles des retouches, les mots de même son, les
+// mots collés, puis les autres formes des trois premières (« démménage » → déménage, déménagent). [[forme, coût], …]
+const MODEL_PROPOSALS = 44;
+const modelProposalCache = new Map();
+function modelProposals(word, candidates) {
+    const cached = modelProposalCache.get(word);
+    if (cached) {
+        return cached;
+    }
+    let costs = null;
+    const list = computeSpellSuggestions(word, {}, (found) => {
+        costs = found;
+    });
+    const all = new Map(costs ? costs.slice(0, C13_KEPT) : list.map((form, rank) => [form, 0.3 * rank - 1]));
+    const add = (form, cost) => all.set(form, Math.min(all.get(form) ?? 9, cost));
+    for (const [form, cost] of candidates.decoller(word)) {
+        add(form, cost);
+    }
+    for (const form of candidates.memeSon(word)) {
+        add(form, 1.1 - commonness(form));
+    }
+    for (const [form, cost] of [...all].slice(0, 3)) {
+        for (const [other, kind] of form.includes(" ") ? [] : candidates.pour(form.toLowerCase())) {
+            if (kind <= Candidats.SORTE.flexion) {
+                add(other, cost + (kind === Candidats.SORTE.flexionSon ? 0.35 : 0.7));
+            }
+        }
+    }
+    const proposals = [...all].sort((a, b) => a[1] - b[1]).slice(0, MODEL_PROPOSALS);
+    if (modelProposalCache.size >= SUGGESTION_CACHE_MAX) {
+        modelProposalCache.clear();
+    }
+    modelProposalCache.set(word, proposals);
+    return proposals;
+}
+
 const FIT_BUDGET = 40;
 let fitBudget = FIT_BUDGET;
 const fitCache = new Map();
@@ -4188,6 +4278,14 @@ function check(text, formal = false, repetitionDistance = 0) {
     }
     mergeSpelling(matches);
     matches.sort((a, b) => a.start - b.start);
+    const model = loadModel();
+    if (model) {
+        editCandidatesBudget = MAX_EDIT_CANDIDATES_WORDS;
+        nearBudget = MAX_EDIT_CANDIDATES_WORDS;
+        const pieces = model.preparation.preparer(text);
+        const notes = pieces.map((piece) => model.network.noter(piece, model.preparation));
+        return { matches: model.arbiter.reunir(text, matches, pieces, notes, vetoed), ms: performance.now() - start };
+    }
     return { matches, ms: performance.now() - start };
 }
 
