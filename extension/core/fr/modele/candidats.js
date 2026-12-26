@@ -89,6 +89,9 @@
         return s.replace(/E°$/, "°").replace(/([lrfkmbgvj])°$/, "$1");
     }
 
+    // Mots entiers malgré leur apostrophe ; au-delà de MOT_LONG lettres, plus rien n'est cherché dans le dictionnaire.
+    const ENTIERS = /^(?:quelqu'une?|quelques-un|presqu'île|d'abord|d'accord)/;
+    const MOT_LONG = 60;
     /** Découpe un texte : [{ mot, bas, debut, fin, genre }] ; genre : "mot", "nombre", "signe" ou "ligne". */
     function decouper(texte, valide) {
         const out = [];
@@ -97,45 +100,45 @@
             const mot = texte.slice(debut, fin);
             out.push({ mot, bas: mot.toLowerCase().replace(/[’`]/g, "'").replace(/‑/g, "-"), debut, fin, genre });
         };
+        // Un mot à apostrophes et traits d'union, morceau par morceau, de gauche à droite.
         const couper = (debut, fin) => {
-            const bas = texte.slice(debut, fin).toLowerCase().replace(/[’`]/g, "'").replace(/‑/g, "-");
-            if (!/['-]/.test(bas)) {
-                return pousser(debut, fin, "mot");
-            }
-            const elide = ELISION.exec(bas);
-            if (elide && bas.length > elide[0].length && !(bas.length < 25 && /^(?:quelqu'une?|quelques-un|presqu'île|d'abord|d'accord)/.test(bas) && valide(bas))) {
-                pousser(debut, debut + elide[0].length, "mot");
-                return couper(debut + elide[0].length, fin);
-            }
-            if (valide(bas) || valide(texte.slice(debut, fin))) {
-                return pousser(debut, fin, "mot");
-            }
-            const lie = SUITE_LIEE.exec(bas);
-            if (lie) {
-                couper(debut, debut + lie[1].length);
-                const deux = /^(-(?:les?|la|moi|toi|lui|nous|vous|t))(-.+)$/.exec(lie[2]);
-                const milieu = deux && !lie[2].startsWith("-t-") ? debut + lie[1].length + deux[1].length : null;
-                if (milieu) {
-                    pousser(debut + lie[1].length, milieu, "mot");
+            const attente = [[debut, fin]];
+            while (attente.length) {
+                const [de, a, genre] = attente.pop();
+                if (genre) {
+                    pousser(de, a, genre);
+                    continue;
                 }
-                return pousser(milieu ?? debut + lie[1].length, fin, "mot");
+                const bas = texte.slice(de, a).toLowerCase().replace(/[’`]/g, "'").replace(/‑/g, "-");
+                const elide = ELISION.exec(bas);
+                if (!/['-]/.test(bas)) {
+                    pousser(de, a, "mot");
+                } else if (elide && bas.length > elide[0].length && !(bas.length < 25 && ENTIERS.test(bas) && valide(bas))) {
+                    pousser(de, de + elide[0].length, "mot");
+                    attente.push([de + elide[0].length, a]);
+                } else if (bas.length < MOT_LONG && (valide(bas) || valide(texte.slice(de, a)))) {
+                    pousser(de, a, "mot");
+                } else {
+                    attente.push(...morceauxDe(bas, de, a).reverse());
+                }
+            }
+        };
+        // « dira-t-il », « dis-le-moi », « franco-allemand » : [début, fin, genre s'il n'y a plus rien à couper].
+        function morceauxDe(bas, debut, fin) {
+            const lie = bas.length < MOT_LONG ? SUITE_LIEE.exec(bas) : null;
+            if (lie) {
+                const suite = debut + lie[1].length;
+                const deux = lie[2].startsWith("-t-") ? null : /^(-(?:les?|la|moi|toi|lui|nous|vous|t))(-.+)$/.exec(lie[2]);
+                const milieu = deux ? suite + deux[1].length : suite;
+                return [[debut, suite], ...(deux ? [[suite, milieu, "mot"]] : []), [milieu, fin, "mot"]];
             }
             const tiret = bas.indexOf("-");
-            const apostrophe = bas.indexOf("'");
             if (tiret > 0) {
-                couper(debut, debut + tiret);
-                pousser(debut + tiret, debut + tiret + 1, "signe");
-                if (debut + tiret + 1 < fin) {
-                    couper(debut + tiret + 1, fin);
-                }
-                return undefined;
+                return [[debut, debut + tiret], [debut + tiret, debut + tiret + 1, "signe"], ...(debut + tiret + 1 < fin ? [[debut + tiret + 1, fin]] : [])];
             }
-            if (apostrophe > 0 && apostrophe === bas.length - 1 && !elide) {
-                pousser(debut, fin - 1, "mot");
-                return pousser(fin - 1, fin, "signe");
-            }
-            return pousser(debut, fin, "mot");
-        };
+            const apostrophe = bas.indexOf("'");
+            return apostrophe > 0 && apostrophe === bas.length - 1 && !ELISION.test(bas) ? [[debut, fin - 1, "mot"], [fin - 1, fin, "signe"]] : [[debut, fin, "mot"]];
+        }
         for (const m of texte.matchAll(motif)) {
             const [debut, fin] = [m.index, m.index + m[0].length];
             m[1] ? couper(debut, fin) : pousser(debut, fin, m[2] ? "nombre" : m[3] ? "ligne" : "signe");

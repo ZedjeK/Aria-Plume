@@ -4341,7 +4341,16 @@ function check(text, formal = false, repetitionDistance = 0) {
     if (model) {
         editCandidatesBudget = MAX_EDIT_CANDIDATES_WORDS;
         nearBudget = MAX_EDIT_CANDIDATES_WORDS;
-        return { matches: model.reunir(text, matches, vetoed), ms: performance.now() - start };
+        try {
+            return { matches: model.reunir(text, matches, vetoed), ms: performance.now() - start };
+        } catch (error) {
+            // Un modèle en panne ne fait pas perdre les alertes des règles. (Une pile trop courte pour un texte
+            // démesuré ne le met pas en cause : il ressert au texte suivant.)
+            if (error?.name !== "RangeError") {
+                languageModel = null;
+            }
+            console.warn("Modèle de langue français arrêté :", error?.message ?? error);
+        }
     }
     return { matches, ms: performance.now() - start };
 }

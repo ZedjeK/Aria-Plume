@@ -205,12 +205,12 @@ Homophones.famille("typographie", (outils) => {
             return;
         }
         // « la salle(au premier étage) », « (au premier)est » : pas « prénom(s) », « (re)faire », « appel(argument) ».
-        for (const found of line.matchAll(/(?<=\p{L}{3})\((?=\p{L}+ \p{L}[^()]*\))/gu)) {
+        for (const found of line.matchAll(/(?<=\p{L}{3})\((?=\p{L}{1,40} \p{L}[^()]{0,200}\))/gu)) {
             if (known(wordBefore(line, found.index).toLowerCase())) {
                 add(found.index, found.index + 1, " (", SPACE.paren, "espace");
             }
         }
-        for (const found of line.matchAll(/(?<=\([^()]* [^()]*)\)(?=\p{L}{2})/gu)) {
+        for (const found of line.matchAll(/(?<=\([^()]{0,100} [^()]{0,100})\)(?=\p{L}{2})/gu)) {
             add(found.index, found.index + 1, ") ", SPACE.paren, "espace");
         }
     }
@@ -346,7 +346,7 @@ Homophones.famille("typographie", (outils) => {
 
     function questions(line, add) {
         let from = 0;
-        for (const found of line.matchAll(/[.!?…]+(?=[\s»"”)]|$)/g)) {
+        for (const found of line.matchAll(/(?<![.!?…])[.!?…]+(?=[\s»"”)]|$)/g)) {
             const sentence = line.slice(from, found.index);
             from = found.index + found[0].length;
             if (found[0] !== "." || !/\S/.test(sentence) || /["«“`]/.test(sentence)) {

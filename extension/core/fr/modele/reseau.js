@@ -7,7 +7,7 @@
 // lentement. Script classique : chargé par importScripts dans le worker français. Il dépose self.Reseau.
 (function () {
     // (Dans le contexte isolé de Node, lire un objet global à chaque tour de boucle coûte cher : on les garde ici.)
-    const { abs, round, exp, log, sqrt, cos: cosinus, sin: sinus, ceil } = Math;
+    const { abs, round, exp, log, sqrt, cos: cosinus, sin: sinus, ceil, imul } = Math;
     const [F32, I8, I16, I32] = [Float32Array, Int8Array, Int16Array, Int32Array];
 
     const SIGNATURE = 0x41495241;       // « ARIA »
@@ -100,6 +100,16 @@
         ]);
     }
 
+    // Somme de contrôle des poids, 4 octets à la fois (la même dans exporter.py) : un fichier abîmé ne sert pas.
+    function sommeDe(donnees) {
+        const mots = new I32(donnees.slice().buffer);
+        let somme = 0;
+        for (let i = 0; i < mots.length; i++) {
+            somme = (imul(somme, 31) + mots[i]) | 0;
+        }
+        return somme;
+    }
+
     /** fichier : le contenu de data/modele-fr.bin (ArrayBuffer), écrit par tools/modele-fr/exporter.py. */
     function create(fichier, { simd = true } = {}) {
         const octets = new Uint8Array(fichier);
@@ -110,6 +120,9 @@
         const taille = vue.getUint32(4, true);
         const tete = JSON.parse(new TextDecoder().decode(octets.subarray(8, 8 + taille)));
         const donnees = octets.subarray(8 + taille);
+        if (donnees.length !== tete.octets || sommeDe(donnees) !== tete.somme) {
+            throw new Error("Modèle de langue abîmé.");
+        }
         const { e: DE, d: D, couches: COUCHES, h: TETES, f: DF } = tete.cfg;
         const DT = D / TETES;
         const LIGNE = D * 4;                // octets d'un mot dans les tables de l'attention

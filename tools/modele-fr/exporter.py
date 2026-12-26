@@ -58,6 +58,14 @@ def en_texte(paires):
     return "\n".join(lignes)
 
 
+def somme_de(octets):
+    """Somme de contrôle lue par reseau.js : somme = somme * 31 + mot, sur des mots de 32 bits qui débordent."""
+    mots = np.frombuffer(octets, np.uint32)
+    puissances = np.ones(len(mots), np.uint32)
+    np.multiply.accumulate(np.full(len(mots) - 1, 31, np.uint32), out=puissances[1:], dtype=np.uint32)
+    return int(np.sum(mots * puissances[::-1], dtype=np.uint32).astype(np.int32))
+
+
 def main():
     analyseur = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     analyseur.add_argument("modele", type=Path)
@@ -81,12 +89,15 @@ def main():
         texte = en_texte(vocabulaire[nom]).encode("utf-8")
         entete[nom] = [donnees.ajouter(texte), len(texte)]
 
+    contenu = b"".join(donnees.parts)
+    entete |= {"octets": len(contenu), "somme": somme_de(contenu)}
+
     debut = b"ARIA"
     octets_entete = json.dumps(entete, ensure_ascii=False).encode("utf-8")
     octets_entete = completer(octets_entete, b" ", decalage=len(debut) + 4)
     with open(options.sortie, "wb") as fichier:
         fichier.write(debut + struct.pack("<I", len(octets_entete)) + octets_entete)
-        fichier.writelines(donnees.parts)
+        fichier.write(contenu)
     print(f"{options.sortie.stat().st_size / 1e6:.1f} Mo")
     return 0
 

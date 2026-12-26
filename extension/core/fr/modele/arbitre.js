@@ -19,6 +19,8 @@
         rangRegle: 0.8,     // ce que coûte chaque rang dans la liste des règles
         inconnuRegle: 3,    // une proposition que les règles n'avaient pas
         proche: 4,          // une proposition de plus ne sort que si elle reste à cet écart de la meilleure
+        groupeRang: 1,      // l'avance de la première version des règles, pour une alerte sur plusieurs mots
+        groupeInconnu: -6,  // un mot inconnu dans une version proposée
         tours: 3,           // relectures de la phrase corrigée
         voisine: 40,        // lettres : à moins, deux fautes trouvées ensemble attendent chacune leur tour
         doubler: 1.5,       // un petit mot oublié ou de trop
@@ -26,6 +28,8 @@
         nombreLibre: 1.5,   // le pluriel d'un nom que rien n'accorde : « Décisions : », « un local à vélos »
     };
     const MORCEAUX_GARDES = 1000;
+    const DOUTES_PAR_PASSAGE = 8;
+    const [GROUPE_MOTS, GROUPE_TOURS, GROUPE_VERSIONS] = [6, 4, 4];
     const MOTS_PAR_VERIFICATION = 8000;     // au-delà, les règles travaillent seules sur la fin du texte
     const ETRANGER = 0.5;                   // part de mots inconnus à partir de laquelle un morceau n'est pas du français
     // Règles qui appliquent une norme que l'usage bouscule, ou qui reconnaissent une tournure entière : accord avec un
@@ -98,7 +102,8 @@
         const gardees = new Map();
         let reste = 0;      // mots que le modèle peut encore lire dans cette vérification
         function notesDe(texte, morceau) {
-            const cle = texte.slice(morceau.jetons[0].debut, morceau.jetons.at(-1).fin);
+            // (Le préfixe fait une chaîne neuve : une simple tranche garderait en mémoire tout le texte dont elle vient.)
+            const cle = `|${texte.slice(morceau.jetons[0].debut, morceau.jetons.at(-1).fin)}`;
             let notes = gardees.get(cle);
             if (!notes) {
                 if (reste < morceau.jetons.length || etranger(morceau)) {
@@ -268,73 +273,131 @@
             return out.sort((a, b) => b.ecart - a.ecart);
         }
 
-        /** alertes : celles des règles ; epargnes : passages que les règles jugent justes. Renvoie la liste réunie. */
-        function reunir(texte, alertes, epargnes = []) {
-            reste = MOTS_PAR_VERIFICATION;
-            const mots = lire(texte, alertes);
-            const out = [];
-            const posees = [];
+        // Une alerte sur plusieurs mots (« ma demandé » → « ma demandée ») : le modèle corrige ce groupe à son idée, un mot
+        // à la fois, puis la version dont tous les mots vont le mieux dans la phrase passe devant.
+        function reclasserGroupe(p, alerte) {
+            const pose = (s) => p.local.slice(0, alerte.start) + s + p.local.slice(alerte.end);
+            const autour = (mots, longueur) => mots.filter((m) => m.jeton.fin >= alerte.start - 1 && m.jeton.debut <= alerte.start + longueur + 1);
+            let sienne = p.local.slice(alerte.start, alerte.end);
+            for (let tour = 0; tour < GROUPE_TOURS; tour++) {
+                const fin = alerte.start + sienne.length;
+                const gestes = lire(pose(sienne)).filter((m) => !m.inconnu && m.gestes.length).map((m) => ({ geste: m.gestes[0], ecart: m.gestes[0].note - m.garder }))
+                    .filter(({ geste, ecart }) => ecart > 0 && geste.debut >= alerte.start && geste.fin <= fin).sort((a, b) => b.ecart - a.ecart);
+                if (!gestes.length) {
+                    break;
+                }
+                const { geste } = gestes[0];
+                sienne = sienne.slice(0, geste.debut - alerte.start) + geste.texte + sienne.slice(geste.fin - alerte.start);
+            }
+            const ecrit = droite(p.local.slice(alerte.start, alerte.end));
+            const versions = [...new Set([...alerte.suggestions.slice(0, GROUPE_VERSIONS), sienne].map(droite))].filter((v) => v && v !== ecrit);
+            const notees = versions.map((v, rang) => {
+                const mots = autour(lire(pose(v)), v.length);
+                return { v, score: mots.reduce((n, m) => n + (m.inconnu ? R.groupeInconnu : Math.max(m.garder, -12)), 0) - R.groupeRang * Math.min(rang, 1) };
+            });
+            const tete = notees.sort((a, b) => b.score - a.score).map((x) => x.v);
+            alerte.suggestions = [...new Set([...tete, ...alerte.suggestions.map(droite)])].slice(0, 5);
+        }
+
+        // --- Un passage : quelques phrases, jugées ensemble ---
+        // Tout se joue dans le passage (positions comprises) : une correction n'y fait relire que lui, et un long texte
+        // plein de fautes coûte autant de fois un passage, pas autant de fois le texte.
+        function passage(texte, debut, fin, alertes) {
+            const local = texte.slice(debut, fin);
+            const ici = alertes.map((a) => ({ alerte: a, start: a.start - debut, end: a.end - debut }));
+            const mots = lire(local, ici);
+            return { debut, local, mots, ici, alertes: [], posees: [] };
+        }
+
+        /** Les alertes des règles dans ce passage : contredites, elles tombent ; sinon, leurs propositions sont reclassées. */
+        function jugerRegles(p) {
             const douteuses = [];
-            for (const alerte of alertes) {
-                const touches = JUGEES.has(alerte.kind) ? mots.filter((m) => m.jeton.debut < alerte.end && m.jeton.fin > alerte.start) : [];
+            let groupes = 0;
+            for (const place of p.ici) {
+                const { alerte, start, end } = place;
+                const touches = JUGEES.has(alerte.kind) ? p.mots.filter((m) => m.jeton.debut < end && m.jeton.fin > start) : [];
                 const seul = touches.length === 1 ? touches[0] : null;
-                if (seul && contradiction(texte, alerte, seul) > R.doute) {
-                    douteuses.push(alerte);
+                const locale = { ...alerte, start, end };
+                if (seul && contradiction(p.local, locale, seul) > R.doute) {
+                    douteuses.push(locale);
                 }
-                if (seul?.gestes.length && !alerte.suggestions.some((s) => egal(s) === egal(texte.slice(alerte.start, alerte.end)))) {
-                    reclasser(alerte, seul);
+                if (seul?.gestes.length && !alerte.suggestions.some((s) => egal(s) === egal(p.local.slice(start, end)))) {
+                    reclasser(locale, seul);
                 }
-                out.push(alerte);
-                if (alerte.suggestions.length && JUGEES.has(alerte.kind) && !posees.some((p) => occupe(p, alerte))) {
-                    posees.push({ start: alerte.start, end: alerte.end, texte: alerte.suggestions[0] });
+                if (touches.length > 1 && touches.length <= GROUPE_MOTS && alerte.suggestions.length && ++groupes <= DOUTES_PAR_PASSAGE) {
+                    reclasserGroupe(p, locale);
+                }
+                p.alertes.push(locale);
+                if (locale.suggestions.length && JUGEES.has(alerte.kind) && !p.posees.some((x) => occupe(x, locale))) {
+                    p.posees.push({ start, end, texte: locale.suggestions[0] });
                 }
             }
             // Une alerte à demi contredite (« j'ai refusé de signé ») : le modèle relit la phrase où tout le reste est corrigé.
-            for (const alerte of douteuses) {
-                const posee = posees.find((p) => p.start === alerte.start && p.end === alerte.end);
-                if (posee) {
-                    posees.splice(posees.indexOf(posee), 1);
-                }
-                const { texte: relu, zones } = poser(texte, posees);
+            for (const alerte of douteuses.slice(0, DOUTES_PAR_PASSAGE)) {
+                const autres = p.posees.filter((x) => x.start !== alerte.start || x.end !== alerte.end);
+                const { texte: relu, zones } = poser(p.local, autres);
                 const decalage = zones.reduce((n, z) => (z.end <= alerte.start ? z.fin - z.end : n), 0);
-                const ici = { ...alerte, start: alerte.start + decalage, end: alerte.end + decalage };
-                const mot = (posees.length ? lire(relu) : mots).find((m) => m.jeton.debut < ici.end && m.jeton.fin > ici.start);
-                if (mot && contradiction(relu, ici, mot) > R.veto) {
-                    out.splice(out.indexOf(alerte), 1);
-                } else if (posee) {
-                    posees.push(posee);
+                const deplacee = { ...alerte, start: alerte.start + decalage, end: alerte.end + decalage };
+                const mot = (autres.length ? lire(relu) : p.mots).find((m) => m.jeton.debut < deplacee.end && m.jeton.fin > deplacee.start);
+                if (mot && contradiction(relu, deplacee, mot) > R.veto) {
+                    p.alertes.splice(p.alertes.indexOf(alerte), 1);
+                    p.posees = autres;
                 }
             }
-            // Une faute en cache une autre, ou en fait voir une qui n'existe pas (« Les retours accepté » : retours, ou
-            // accepté ?). La plus sûre est corrigée d'abord, puis la phrase corrigée se relit.
-            const sures = () => out.filter((m) => m.kind === "grammaire" || (m.kind === "orthographe" && nette(m))).length;
-            const nette = (alerte) => mots.some((m) => m.inconnu && m.jeton.debut < alerte.end && m.jeton.fin > alerte.start && m.gestes[0]?.note > -R.nette);
-            let ajouter = R.sobre;
-            const libre = (f) => !out.some((m) => JUGEES.has(m.kind) && occupe(m, f)) && !epargnes.some((m) => occupe(m, f));
+        }
+
+        /** Un tour de lecture : ajoute les fautes que seul le modèle voit, et rend leur nombre. */
+        function chercher(p, ajouter, epargnes, dernier) {
+            const { texte: corrige, zones } = poser(p.local, p.posees);
+            const prises = [];
+            for (const f of fautes(p.posees.length ? lire(corrige) : p.mots, ajouter)) {
+                const place = ramener(zones, f.start, f.end);
+                const absolue = place && { start: place.start + p.debut, end: place.end + p.debut };
+                if (!place || p.alertes.some((m) => JUGEES.has(m.kind) && occupe(m, place)) || epargnes.some((m) => occupe(m, absolue))) {
+                    continue;
+                }
+                // Deux fautes voisines trouvées ensemble : la plus sûre d'abord, l'autre se rejuge au tour suivant.
+                if (!dernier && prises.some((x) => Math.abs(x.start - place.start) < R.voisine)) {
+                    continue;
+                }
+                prises.push(place);
+                p.alertes.push({
+                    ...place, kind: "grammaire", detail: "modèle", message: expliquer(corrige.slice(f.start, f.end), f.geste),
+                    suggestions: f.suggestions, rule: `aria_modele_${Object.keys(SORTE)[f.geste.sorte]}`,
+                });
+                p.posees.push({ ...place, texte: f.suggestions[0] });
+            }
+            return prises.length;
+        }
+
+        // Une faute certaine : une alerte de grammaire, ou un mot inconnu dont le modèle voit bien lequel était voulu.
+        function certaines(p) {
+            const nette = (alerte) => p.mots.some((m) => m.inconnu && m.jeton.debut < alerte.end && m.jeton.fin > alerte.start && m.gestes[0]?.note > -R.nette);
+            return p.alertes.filter((m) => m.kind === "grammaire" || (m.kind === "orthographe" && nette(m))).length;
+        }
+
+        /** alertes : celles des règles ; epargnes : passages que les règles jugent justes. Renvoie la liste réunie, neuve. */
+        function reunir(texte, alertes, epargnes = []) {
+            reste = MOTS_PAR_VERIFICATION;
+            const etendues = preparation.etendues(texte);
+            const dedans = ([debut, fin]) => alertes.filter((a) => a.start >= debut && a.end <= fin);
+            const passages = etendues.map((e) => passage(texte, ...e, dedans(e)));
+            // (À cheval sur deux passages : l'alerte passe telle quelle.)
+            const out = alertes.filter((a) => !etendues.some(([debut, fin]) => a.start >= debut && a.end <= fin));
+            passages.forEach(jugerRegles);
+            const total = passages.reduce((n, p) => n + p.mots.length, 0);
             for (let tour = 0; tour < R.tours; tour++) {
-                if (sures() * R.densite >= mots.length && out.length) {
-                    ajouter = R.ajouter;
-                }
-                const { texte: corrige, zones } = poser(texte, posees);
-                const trouvees = fautes(posees.length ? lire(corrige) : mots, ajouter);
-                let nouvelles = 0;
-                const prises = [];
-                for (const f of trouvees) {
-                    const place = ramener(zones, f.start, f.end);
-                    if (!place || !libre(place) || (tour < R.tours - 1 && prises.some((p) => Math.abs(p.start - place.start) < R.voisine))) {
-                        continue;
-                    }
-                    prises.push(place);
-                    nouvelles++;
-                    out.push({
-                        ...place, kind: "grammaire", detail: "modèle", message: expliquer(corrige.slice(f.start, f.end), f.geste),
-                        suggestions: f.suggestions, rule: `aria_modele_${Object.keys(SORTE)[f.geste.sorte]}`,
-                    });
-                    posees.push({ ...place, texte: f.suggestions[0] });
-                }
+                const sures = passages.reduce((n, p) => n + certaines(p), 0);
+                const ajouter = sures > 0 && sures * R.densite >= total ? R.ajouter : R.sobre;
+                const nouvelles = passages.reduce((n, p) => n + chercher(p, ajouter, epargnes, tour === R.tours - 1), 0);
                 if (!nouvelles) {
                     break;
                 }
+            }
+            // Les propositions suivent l'apostrophe du texte : droite, sauf s'il n'emploie que la courbe.
+            const courbe = texte.includes("’") && !texte.includes("'");
+            for (const p of passages) {
+                out.push(...p.alertes.map((a) => ({ ...a, start: a.start + p.debut, end: a.end + p.debut, suggestions: courbe ? a.suggestions.map((s) => s.replace(/'/g, "’")) : a.suggestions })));
             }
             return out.sort((a, b) => a.start - b.start);
         }

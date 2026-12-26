@@ -134,6 +134,12 @@
          * que les règles signalent ; les autres (noms propres, marques) n'ont pas de proposition, longues à chercher.
          */
         function preparer(texte, aCorriger = () => true) {
+            return groupes(texte).map((jetons) => morceau(jetons, aCorriger));
+        }
+        /** Le début et la fin de chacun de ces morceaux. */
+        const etendues = (texte) => groupes(texte).map((jetons) => [jetons[0].debut, jetons.at(-1).fin]);
+
+        function groupes(texte) {
             const out = [];
             let courant = [];
             let phrase = [];
@@ -167,7 +173,7 @@
             });
             finir();
             vider();
-            return out.map((jetonsDuMorceau) => morceau(jetonsDuMorceau, aCorriger));
+            return out;
         }
 
         // La majuscule du mot écrit passe à la forme proposée.
@@ -220,7 +226,7 @@
             return petit ? inserer(m, i, petit) : supprimer(m, i, texte);
         }
 
-        return { preparer, geste, type };
+        return { preparer, etendues, geste, type };
     }
 
     self.Preparation = { create, FORMES, FUSIONS };
