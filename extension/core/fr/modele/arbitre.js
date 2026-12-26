@@ -8,16 +8,20 @@
 (function () {
     // Écarts en logarithme de probabilité : 1 ≈ 2,7 fois plus probable, 3 ≈ 20 fois.
     const REGLAGES = {
-        ajouter: 2.5,       // une faute que seul le modèle voit
-        veto: 5,            // une alerte des règles contredite
-        rangRegle: 1.5,     // ce que coûte chaque rang dans la liste des règles
+        ajouter: 0.5,       // une faute que seul le modèle voit
+        doute: 1,           // une alerte des règles contredite d'autant se rejuge une fois les autres fautes corrigées…
+        veto: 5,            // … et ne sort pas si le modèle la contredit alors d'autant
+        muette: 0.2,        // une alerte sans proposition ne sort que si le modèle doute du mot écrit
+        rangRegle: 0.8,     // ce que coûte chaque rang dans la liste des règles
         inconnuRegle: 3,    // une proposition que les règles n'avaient pas
         proche: 4,          // une proposition de plus ne sort que si elle reste à cet écart de la meilleure
         tours: 3,           // relectures de la phrase corrigée
         voisine: 40,        // lettres : à moins, deux fautes trouvées ensemble attendent chacune leur tour
         doubler: 0.4,       // mot répété ou oublié : la preuve demandée en plus (multiplié par l'écart « ajouter »)
     };
-    const MORCEAUX_GARDES = 400;
+    const MORCEAUX_GARDES = 1000;
+    const MOTS_PAR_VERIFICATION = 8000;     // au-delà, les règles travaillent seules sur la fin du texte
+    const ETRANGER = 0.5;                   // part de mots inconnus à partir de laquelle un morceau n'est pas du français
     const JUGEES = new Set(["orthographe", "grammaire"]);
     const droite = (texte) => texte.replace(/’/g, "'");
     const egal = (texte) => droite(texte).toLowerCase();
@@ -74,12 +78,23 @@
             }
         }
 
+        /** Un passage en anglais, une liste de noms, du code : le modèle n'a rien à en dire. */
+        function etranger(morceau) {
+            const mots = morceau.types.filter((type, i) => morceau.jetons[i].genre === "mot");
+            return mots.length > 7 && mots.filter((type) => type.inconnu).length > ETRANGER * mots.length;
+        }
+
         // Les notes d'un morceau, gardées : en tapant, seule la phrase touchée se relit.
         const gardees = new Map();
+        let reste = 0;      // mots que le modèle peut encore lire dans cette vérification
         function notesDe(texte, morceau) {
             const cle = texte.slice(morceau.jetons[0].debut, morceau.jetons.at(-1).fin);
             let notes = gardees.get(cle);
             if (!notes) {
+                if (reste < morceau.jetons.length || etranger(morceau)) {
+                    return null;
+                }
+                reste -= morceau.jetons.length;
                 notes = reseau.noter(morceau, preparation);
                 if (gardees.size >= MORCEAUX_GARDES) {
                     gardees.delete(gardees.keys().next().value);
@@ -94,6 +109,9 @@
             const mots = [];
             for (const morceau of preparation.preparer(texte, (jeton) => signalees.some((a) => a.start < jeton.fin && a.end > jeton.debut))) {
                 const notes = notesDe(texte, morceau);
+                if (!notes) {
+                    continue;
+                }
                 morceau.jetons.forEach((jeton, i) => {
                     const { garder, meilleures } = notes[i];
                     const gestes = [];
@@ -123,17 +141,17 @@
             return meilleur;
         }
 
-        // Le modèle garde le mot écrit, et toutes les propositions de la règle lui semblent bien moins probables. Une
-        // proposition qu'il ne connaît pas (majuscule, deux mots, préposition) n'est pas jugée : la règle a la main.
-        function contredite(texte, alerte, mot) {
-            if (mot.inconnu || mot.garder < -0.7 || !alerte.suggestions.length) {
-                return false;
+        // De combien le modèle préfère le mot écrit à toutes les propositions de la règle. Une proposition qu'il ne
+        // connaît pas (majuscule, deux mots, préposition) n'est pas jugée : la règle a la main.
+        function contradiction(texte, alerte, mot) {
+            if (mot.inconnu || mot.garder < -0.7) {
+                return -Infinity;
+            }
+            if (!alerte.suggestions.length) {
+                return mot.garder > -R.muette ? Infinity : -Infinity;
             }
             const plancher = mot.plancher - mot.garder;
-            return alerte.suggestions.every((s) => {
-                const ecart = ecartDe(texte, alerte, s, [mot]) ?? (mot.possibles.includes(egal(s)) ? plancher : Infinity);
-                return ecart < -R.veto;
-            });
+            return -Math.max(...alerte.suggestions.map((s) => ecartDe(texte, alerte, s, [mot]) ?? (mot.possibles.includes(egal(s)) ? plancher : Infinity)));
         }
 
         function reclasser(alerte, mot) {
@@ -204,14 +222,16 @@
 
         /** alertes : celles des règles ; epargnes : passages que les règles jugent justes. Renvoie la liste réunie. */
         function reunir(texte, alertes, epargnes = []) {
+            reste = MOTS_PAR_VERIFICATION;
             const mots = lire(texte, alertes);
             const out = [];
             const posees = [];
+            const douteuses = [];
             for (const alerte of alertes) {
                 const touches = JUGEES.has(alerte.kind) ? mots.filter((m) => m.jeton.debut < alerte.end && m.jeton.fin > alerte.start) : [];
                 const seul = touches.length === 1 ? touches[0] : null;
-                if (seul && contredite(texte, alerte, seul)) {
-                    continue;
+                if (seul && contradiction(texte, alerte, seul) > R.doute) {
+                    douteuses.push(alerte);
                 }
                 if (seul?.gestes.length && !alerte.suggestions.some((s) => egal(s) === egal(texte.slice(alerte.start, alerte.end)))) {
                     reclasser(alerte, seul);
@@ -219,6 +239,22 @@
                 out.push(alerte);
                 if (alerte.suggestions.length && JUGEES.has(alerte.kind) && !posees.some((p) => occupe(p, alerte))) {
                     posees.push({ start: alerte.start, end: alerte.end, texte: alerte.suggestions[0] });
+                }
+            }
+            // Une alerte à demi contredite (« j'ai refusé de signé ») : le modèle relit la phrase où tout le reste est corrigé.
+            for (const alerte of douteuses) {
+                const posee = posees.find((p) => p.start === alerte.start && p.end === alerte.end);
+                if (posee) {
+                    posees.splice(posees.indexOf(posee), 1);
+                }
+                const { texte: relu, zones } = poser(texte, posees);
+                const decalage = zones.reduce((n, z) => (z.end <= alerte.start ? z.fin - z.end : n), 0);
+                const ici = { ...alerte, start: alerte.start + decalage, end: alerte.end + decalage };
+                const mot = (posees.length ? lire(relu) : mots).find((m) => m.jeton.debut < ici.end && m.jeton.fin > ici.start);
+                if (mot && contradiction(relu, ici, mot) > R.veto) {
+                    out.splice(out.indexOf(alerte), 1);
+                } else if (posee) {
+                    posees.push(posee);
                 }
             }
             // Une faute en cache une autre, ou en fait voir une qui n'existe pas (« Les retours accepté » : retours, ou
