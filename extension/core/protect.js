@@ -64,6 +64,8 @@ const IDENTIFIER = 7;
 // après une minuscule (GitLab, iPhone, teamInfra), ou sigle au pluriel (VMs, PCs).
 // Nom de fichier : « error.log », « config.yaml ».
 const TECHNICAL = /[\p{N}_]|\p{Ll}\p{Lu}|^\p{Lu}{2,}s$|^[\p{L}-]+(?:\.[\p{Ll}]{1,5})+$/u;
+// « au bout.il a couru » : deux phrases collées, pas un nom de fichier (« notes.txt »).
+const GLUED_SENTENCES = /^[\p{L}-]{2,}\.(?:il|elle|ils|elles|je|tu|nous|vous|les|mais|donc|alors|merci)$/u;
 const TRAILING = /[.,;:!?)\]»”'"]+$/;
 
 export function protectedSpans(text) {
@@ -77,7 +79,7 @@ export function protectedSpans(text) {
             if (index === IDENTIFIER) {
                 // Un identifiant commence par une lettre ou un tiret bas : « 12novembre » ou « 300Mo »
                 // (nombre collé) restent analysés.
-                if (!TECHNICAL.test(value) || /^\p{N}/u.test(value)) {
+                if (!TECHNICAL.test(value) || /^\p{N}/u.test(value) || GLUED_SENTENCES.test(value)) {
                     continue;
                 }
             } else if (index >= 2 && index <= 6) {

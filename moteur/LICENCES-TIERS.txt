@@ -72,6 +72,23 @@ où il apparaît avec tel autre mot, vu au moins deux fois (aucune phrase n'y es
 départager deux homophones d'après les mots de la phrase.
 
 
+== Modèle de langue français (extension/data/modele-fr.bin) ==
+
+Poids d'un petit réseau de neurones, 40 000 formes et 24 000 lemmes, fabriqués par tools/modele-fr/ ; aucune
+phrase n'y est recopiée. Il note les formes possibles de chaque mot d'une phrase.
+  SHA-256 395126ba9356b31075e7a6c9a18e3e4b2d3a1af870c6c0ac4871be4a81d2d191
+Licence du fichier : GPL-3.0, celle du dictionnaire de Grammalecte 2.3.0 (Olivier R.) dont viennent les formes,
+les lemmes et les étiquettes. Appris sur :
+  Tatoeba, https://tatoeba.org, phrases françaises, export du 19/12/2026 : CC BY 2.0 FR
+    https://creativecommons.org/licenses/by/2.0/fr/
+  Wikipédia en français, ses contributeurs, https://fr.wikipedia.org, copie du 01/11/2023 : CC BY-SA 3.0 et GFDL
+    https://creativecommons.org/licenses/by-sa/3.0/
+  FineWeb-2 (Hugging Face), pages en français, premiers fichiers : ODC-BY 1.0
+    https://opendatacommons.org/licenses/by/1-0/
+  CamemBERTa v2 (almanach/camembertav2-base ; W. Antoun, F. Kulumba, R. Touchent, É. de la Clergerie, B. Sagot,
+    D. Seddah), modèle imité, dont aucun poids n'est repris : licence MIT
+Modifications : textes découpés, triés, fautes ajoutées, puis appris ; poids réduits à 8 bits.
+
 == Thésaurus français de Grammalecte 2.3.0 ==
 
 Synonymes français (fichiers thesaurus1_data.json et thesaurus2_data.json).
