@@ -117,7 +117,9 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
   n'a pas pu reprendre. Une appli qui garde son dossier `.Aria-<Nom>` reprend sur place : la copie laisse de côté
   `sauvegardes\`, `cache\` et `programme\`. Ce que l'ancienne version laisse ensuite (son exe, ses fichiers, ses
   dossiers ailleurs, ses entrées de démarrage) se range depuis les Paramètres, avec l'accord de l'utilisateur, dans
-  `sauvegardes\ancienne-version-<date>\` : rien n'est supprimé, et rien ne se range tant qu'elle tourne.
+  `sauvegardes\ancienne-version-<date>\` : rien n'est supprimé, et rien ne se range tant qu'elle tourne. Ce dossier
+  s'efface ensuite depuis les Paramètres, par un second accord qui dit ce qui part et que c'est définitif ; jamais de
+  lui-même. Une appli élevée en permanence ne l'efface pas : l'utilisateur le fait à la main.
 - **Diagnostic** : la page « Journal » a un bouton « Exporter le diagnostic » qui copie dans le presse-papiers la
   version, le build, les versions de Windows et de WebView2, les réglages et les 50 dernières lignes du journal. Aucun
   secret, aucun envoi réseau ; le chemin du profil y devient `%USERPROFILE%`. Le formulaire de bug du dépôt demande ce
@@ -192,23 +194,24 @@ Mesurer avant de régler ; rien ne travaille pour l'affichage quand personne ne 
   - **Décompresser d'abord** : le zip se décompresse en entier (clic droit, « Extraire tout ») avant de lancer l'exe.
     Lancé depuis l'aperçu du zip de l'Explorateur, l'exe ne s'installe pas : il demande de décompresser d'abord. Le
     README et les notes de chaque version le disent en toutes lettres (« décompresse d'abord le zip »).
-- **Mises à jour** : lire `releases/latest` du dépôt de l'appli (au lancement si le réglage le permet, ou par
-  « Vérifier maintenant » dans les Paramètres), proposer, ne télécharger que depuis cette release
-  sur `github.com` en HTTPS, vérifier la taille (plafonnée) et le SHA-256, plafonner aussi la taille décompressée,
-  garder l'ancienne version, ne rien installer sans accord. Une recherche qui échoue au lancement se note au journal,
-  sans rien montrer. Une version d'essai (`X.Y.Z-essai.N`) se voit proposer la
-  version publiée qu'elle prépare, et jamais une autre version d'essai. Une appli occupée (une partie, un calcul) peut
-  refuser de se mettre à jour : le socle lui demande avant le téléchargement, puis juste avant d'installer
-  (`Appli::empecher_mise_a_jour`), et le dialogue montre sa raison. Elles remplacent l'exe dans `programme\`. L'empreinte
-  prouve que le téléchargement est intact, pas d'où il vient : la provenance repose sur le compte de l'auteur, les
-  releases immuables et l'attestation jointe, et le README le dit dans « Limites à connaître ».
+- **Mises à jour** : lire `releases/latest` du dépôt de l'appli (au lancement, puis une fois par jour pour une appli qui
+  reste en fond, si le réglage le permet, décision 0025 ; ou par « Vérifier maintenant » dans les Paramètres), proposer,
+  ne télécharger que depuis cette release sur `github.com` en HTTPS, vérifier la taille (plafonnée) et le SHA-256,
+  plafonner aussi la taille décompressée, garder l'ancienne version, ne rien installer sans accord. Une recherche qui
+  échoue d'elle-même se note au journal, sans rien montrer ; en fond, elle se refait l'heure suivante, et une série
+  d'échecs n'y laisse qu'une ligne. Une version d'essai (`X.Y.Z-essai.N`) se voit proposer la version publiée qu'elle
+  prépare, et jamais une autre version d'essai. Une appli occupée (une partie, un calcul) peut refuser de se mettre à
+  jour : le socle lui demande avant le téléchargement, puis juste avant d'installer (`Appli::empecher_mise_a_jour`), et
+  le dialogue montre sa raison. Elles remplacent l'exe dans `programme\`. L'empreinte prouve que le téléchargement est
+  intact, pas d'où il vient : la provenance repose sur le compte de l'auteur, les releases immuables et l'attestation
+  jointe, et le README le dit dans « Limites à connaître ».
 - **Désinstallation** : un bouton « Désinstaller » dans les Paramètres retire tout ce que l'appli a écrit hors de
   son dossier de données (démarrage automatique, raccourci du Bureau s'il pointe vers elle, association de fichiers
   qu'elle a posée, et ce que l'appli a posé d'autre, qu'elle déclare par `Appli::a_la_desinstallation`), puis
   supprime `programme\` une fois l'appli fermée ; une appli élevée en permanence retire son
   dossier de `%ProgramFiles%` en entier, sans passer par une copie de l'exe dans le profil. Les données restent, et l'appli dit où elles
   sont. Une case « Supprimer aussi mes données », décochée d'office, dit ce qui part (réglages, journal, sauvegardes,
-  secrets) et que cela ne se récupère pas ; cochée, la copie de fin efface tout `%USERPROFILE%\.Aria-<Nom>` une fois
+  secrets, et ce que l'appli range d'autre dans ce dossier, qu'elle déclare par `Appli::contenu_des_donnees`) et que cela ne se récupère pas ; cochée, la copie de fin efface tout `%USERPROFILE%\.Aria-<Nom>` une fois
   l'appli fermée, elle comprise. Le dossier commun `%USERPROFILE%\.Aria` n'est jamais touché. Une appli dont le
   dossier de données garde ce qui n'est pas à elle seule (une ancienne version reprise sur place, des modèles lourds)
   déclare les dossiers que l'effacement garde (`Appli::garder_a_l_effacement`, ou `Appli::garder_selon` quand ils
@@ -446,7 +449,8 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 - **À tenir à jour** : `README.md`, `docs/FICHE.md`, `LICENCES-TIERS.txt`, `CHANGELOG.md`, `docs/releases/<tag>.md`.
 - **Dépendances Rust** : `cargo deny` (`deny.toml`) passe à chaque test : licences d'une liste explicite, aucune
   faille connue, crates.io et le dépôt modèle pour seules origines. La liste des crates de `LICENCES-TIERS.txt` est
-  générée par `.\tools\licences-rust.ps1` (cargo-about) ; `verifier-release.ps1` refuse une liste qui ne correspond
+  générée par `.\tools\licences-rust.ps1` (cargo-about), que « Monter le socle » lance aussi à chaque montée ; une autre
+  dépendance montée la demande à la main. `verifier-release.ps1` refuse une liste qui ne correspond
   plus à `Cargo.lock`. Il refuse de même une version citée qui n'est plus celle de l'interface ou de Rust ;
   `.\tools\licences-versions.ps1 -Corriger` la corrige, et la préparation d'une version le fait.
 - **Licences des composants embarqués** : tout ce que l'exe embarque (crates, paquets npm, polices, données) est sous

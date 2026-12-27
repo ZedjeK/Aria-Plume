@@ -37,7 +37,8 @@ sont dans `docs/releases/`.
 - L'accueil propose de rattacher à cette version le raccourci du Bureau et le démarrage avec Windows de la 0.41, qui visaient
   encore l'ancienne application.
 - L'application propose, une seule fois, de ranger ce que la 0.41 a laissé (environ 470 Mo) dans tes sauvegardes, puis les
-  Paramètres le proposent. Rien n'est supprimé : pour libérer la place, c'est toi qui effaces ce dossier.
+  Paramètres le proposent. Une fois rangée, l'ancienne version s'y efface pour de bon et rend sa place, si tu le demandes.
+- Laissée dans son icône, l'application cherche une nouvelle version une fois par jour. Une seule case coupe la recherche.
 
 ### Retiré
 

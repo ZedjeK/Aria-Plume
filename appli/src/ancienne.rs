@@ -31,9 +31,9 @@ const INUTILES: [&str; 3] = ["mises-a-jour", "electron", reprise::FICHIER_D_AVAN
 /// Son journal, que le socle met de côté sous ce nom.
 const ANCIEN_JOURNAL: &str = "journal.illisible.json";
 
-/// Dit avant de ranger : le socle déplace, il ne supprime rien.
-pub const AVERTISSEMENT: &str = "Ranger ne libère pas encore la place. Quand cette version te convient, supprime \
-    toi-même le dossier « ancienne-version-… » dans « sauvegardes » : tu ne pourras plus revenir à l'ancienne.";
+/// Dit avant de ranger : le socle déplace, il n'efface qu'ensuite, sur un second accord.
+pub const AVERTISSEMENT: &str = "Ranger ne libère pas encore la place. Quand cette version te convient, efface \
+    l'ancienne depuis les Paramètres : tu ne pourras plus y revenir.";
 
 /// Ce qui lance encore l'ancien exe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
