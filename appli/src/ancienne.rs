@@ -4,6 +4,8 @@
 //!
 //! Seul ce qui vise l'ancien exe, dans `programme\`, est concerné : un raccourci ou une entrée vers autre chose reste
 //! tel quel (contrat, « Installation »).
+//!
+//! Ce qu'elle a laissé dans le dossier de données, le socle propose de le ranger ([`a_ranger`]).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,10 +14,26 @@ use aria_coeur::fenetre::raccourci::{self, Existant};
 use aria_coeur::{Dossier, ancienne_version, demarrage, installation, journal, sauvegardes};
 use serde::Serialize;
 
+use crate::reprise;
+
 const ANCIEN_EXE: &str = "Aria Plume.exe";
 
 /// Le nom qu'Electron donne à l'entrée de démarrage quand l'appli n'en choisit pas : « electron.app. », puis son nom.
 const ANCIENNE_ENTREE: &str = "electron.app.Aria Plume";
+
+/// Où l'installation met de côté l'ancienne version, entière ; « -2 », « -3 »… si elle y est déjà.
+const MISE_DE_COTE: &str = "programme.precedent";
+
+/// Ce que l'ancienne version a laissé d'autre dans le dossier de données et qui ne sert plus : ses téléchargements, son
+/// cache et ses réglages d'avant la 0.40.
+const INUTILES: [&str; 3] = ["mises-a-jour", "electron", reprise::FICHIER_D_AVANT];
+
+/// Son journal, que le socle met de côté sous ce nom.
+const ANCIEN_JOURNAL: &str = "journal.illisible.json";
+
+/// Dit avant de ranger : le socle déplace, il ne supprime rien.
+pub const AVERTISSEMENT: &str = "Ranger ne libère pas encore la place. Quand cette version te convient, supprime \
+    toi-même le dossier « ancienne-version-… » dans « sauvegardes » : tu ne pourras plus revenir à l'ancienne.";
 
 /// Ce qui lance encore l'ancien exe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -48,6 +66,43 @@ impl Entrees for Registre {
     fn retirer(&self, nom: &str) -> io::Result<()> {
         ancienne_version::windows::retirer_demarrage(demarrage::CLE_RUN, nom)
     }
+}
+
+/// Ce que l'ancienne version a laissé dans le dossier de données, à ranger avec l'accord de l'utilisateur.
+///
+/// Restent à leur place : `extension`, `pont`, `office` et `secrets`, que les prochains jalons reprendront. Son entrée de
+/// démarrage n'est pas déclarée : le socle la retirerait, alors que l'accueil propose de la garder ([`rattacher`]).
+pub fn a_ranger(dossier: &Dossier) -> ancienne_version::Restes {
+    let mut noms = mises_de_cote(dossier);
+    // Sans ancienne version à côté, ce nom est celui d'un journal abîmé de cette version-ci.
+    if !noms.is_empty() {
+        noms.push(ANCIEN_JOURNAL.to_owned());
+    }
+    noms.extend(INUTILES.map(str::to_owned));
+    ancienne_version::Restes {
+        dans_le_dossier: noms,
+        ..Default::default()
+    }
+}
+
+fn mises_de_cote(dossier: &Dossier) -> Vec<String> {
+    let Ok(entrees) = std::fs::read_dir(dossier.racine()) else {
+        return Vec::new();
+    };
+    let mut noms: Vec<String> = entrees
+        .flatten()
+        .filter_map(|entree| entree.file_name().into_string().ok())
+        .filter(|nom| {
+            nom.strip_prefix(MISE_DE_COTE).is_some_and(|suite| {
+                suite.is_empty()
+                    || suite
+                        .strip_prefix('-')
+                        .is_some_and(|numero| numero.parse::<u8>().is_ok())
+            })
+        })
+        .collect();
+    noms.sort();
+    noms
 }
 
 fn ancien_exe(dossier: &Dossier) -> PathBuf {
@@ -328,5 +383,72 @@ mod tests {
         rattacher(&poste.dossier, None, &entrees).unwrap();
         assert_eq!(entrees.inscriptions.get(), 0);
         assert_eq!(entrees.commande(ANCIENNE_ENTREE), None);
+    }
+
+    /// Le dossier de données tel que la mise à jour depuis la vraie 0.41.0 l'a laissé, réduit à un fichier par reste.
+    fn laisser(poste: &Poste, noms: &[&str]) {
+        for nom in noms {
+            let chemin = poste.dossier.racine().join(nom);
+            fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+            fs::write(chemin, b"ancien").unwrap();
+        }
+    }
+
+    #[test]
+    fn ranger_deplace_l_ancienne_version_et_laisse_ce_qui_sert_encore() {
+        let poste = Poste::new("ranger-ancienne");
+        let restes = [
+            "programme.precedent/Aria Plume.exe",
+            "programme.precedent-2/Aria Plume.exe",
+            "mises-a-jour/0.42.0/application/Aria Plume.exe",
+            "electron/Cache/index",
+            "aria-plume-reglages.json",
+            "journal.illisible.json",
+        ];
+        let gardes = [
+            "extension/manifest.json",
+            "pont/jeton",
+            "office/certificat.pem",
+            "secrets/cle",
+            "programme.precedent-perso/note.txt",
+            "sauvegardes/versions/0.40.0/Aria Plume.exe",
+        ];
+        laisser(&poste, &restes);
+        laisser(&poste, &gardes);
+        aria_coeur::reprise::noter(&poste.dossier, aria_coeur::reprise::Bilan::default()).unwrap();
+
+        let a_ranger = a_ranger(&poste.dossier);
+        assert_eq!(a_ranger.verifier(&poste.dossier), Ok(()));
+        let bilan = ancienne_version::ranger(&poste.dossier, &a_ranger).unwrap();
+
+        assert_eq!(bilan.non_ranges, Vec::<String>::new());
+        for reste in restes {
+            assert!(!poste.dossier.racine().join(reste).exists(), "{reste} est resté");
+            assert!(
+                Path::new(&bilan.dossier).join(reste).is_file(),
+                "{reste} est perdu"
+            );
+        }
+        for garde in gardes {
+            assert!(poste.dossier.racine().join(garde).is_file(), "{garde} est parti");
+        }
+        assert!(poste.installe().is_file());
+    }
+
+    #[test]
+    fn un_journal_abime_sans_ancienne_version_ne_se_range_pas() {
+        let poste = Poste::new("ranger-journal");
+        laisser(&poste, &[ANCIEN_JOURNAL]);
+        assert!(
+            !a_ranger(&poste.dossier)
+                .dans_le_dossier
+                .contains(&ANCIEN_JOURNAL.to_owned())
+        );
+    }
+
+    #[test]
+    fn ranger_ne_touche_pas_au_demarrage_que_l_accueil_propose_de_garder() {
+        let poste = Poste::new("ranger-demarrage");
+        assert_eq!(a_ranger(&poste.dossier).demarrage, Vec::<String>::new());
     }
 }

@@ -16,7 +16,7 @@ use crate::propres::{Objet, Tri};
 
 const FICHIER: &str = "reglages.json";
 /// Le nom du fichier jusqu'à la 0.39.
-const FICHIER_D_AVANT: &str = "aria-plume-reglages.json";
+pub const FICHIER_D_AVANT: &str = "aria-plume-reglages.json";
 
 /// Laissé sur place, hors de la copie. Ce que l'ancienne version garde pour le navigateur et pour Office : le jeton du
 /// pont et la clé du certificat ne se doublent pas. Et ses programmes : l'ancienne appli mise de côté par

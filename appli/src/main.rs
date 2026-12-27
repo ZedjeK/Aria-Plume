@@ -78,12 +78,15 @@ fn main() {
     // La 0.41.0 rangeait ses données dans ce dossier même, dont le nom vient de l'identité. Un refus se redit dans
     // `lancer`.
     let _ = identite::definir(IDENTITE);
-    if let Ok(dossier) = Dossier::du_profil()
-        && reprise::a_reprendre(&dossier)
-    {
+    if let Ok(dossier) = Dossier::du_profil() {
         appli = appli
-            .reprendre(dossier.racine(), reprise::reprendre)
-            .reprendre_sans(reprise::LAISSES);
+            .ancienne_version(ancienne::a_ranger(&dossier))
+            .avertir_ancienne_version(ancienne::AVERTISSEMENT);
+        if reprise::a_reprendre(&dossier) {
+            appli = appli
+                .reprendre(dossier.racine(), reprise::reprendre)
+                .reprendre_sans(reprise::LAISSES);
+        }
     }
     fenetre::lancer(IDENTITE, appli);
 }
