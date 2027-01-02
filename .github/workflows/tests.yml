@@ -2,6 +2,9 @@
 #
 # Aucun filtre de chemins (paths, paths-ignore) : un workflow ignoré laisserait le check « tests » en attente et
 # bloquerait toute PR, puisque le ruleset de main l'exige.
+#
+# Propre à Aria Plume : deux jobs se partagent tools\tester.ps1, l'appli (scripts, interface, Rust) et le moteur (essais Node et
+# banc de correction). À la suite, ils frôlaient les 20 minutes. Le check exigé, « tests », ne dit oui que si les deux ont réussi.
 name: Tests
 
 on:
@@ -25,7 +28,7 @@ defaults:
     shell: pwsh
 
 jobs:
-  tests: # ce nom est celui que le ruleset exige : ne jamais le renommer
+  appli:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -67,11 +70,46 @@ jobs:
           Write-Host 'PSScriptAnalyzer : aucune remarque.'
 
       - name: Tests
-        run: ./tools/tester.ps1
+        run: ./tools/tester.ps1 -Part Appli
 
       # Les scripts .ps1 doivent aussi tourner sous Windows PowerShell 5.1, celui livré avec Windows.
-      # Même job : le check exigé par le ruleset garde son nom « tests ».
       - name: Tests sous Windows PowerShell 5.1
         if: runner.os == 'Windows'
         shell: powershell
-        run: ./tools/tester.ps1
+        run: ./tools/tester.ps1 -Part Appli
+
+  moteur: # du Node seul : ni Rust, ni interface
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Tests
+        run: ./tools/tester.ps1 -Part Moteur
+
+      # Sans le banc, long et sans rien de PowerShell, déjà joué à l'étape d'avant.
+      - name: Tests sous Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tools/tester.ps1 -Part Moteur
+
+  tests: # ce nom est celui que le ruleset exige : ne jamais le renommer
+    needs: [appli, moteur]
+    # Toujours : sauté parce qu'un des deux a échoué, ce check compterait comme réussi, et la PR se fusionnerait.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Les deux jobs ont réussi
+        env:
+          APPLI: ${{ needs.appli.result }}
+          MOTEUR: ${{ needs.moteur.result }}
+        run: |
+          Write-Host "appli : $env:APPLI ; moteur : $env:MOTEUR"
+          if ($env:APPLI -ne 'success' -or $env:MOTEUR -ne 'success') { throw 'Un des deux jobs n''a pas réussi.' }
