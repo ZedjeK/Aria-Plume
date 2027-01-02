@@ -19,14 +19,18 @@ const AVANT = `
 window.__refus = [];
 document.addEventListener("securitypolicyviolation", (e) => window.__refus.push(e.violatedDirective + " " + e.blockedURI));
 let suivant = 1;
+const rappels = new Map(), ecoutes = [];
+// Un événement de l'exe, tel que Tauri le donne à ceux qui l'écoutent.
+window.__emettre = (event, payload = null) => ecoutes.filter(([nom]) => nom === event).map(([, id]) => rappels.get(id)?.({ event, id, payload })).length;
 window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
 window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "principale" }, currentWebview: { label: "principale", windowLabel: "principale" } },
-    transformCallback: () => suivant++,
-    unregisterCallback() {},
+    transformCallback: (rappel) => { rappels.set(suivant, rappel); return suivant++; },
+    unregisterCallback: (id) => void rappels.delete(id),
     convertFileSrc: (c) => c,
     async invoke(cmd, args) {
-        if (cmd.startsWith("plugin:")) { return cmd.endsWith("|listen") ? suivant++ : null; }
+        if (cmd === "plugin:event|listen") { ecoutes.push([args.event, args.handler]); return suivant++; }
+        if (cmd.startsWith("plugin:")) { return null; }
         const r = await (await fetch("/appel", { method: "POST", body: JSON.stringify({ cmd, args }) })).json();
         if (r.ko) { throw r.ko; }
         return r.ok;

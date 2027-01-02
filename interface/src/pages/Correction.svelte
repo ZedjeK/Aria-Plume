@@ -3,11 +3,13 @@
   mot choisi. F8 va d'une faute à l'autre, Maj+F8 revient, Maj+F7 cherche des synonymes, comme un double-clic ;
   un verbe s'y change aussi de temps (issue 49).
 
+  Un texte pris dans un autre logiciel par le raccourci global dit d'où il vient, et « Renvoyer » (Ctrl+Entrée) l'y remplace.
+
   Le texte est un vrai champ, posé sur un calque qui porte les soulignements : la frappe, la sélection et Ctrl+Z restent ceux
   de Windows. Chaque correction passe par ce champ, donc s'annule comme une frappe.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { Bouton, messageErreur, type Outils } from 'aria-interface';
   import {
     ajouterVocabulaire,
@@ -44,6 +46,7 @@
   import { jouerGeste } from '../geste';
   import { LONGUEUR_MAXIMALE, redaction } from '../redaction.svelte';
   import { aCompter } from '../recurrentes';
+  import { nomDeSource, selection } from '../selection.svelte';
   import { traducteur } from '../traducteur.svelte';
 
   interface Props {
@@ -95,6 +98,8 @@
   const rang = $derived(courante ? redaction.fautes.indexOf(courante) + 1 : 0);
   const vide = $derived(redaction.texte.trim() === '');
   const bilan = $derived(direFautes(redaction.fautes));
+  /** D'où vient ce texte, s'il a été pris dans un autre logiciel. */
+  const origine = $derived(selection.de(redaction.texte));
   /** Ce que le calque marque : les fautes, et le mot dont on cherche les synonymes. */
   const marques = $derived.by(() => {
     const vise = recherche?.vise;
@@ -102,6 +107,40 @@
     const autres = redaction.fautes.filter((faute) => faute.end <= vise.start || faute.start >= vise.end);
     return [...autres, vise].sort((a, b) => a.start - b.start);
   });
+
+  // Le raccourci global agit sur un champ du navigateur, et seulement une fois la page là : d'où ces deux effets.
+  $effect(() => {
+    if (selection.arrivee && zone) untrack(recevoir);
+  });
+  $effect(() => {
+    if (selection.message) untrack(direSelection);
+  });
+
+  /** Le texte pris remplace celui de la page comme une frappe : Ctrl+Z le remet. */
+  function recevoir(): void {
+    const avant = redaction.texte;
+    const texte = selection.entrer(avant);
+    if (texte === avant) return;
+    remplacer({ debut: 0, fin: avant.length, par: texte }, avant.trim() !== '');
+    signaler('');
+    zone?.setSelectionRange(0, 0);
+    if (feuille) feuille.scrollTop = 0;
+  }
+
+  function direSelection(): void {
+    signaler(selection.message);
+    selection.message = '';
+  }
+
+  const renvoyer = () =>
+    jouerGeste(
+      async () => {
+        fermer();
+        if (await selection.renvoyer(redaction.texte)) signaler('Texte renvoyé.');
+      },
+      signaler,
+      messageErreur,
+    );
 
   async function preparer(): Promise<void> {
     const propres = await lirePropres();
@@ -190,13 +229,16 @@
     }
   }
 
-  /** Remplace un passage comme si l'utilisateur l'avait tapé : Ctrl+Z l'annule. */
-  function remplacer({ debut, fin, par }: Remplacement): void {
+  /**
+   * Remplace un passage comme si l'utilisateur l'avait tapé : Ctrl+Z l'annule. `annulable` : faux s'il n'y a rien à
+   * retrouver ; le navigateur insère sinon ligne par ligne, et mille lignes prennent plusieurs secondes.
+   */
+  function remplacer({ debut, fin, par }: Remplacement, annulable = true): void {
     if (!zone) return;
     zone.focus();
     zone.setSelectionRange(debut, fin);
     // La seule façon de remplir un champ sans perdre son historique ; WebView2 la garde.
-    const fait = par === '' ? document.execCommand('delete') : document.execCommand('insertText', false, par);
+    const fait = annulable && (par === '' ? document.execCommand('delete') : document.execCommand('insertText', false, par));
     if (!fait) {
       zone.setRangeText(par, debut, fin, 'end');
       redaction.saisir(zone.value);
@@ -358,6 +400,9 @@
       e.preventDefault();
       if (courante && !dansLaFiche) void ouvrir(courante, true);
       else aller(e.shiftKey ? -1 : 1, true);
+    } else if (e.key === 'Enter' && e.ctrlKey && origine?.renvoyable) {
+      e.preventDefault();
+      void renvoyer();
     } else if (e.key === 'F7' && e.shiftKey) {
       e.preventDefault();
       void chercherSynonymes(true);
@@ -385,6 +430,7 @@
 
   function effacer(): void {
     remplacer({ debut: 0, fin: redaction.texte.length, par: '' });
+    selection.oublier();
     signaler('Texte effacé. Ctrl+Z le remet.');
   }
 </script>
@@ -411,7 +457,12 @@
   {/each}
 {/snippet}
 
-<AvecMoteur {outils} {surMoteur} surPret={preparer}>
+<AvecMoteur
+  {outils}
+  {surMoteur}
+  surPret={preparer}
+  attente={selection.arrivee ? `Le texte pris dans « ${nomDeSource(selection.arrivee.source)} » t'attend ici.` : ''}
+>
   <div class="page-editeur" bind:this={racine}>
     <div class="barre">
       <select
@@ -425,7 +476,11 @@
       >
         {#each LANGUES as langue (langue.id)}<option value={langue.id}>{langue.titre}</option>{/each}
       </select>
-      <span class="aide" title="F8 : faute suivante · Maj+F7 : synonymes et temps du verbe">F8 : faute · Maj+F7 : mot</span>
+      {#if origine}
+        <span class="source" title={nomDeSource(origine.source)}>Pris dans <b>{nomDeSource(origine.source)}</b></span>
+      {:else}
+        <span class="aide" title="F8 : faute suivante · Maj+F7 : synonymes et temps du verbe">F8 : faute · Maj+F7 : mot</span>
+      {/if}
       <Bouton genre="discret" petit desactive={redaction.texte === ''} onclick={effacer}>Effacer</Bouton>
       <Bouton petit desactive={vide} onclick={traduireAilleurs}>Traduire</Bouton>
       <Bouton petit desactive={vide} onclick={() => void copier()}>Copier</Bouton>
@@ -532,15 +587,23 @@
         {/if}
       </p>
       {#if redaction.panne}<Bouton petit onclick={() => redaction.relire()}>Réessayer</Bouton>{/if}
-      {#if !vide}<span class="longueur">{direLongueur(redaction.texte)}</span>{/if}
+      {#if !vide && !origine?.renvoyable}<span class="longueur">{direLongueur(redaction.texte)}</span>{/if}
       {#if redaction.fautes.length > 0}
         <button type="button" class="voisine" aria-label="Faute précédente" onclick={() => aller(-1, false)}>‹</button>
         <span class="rang">{courante ? `${rang} sur ${redaction.fautes.length}` : `${redaction.fautes.length} à voir`}</span>
         <button type="button" class="voisine" aria-label="Faute suivante" onclick={() => aller(1, false)}>›</button>
       {/if}
-      <Bouton genre="principal" petit desactive={corrigeables(redaction.fautes).length === 0} onclick={corrigerTout}>
+      <Bouton
+        genre={origine?.renvoyable ? 'secondaire' : 'principal'}
+        petit
+        desactive={corrigeables(redaction.fautes).length === 0}
+        onclick={corrigerTout}
+      >
         Tout corriger
       </Bouton>
+      {#if origine?.renvoyable}
+        <Bouton genre="principal" petit desactive={vide || selection.enCours} onclick={() => void renvoyer()}>Renvoyer</Bouton>
+      {/if}
     </div>
   </div>
 </AvecMoteur>
@@ -574,6 +637,20 @@
     text-align: right;
     text-overflow: ellipsis;
     font-size: 12.5px;
+  }
+
+  .source {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--texte-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .source b {
+    color: var(--texte);
+    font-weight: 600;
   }
 
   .bilan {

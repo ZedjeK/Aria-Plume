@@ -4,6 +4,8 @@
   et ses pages.
 -->
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { listen } from '@tauri-apps/api/event';
   import { Fenetre, type Famille, type MotifFond, type Pastille, type ReglagesAppli } from 'aria-interface';
   import logo from './logo.svg';
   import type { EtatMoteur } from './api';
@@ -14,6 +16,7 @@
   import ReglagesPlume from './pages/ReglagesPlume.svelte';
   import Traduction from './pages/Traduction.svelte';
   import Vocabulaire from './pages/Vocabulaire.svelte';
+  import { selection } from './selection.svelte';
 
   // Les familles des pages du travail de l'appli.
   const familles: Famille[] = [
@@ -44,6 +47,13 @@
   /** Où en est le moteur, tel que l'Accueil vient de le lire. */
   let moteur = $state<EtatMoteur | null>(null);
   const pastilles = $derived<Pastille[]>([pastilleMoteur(moteur)]);
+
+  // Le raccourci global a pu servir avant que la fenêtre soit prête : elle écoute d'abord, puis lit ce qui attend.
+  onMount(() => {
+    const arret = listen('selection', () => void selection.chercher());
+    void selection.chercher();
+    return () => void arret.then((f) => f());
+  });
 </script>
 
 {#snippet reglagesDePlume({ signaler }: ReglagesAppli)}

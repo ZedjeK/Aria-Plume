@@ -13,6 +13,7 @@ mod moteur;
 mod propres;
 mod recurrentes;
 mod reprise;
+mod selection;
 mod transition;
 mod vocabulaire;
 
@@ -39,6 +40,7 @@ const IDENTITE: Identite = Identite {
 /// Les pages du travail dans le menu de l'icône près de l'horloge, sous leur nom de l'interface ; « Ouvrir »,
 /// « Paramètres » et « Quitter » viennent du socle, l'état du moteur d'icone_moteur.rs.
 const MENU_ICONE: &[EntreeMenu] = &[
+    EntreeMenu::agir(selection::CORRIGER, "Corriger la sélection"),
     EntreeMenu::aller_a("correction", "Correction"),
     EntreeMenu::aller_a("traduction", "Traduction"),
     EntreeMenu::aller_a("conjugaison", "Conjugaison"),
@@ -60,6 +62,8 @@ fn main() {
             recurrentes::effacer_recurrentes,
             recurrentes::lire_recurrentes,
             recurrentes::noter_corrections,
+            selection::lire_selection,
+            selection::renvoyer_selection,
             vocabulaire::ajouter_vocabulaire,
             vocabulaire::exporter_dictionnaire,
             vocabulaire::exporter_propres,
@@ -72,6 +76,9 @@ fn main() {
         ],
     )
     .menu_icone(MENU_ICONE)
+    .sur_menu(|app, _| selection::corriger(app, true))
+    .raccourcis(selection::RACCOURCIS)
+    .sur_raccourci(|app, _| selection::corriger(app, false))
     .preparer(|constructeur| constructeur.plugin(icone_moteur::greffon()))
     // Le dictionnaire et les fautes récurrentes disent quelque chose de l'utilisateur : ni journal, ni diagnostic.
     .diagnostic_sans_reglages_propres();

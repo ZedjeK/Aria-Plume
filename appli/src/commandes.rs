@@ -21,7 +21,7 @@ use crate::installation::{self, EtatMoteur};
 use crate::moteur::{Echec, MOTEUR};
 
 /// La plus longue demande acceptée de l'interface, en caractères.
-const TEXTE_MAXIMAL: usize = 200_000;
+pub const TEXTE_MAXIMAL: usize = 200_000;
 /// Trois mots tiennent largement dedans.
 const MOT_MAXIMAL: usize = 80;
 /// Au-delà, une traduction dure plus de deux secondes : elle se montre comme une tâche, qui s'annule.

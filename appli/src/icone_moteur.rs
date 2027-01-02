@@ -1,14 +1,17 @@
 //! Le moteur suit la fenêtre : l'icône près de l'horloge dit s'il est prêt, à installer ou en panne, et il s'éveille quand
-//! la fenêtre passe au premier plan. Le reste de l'icône et de son menu vient du socle (`aria_coeur::fenetre::icone`).
+//! la fenêtre passe au premier plan. L'icône dit aussi le raccourci qui corrige la sélection, et s'il ne marche pas. Le
+//! reste de l'icône et de son menu vient du socle (`aria_coeur::fenetre::icone`).
 
 use std::sync::{Mutex, PoisonError};
 
+use aria_coeur::fenetre::raccourcis::{EtatRaccourci, lire_raccourcis};
 use aria_coeur::fenetre::{FENETRE, icone};
-use aria_coeur::presence::EtatIcone;
+use aria_coeur::presence::{EtatIcone, LigneEtat, Ton};
 use tauri::plugin::{self, TauriPlugin};
-use tauri::{AppHandle, RunEvent, WindowEvent, Wry};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
 
 use crate::moteur::{self, Echec, MOTEUR};
+use crate::selection;
 
 /// Où en est le moteur, vu de l'icône. Arrêté pour rendre sa mémoire, il reste prêt : il repart à la demande suivante.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,18 +21,68 @@ enum Sante {
     Panne,
 }
 
-/// Le dernier état montré : l'icône ne se redessine que s'il change, pas à chaque correction.
-static MONTRE: Mutex<Option<Sante>> = Mutex::new(None);
+/// Le raccourci qui corrige la sélection, vu de l'icône.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum Raccourci {
+    /// Coupé dans les Paramètres, ou pas encore lu.
+    #[default]
+    Muet,
+    Pret(String),
+    /// Un autre logiciel l'a déjà pris, par exemple.
+    Indisponible(String),
+}
 
-impl Sante {
-    fn ecrire(self, etat: &mut EtatIcone) {
-        let (actif, attention) = match self {
-            Self::Pret => (Some("moteur prêt"), None),
-            Self::Absent => (None, Some("moteur à installer")),
-            Self::Panne => (None, Some("moteur en panne")),
+impl Raccourci {
+    fn depuis(etats: &[EtatRaccourci]) -> Self {
+        match etats.iter().find(|etat| etat.id == selection::CORRIGER) {
+            Some(etat) if etat.actif => Self::Pret(etat.combinaison.clone()),
+            Some(etat) if etat.probleme.is_some() => Self::Indisponible(etat.combinaison.clone()),
+            _ => Self::Muet,
+        }
+    }
+}
+
+/// Le dernier état montré : l'icône ne se redessine que s'il change, pas à chaque correction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Montre {
+    sante: Option<Sante>,
+    raccourci: Raccourci,
+}
+
+static MONTRE: Mutex<Montre> = Mutex::new(Montre {
+    sante: None,
+    raccourci: Raccourci::Muet,
+});
+
+impl Montre {
+    fn ecrire(&self, etat: &mut EtatIcone) {
+        let (actif, moteur) = match self.sante {
+            Some(Sante::Pret) => (Some("moteur prêt"), None),
+            Some(Sante::Absent) => (None, Some("moteur à installer")),
+            Some(Sante::Panne) => (None, Some("moteur en panne")),
+            None => (None, None),
         };
+        let pris = match &self.raccourci {
+            Raccourci::Indisponible(combinaison) => Some(format!("raccourci {combinaison} indisponible")),
+            _ => None,
+        };
+        let alertes: Vec<String> = moteur.map(str::to_owned).into_iter().chain(pris).collect();
         etat.actif = actif.map(str::to_owned);
-        etat.attention = attention.map(str::to_owned);
+        etat.attention = (!alertes.is_empty()).then(|| alertes.join(" · "));
+        // Ces lignes prennent la place d'`actif` dans le menu : elles le redisent.
+        etat.propres = match (&self.raccourci, actif) {
+            (Raccourci::Pret(combinaison), Some(moteur)) => vec![
+                LigneEtat {
+                    ton: Ton::Actif,
+                    texte: moteur.to_owned(),
+                },
+                LigneEtat {
+                    ton: Ton::Repos,
+                    texte: format!("{combinaison} corrige la sélection"),
+                },
+            ],
+            _ => Vec::new(),
+        };
     }
 }
 
@@ -54,14 +107,16 @@ fn selon_une_demande<T>(issue: &Result<T, Echec>, installe: impl Fn() -> bool) -
 }
 
 fn montrer(app: &AppHandle, choisir: impl FnOnce(Option<Sante>) -> Option<Sante>) {
+    let raccourci = Raccourci::depuis(&lire_raccourcis(app.state()));
     // Tenu jusqu'au dessin : de deux changements simultanés, l'icône garde le dernier.
     let mut montre = MONTRE.lock().unwrap_or_else(PoisonError::into_inner);
-    let nouveau = choisir(*montre);
-    if nouveau.is_some() && nouveau != *montre {
+    let nouveau = Montre {
+        sante: choisir(montre.sante).or(montre.sante),
+        raccourci,
+    };
+    if nouveau != *montre {
+        icone::changer(app, |etat| nouveau.ecrire(etat));
         *montre = nouveau;
-        if let Some(sante) = nouveau {
-            icone::changer(app, |etat| sante.ecrire(etat));
-        }
     }
 }
 
@@ -82,7 +137,8 @@ pub fn apres_demande<T>(app: &AppHandle, issue: &Result<T, Echec>) {
 }
 
 /// Montre l'état du moteur dès le lancement, fenêtre ouverte ou non (démarrage avec Windows), et l'éveille quand la
-/// fenêtre passe au premier plan : il charge ses dictionnaires avant qu'on lui demande quelque chose.
+/// fenêtre passe au premier plan : il charge ses dictionnaires avant qu'on lui demande quelque chose. Quand elle le quitte,
+/// l'icône relit le raccourci, qui a pu changer dans les Paramètres.
 pub fn greffon() -> TauriPlugin<Wry> {
     plugin::Builder::new("icone-moteur")
         .on_event(|app, evenement| {
@@ -90,9 +146,9 @@ pub fn greffon() -> TauriPlugin<Wry> {
                 RunEvent::Ready => false,
                 RunEvent::WindowEvent {
                     label,
-                    event: WindowEvent::Focused(true),
+                    event: WindowEvent::Focused(devant),
                     ..
-                } if label == FENETRE => true,
+                } if label == FENETRE => *devant,
                 _ => return,
             };
             let app = app.clone();
@@ -120,7 +176,7 @@ mod tests {
 
     #[test]
     fn l_etat_du_menu_dit_pret_a_installer_ou_en_panne() {
-        let lire = |sante: Sante| {
+        let lire = |sante: Sante, raccourci: Raccourci| {
             // L'état d'avant ne doit pas rester à côté du nouveau, ce que règle le socle ne doit pas partir.
             let mut etat = EtatIcone {
                 actif: Some("moteur prêt".to_owned()),
@@ -128,13 +184,57 @@ mod tests {
                 information: Some("mise à jour 9.9.9 disponible".to_owned()),
                 ..EtatIcone::default()
             };
-            sante.ecrire(&mut etat);
+            let montre = Montre {
+                sante: Some(sante),
+                raccourci,
+            };
+            montre.ecrire(&mut etat);
             etat.lignes().into_iter().map(|l| l.texte).collect::<Vec<_>>()
         };
         let mise_a_jour = "Mise à jour 9.9.9 disponible";
-        assert_eq!(lire(Sante::Pret), ["Moteur prêt", mise_a_jour]);
-        assert_eq!(lire(Sante::Absent), ["Moteur à installer", mise_a_jour]);
-        assert_eq!(lire(Sante::Panne), ["Moteur en panne", mise_a_jour]);
+        let muet = || Raccourci::Muet;
+        assert_eq!(lire(Sante::Pret, muet()), ["Moteur prêt", mise_a_jour]);
+        assert_eq!(lire(Sante::Absent, muet()), ["Moteur à installer", mise_a_jour]);
+        assert_eq!(lire(Sante::Panne, muet()), ["Moteur en panne", mise_a_jour]);
+        let pret = || Raccourci::Pret("Alt+Maj+C".to_owned());
+        assert_eq!(
+            lire(Sante::Pret, pret()),
+            ["Moteur prêt", "Alt+Maj+C corrige la sélection", mise_a_jour]
+        );
+        assert_eq!(lire(Sante::Absent, pret()), ["Moteur à installer", mise_a_jour]);
+        let pris = || Raccourci::Indisponible("Alt+Maj+C".to_owned());
+        assert_eq!(
+            lire(Sante::Pret, pris()),
+            ["Raccourci Alt+Maj+C indisponible", "Moteur prêt", mise_a_jour]
+        );
+        assert_eq!(
+            lire(Sante::Panne, pris()),
+            ["Moteur en panne · raccourci Alt+Maj+C indisponible", mise_a_jour]
+        );
+    }
+
+    #[test]
+    fn le_raccourci_dit_s_il_marche() {
+        let etat = |combinaison: &str, actif, probleme: Option<&str>| EtatRaccourci {
+            id: selection::CORRIGER.to_owned(),
+            description: String::new(),
+            combinaison: combinaison.to_owned(),
+            par_defaut: String::new(),
+            actif,
+            probleme: probleme.map(str::to_owned),
+        };
+        let lire = |etat| Raccourci::depuis(&[etat]);
+        assert_eq!(
+            lire(etat("Ctrl+Alt+K", true, None)),
+            Raccourci::Pret("Ctrl+Alt+K".to_owned())
+        );
+        assert_eq!(
+            lire(etat("Ctrl+Alt+K", false, Some("déjà pris"))),
+            Raccourci::Indisponible("Ctrl+Alt+K".to_owned())
+        );
+        // Coupé par l'utilisateur : rien à regarder.
+        assert_eq!(lire(etat("", false, None)), Raccourci::Muet);
+        assert_eq!(Raccourci::depuis(&[]), Raccourci::Muet);
     }
 
     #[test]

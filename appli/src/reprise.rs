@@ -8,11 +8,13 @@
 use std::path::Path;
 
 use aria_coeur::Dossier;
+use aria_coeur::raccourcis::Combinaison;
 use aria_coeur::reglages::{Reglages, Vitesse};
 use aria_coeur::reprise::{Bilan, TEMOIN};
 use serde_json::Value;
 
 use crate::propres::{Objet, Tri};
+use crate::selection;
 
 const FICHIER: &str = "reglages.json";
 /// Le nom du fichier jusqu'à la 0.39.
@@ -94,11 +96,6 @@ pub fn reprendre(copie: &Path, dossier: &Dossier, bilan: &mut Bilan) {
                 .to_owned(),
         );
     }
-    if ancien.contains_key("hotkey") {
-        bilan
-            .non_repris
-            .push("raccourci clavier de correction : pas encore dans cette version".to_owned());
-    }
     // `secrets` existe toujours : c'est le jeton qui dit que l'ancienne version s'en servait.
     if ["extension", "office", "pont", "secrets/pont.jeton"]
         .iter()
@@ -110,11 +107,50 @@ pub fn reprendre(copie: &Path, dossier: &Dossier, bilan: &mut Bilan) {
     }
 }
 
-/// Le fond animé et la recherche de mises à jour : des réglages du socle, sous d'autres noms.
+/// Le raccourci de la 0.41 dans l'écriture du socle ; rien si le socle n'en veut pas (sans Ctrl, Alt ni Win).
+fn raccourci_du_socle(ancien: &str) -> Option<String> {
+    let traduit: Vec<&str> = ancien
+        .split('+')
+        .map(|touche| match touche {
+            "CommandOrControl" | "CmdOrCtrl" => "Ctrl",
+            "Super" | "Meta" => "Win",
+            "Space" => "Espace",
+            "PageUp" => "PagePréc",
+            "PageDown" => "PageSuiv",
+            "Home" => "Début",
+            "End" => "Fin",
+            "Up" => "Haut",
+            "Down" => "Bas",
+            "Left" => "Gauche",
+            "Right" => "Droite",
+            "Insert" => "Inser",
+            "Delete" => "Suppr",
+            autre => autre,
+        })
+        .collect();
+    Combinaison::lire(&traduit.join("+")).ok().map(|c| c.to_string())
+}
+
+/// Le raccourci, le fond animé et la recherche de mises à jour : des réglages du socle, sous d'autres noms.
 fn reprendre_ceux_du_socle(ancien: &Objet, reglages: &mut Reglages, tri: &mut Tri) {
     if let Some(Value::Bool(chercher)) = ancien.get("checkUpdates") {
         reglages.chercher_mises_a_jour = *chercher;
         tri.repris.push("recherche de mises à jour".to_owned());
+    }
+    if let Some(ancien) = ancien.get("hotkey") {
+        match ancien.as_str().and_then(raccourci_du_socle) {
+            Some(combinaison) => {
+                tri.repris
+                    .push(format!("raccourci qui corrige la sélection : {combinaison}"));
+                reglages
+                    .raccourcis
+                    .insert(selection::CORRIGER.to_owned(), combinaison);
+            }
+            None => tri.non_repris.push(format!(
+                "raccourci qui corrige la sélection : illisible, {} à la place",
+                selection::PAR_DEFAUT
+            )),
+        }
     }
     let mut fond = false;
     if let Some(Value::Bool(actif)) = ancien.get("fond.actif") {
@@ -206,6 +242,7 @@ mod tests {
                 "fautes récurrentes : 2 familles",
                 "réglages de correction et de traduction",
                 "recherche de mises à jour",
+                "raccourci qui corrige la sélection : Alt+Maj+C",
                 "fond animé",
             ]
         );
@@ -303,12 +340,38 @@ mod tests {
         fs::create_dir_all(dossier.racine().join("programme.precedent")).unwrap();
         let bilan = rejouer(&dossier).unwrap();
         let dit = bilan.non_repris.join("\n");
-        assert!(dit.contains("démarrage avec Windows") && dit.contains("raccourci clavier"));
+        assert!(dit.contains("démarrage avec Windows") && !dit.contains("raccourci"));
         assert!(dit.contains("navigateur et Office"));
         for laisse in ["secrets", "programme.precedent"] {
             assert!(!Path::new(&bilan.copie).join(laisse).exists(), "{laisse}");
         }
         assert!(dossier.racine().join("secrets").join("pont.jeton").is_file());
+    }
+
+    #[test]
+    fn le_raccourci_de_la_041_est_repris_dans_l_ecriture_du_socle() {
+        for (ancien, attendu) in [
+            (r#""Alt+Shift+C""#, Some("Alt+Maj+C")),
+            (r#""Ctrl+Alt+K""#, Some("Ctrl+Alt+K")),
+            (r#""CommandOrControl+Shift+Space""#, Some("Ctrl+Maj+Espace")),
+            (r#""Alt+PageUp""#, Some("Alt+PagePréc")),
+            // Une touche seule : le socle la refuse, elle serait prise à tous les logiciels.
+            (r#""F9""#, None),
+            (r#""Alt+Truc""#, None),
+            ("12", None),
+        ] {
+            let (_temp, dossier) = dossier_avec("reprise-raccourci", &format!(r#"{{ "hotkey": {ancien} }}"#));
+            let bilan = rejouer(&dossier).unwrap();
+            let choisi = Reglages::charger(&dossier)
+                .raccourcis
+                .get(selection::CORRIGER)
+                .cloned();
+            assert_eq!(choisi.as_deref(), attendu, "{ancien}");
+            match attendu {
+                Some(attendu) => assert!(bilan.repris[0].ends_with(attendu), "{:?}", bilan.repris),
+                None => assert!(bilan.non_repris[0].contains("illisible, Alt+Maj+C à la place")),
+            }
+        }
     }
 
     #[test]

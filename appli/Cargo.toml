@@ -17,12 +17,28 @@ tauri-build = { version = "2.7.6", features = [] }
 [dependencies]
 # Le socle partagé des applis Aria (décision 0007). Dans le dépôt modèle, par son chemin ; init.ps1 le remplace par
 # la dépendance git du dépôt modèle, épinglée par le tag de sa version.
-aria-coeur = { git = "https://github.com/ZedjeK/Aria-Modele", tag = "v2.25.0", features = ["fenetre", "fichiers", "moteur", "telechargement"] }
+aria-coeur = { git = "https://github.com/ZedjeK/Aria-Modele", tag = "v2.25.0", features = ["fenetre", "fichiers", "moteur", "raccourcis", "telechargement"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
 tauri = { version = "2.12.7", features = ["tray-icon"] }
+# La sélection d'un autre logiciel (selection.rs) : presse-papiers, fenêtres et frappes. La même crate que le socle.
+windows = { version = "0.62.2", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
 # Les paquets du moteur, à décompresser : la même crate, avec les mêmes fonctions, que le socle pour ses mises à jour.
 zip = { version = "9.8.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+# Un presse-papiers à part pour les essais (selection/presse_papiers.rs).
+windows = { version = "0.62.2", features = ["Win32_System_StationsAndDesktops"] }
 
 [lints]
 workspace = true

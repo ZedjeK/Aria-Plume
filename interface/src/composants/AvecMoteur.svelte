@@ -12,10 +12,12 @@
     surMoteur: (etat: EtatMoteur) => void;
     /** Ce que la page lit une fois le moteur prêt ; son échec se montre comme celui du moteur. */
     surPret?: () => Promise<void>;
+    /** Ce qui attend l'utilisateur ici, une fois le moteur installé. */
+    attente?: string;
     children: Snippet;
   }
 
-  let { outils, surMoteur, surPret, children }: Props = $props();
+  let { outils, surMoteur, surPret, attente = '', children }: Props = $props();
 
   let moteur = $state<EtatMoteur | null>(null);
   let panne = $state('');
@@ -45,6 +47,7 @@
 {:else if moteur}
   <Panneau titre="Moteur" accentue>
     <p>Le moteur n'est pas encore installé sur ce PC. L'Accueil dit ce qu'il y a à recevoir.</p>
+    {#if attente}<p>{attente}</p>{/if}
     <Bouton genre="principal" onclick={() => outils.ouvrir('accueil')}>Aller à l'Accueil</Bouton>
   </Panneau>
 {/if}

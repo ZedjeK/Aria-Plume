@@ -224,6 +224,25 @@ export const noterCorrections = (acceptees: Acceptee[]): Promise<void> =>
 export const lireRecurrentes = (): Promise<Recurrentes> => invoke<Recurrentes>('lire_recurrentes');
 export const effacerRecurrentes = (): Promise<void> => invoke<void>('effacer_recurrentes');
 
+/** Ce que le raccourci global a rapporté d'un autre logiciel. */
+export interface Prise {
+  numero: number;
+  /** Null si rien n'a pu être pris ; `message` dit pourquoi. */
+  texte: string | null;
+  /** Le titre de la fenêtre d'origine, vide s'il n'y en a pas. */
+  source: string;
+  /** Le texte peut repartir à la place de la sélection ; pas dans un terminal. */
+  renvoyable: boolean;
+  message: string;
+}
+
+/** La sélection qui attend, une seule fois ; null s'il n'y en a pas. L'événement « selection » en annonce une. */
+export const lireSelection = (): Promise<Prise | null> => invoke<Prise | null>('lire_selection');
+
+/** Remplace la sélection d'origine par `texte`, puis range la fenêtre. Un échec le laisse dans le presse-papiers. */
+export const renvoyerSelection = (numero: number, texte: string): Promise<void> =>
+  invoke<void>('renvoyer_selection', { numero, texte });
+
 export const retirerVocabulaire = (liste: Liste, entree: string | Traduit | Ignoree): Promise<void> =>
   invoke<void>('retirer_vocabulaire', { liste, entree });
 

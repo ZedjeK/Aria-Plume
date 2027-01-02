@@ -38,6 +38,10 @@ sont dans `docs/releases/`.
   encore l'ancienne application.
 - L'application propose, une seule fois, de ranger ce que la 0.41 a laissé (environ 470 Mo) dans tes sauvegardes, puis les
   Paramètres le proposent. Une fois rangée, l'ancienne version s'y efface pour de bon et rend sa place, si tu le demandes.
+- Alt+Maj+C corrige un texte sélectionné dans n'importe quel logiciel : il s'ouvre dans l'éditeur, qui dit d'où il vient, et
+  « Renvoyer » (ou Ctrl+Entrée) le remplace là-bas, corrigé. Le presse-papiers est remis ensuite. Si le texte ne peut pas
+  repartir, l'application le dit et te le laisse à coller. Le raccourci se change ou se coupe dans les Paramètres ; celui de
+  la 0.41 est repris. Le menu de l'icône propose la même chose.
 - Laissée dans son icône, l'application cherche une nouvelle version une fois par jour. Une seule case coupe la recherche.
 
 ### Retiré
