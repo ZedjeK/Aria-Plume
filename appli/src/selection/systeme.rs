@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use aria_coeur::fenetre::installation::est_eleve;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
 use windows::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -13,8 +14,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    SW_RESTORE, SetForegroundWindow, ShowWindowAsync,
+    GW_HWNDNEXT, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongW,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_RESTORE,
+    SetForegroundWindow, ShowWindowAsync, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
 use super::presse_papiers::{self, Contenu};
@@ -91,6 +93,40 @@ fn lisible(titre: &str) -> String {
     }
     let debut: String = propre.chars().take(TITRE_MAX - 1).collect();
     format!("{}…", debut.trim_end())
+}
+
+/// Une fenêtre où l'on a pu écrire : visible, entière, et ni un outil ni une incrustation, qui restent au-dessus de tout
+/// sans avoir jamais eu la main.
+#[allow(unsafe_code)]
+fn est_un_logiciel(fenetre: HWND) -> bool {
+    let a_part = WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0;
+    // SAFETY : des lectures sur une fenêtre ; disparue entre-temps, elle répond zéro, donc « invisible ».
+    let (visible, styles) = unsafe {
+        (
+            IsWindowVisible(fenetre).as_bool() && !IsIconic(fenetre).as_bool(),
+            GetWindowLongW(fenetre, GWL_EXSTYLE).cast_unsigned(),
+        )
+    };
+    visible && styles & a_part == 0 && !est_masquee(fenetre)
+}
+
+/// Une appli du Store fermée, ou la fenêtre d'un autre bureau virtuel : « visible » pour Windows, mais pas à l'écran.
+#[allow(unsafe_code)]
+fn est_masquee(fenetre: HWND) -> bool {
+    let mut masquee = 0u32;
+    let taille = u32::try_from(size_of::<u32>()).unwrap_or(0);
+    // SAFETY : `masquee` a la taille annoncée, et vit pendant l'appel.
+    let lu = unsafe { DwmGetWindowAttribute(fenetre, DWMWA_CLOAKED, (&raw mut masquee).cast(), taille) };
+    lu.is_ok() && masquee != 0
+}
+
+fn cible_de(fenetre: HWND, processus: u32, classe: &str) -> Cible {
+    Cible {
+        poignee: fenetre.0 as isize,
+        processus,
+        titre: titre_de(fenetre),
+        terminal: TERMINAUX.contains(&classe),
+    }
 }
 
 /// Une poignée de Windows, fermée en partant.
@@ -205,12 +241,30 @@ impl Bureau for Windows {
         if DE_WINDOWS.contains(&classe.as_str()) {
             return Devant::Personne;
         }
-        Devant::Autre(Cible {
-            poignee: devant.0 as isize,
-            processus,
-            titre: titre_de(devant),
-            terminal: TERMINAUX.contains(&classe.as_str()),
-        })
+        Devant::Autre(cible_de(devant, processus, &classe))
+    }
+
+    #[allow(unsafe_code)]
+    fn derriere(&self) -> Option<Cible> {
+        // SAFETY : sans fenêtre donnée, la plus haute de l'écran.
+        let mut suivante = unsafe { GetTopWindow(None) }.ok();
+        // De haut en bas ; une fenêtre qui disparaît arrête la suite, et le nombre est borné au cas où elle tournerait.
+        for _ in 0..2_000 {
+            let fenetre = suivante?;
+            let processus = processus_de(fenetre);
+            if processus != 0 && processus != std::process::id() && est_un_logiciel(fenetre) {
+                let classe = classe_de(fenetre);
+                if !DE_WINDOWS.contains(&classe.as_str()) {
+                    let cible = cible_de(fenetre, processus, &classe);
+                    if !cible.titre.is_empty() {
+                        return Some(cible);
+                    }
+                }
+            }
+            // SAFETY : une lecture de l'ordre des fenêtres ; la dernière n'a pas de suivante.
+            suivante = unsafe { GetWindow(fenetre, GW_HWNDNEXT) }.ok();
+        }
+        None
     }
 
     /// Windows redonne le numéro d'une fenêtre fermée : son processus dit si c'est encore elle.

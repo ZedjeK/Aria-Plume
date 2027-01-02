@@ -38,8 +38,6 @@ const PAS: Duration = Duration::from_millis(25);
 const PAS_DE_COPIE: u32 = 48;
 /// Une fois le presse-papiers changé, le texte peut n'y arriver qu'en second.
 const PAS_DE_LECTURE: u32 = 12;
-/// Le menu de l'icône se range, puis Windows rend la main au logiciel d'avant.
-const PAS_DE_RETOUR: u32 = 24;
 
 /// Une fenêtre d'un autre logiciel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,6 +143,8 @@ trait Bureau {
     type Contenu;
 
     fn devant(&self) -> Devant;
+    /// Le logiciel dont la fenêtre vient juste après celles de Plume et de Windows : le dernier utilisé.
+    fn derriere(&self) -> Option<Cible>;
     fn existe(&self, cible: &Cible) -> bool;
     /// Windows laisse passer nos frappes vers cette fenêtre.
     fn accessible(&self, cible: &Cible) -> bool;
@@ -163,19 +163,16 @@ trait Bureau {
     fn attendre(&self, duree: Duration);
 }
 
-/// La fenêtre à lire. Depuis le menu de l'icône, le logiciel d'avant met un instant à revenir devant.
+/// La fenêtre à lire. Depuis le menu de l'icône, le logiciel d'avant n'a plus la main et ne la reprend pas seul : elle lui
+/// est rendue.
 fn viser(bureau: &impl Bureau, depuis_le_menu: bool) -> Devant {
-    let mut devant = bureau.devant();
-    if depuis_le_menu {
-        for _ in 0..PAS_DE_RETOUR {
-            if matches!(devant, Devant::Autre(_)) {
-                break;
-            }
-            bureau.attendre(PAS);
-            devant = bureau.devant();
-        }
+    if !depuis_le_menu {
+        return bureau.devant();
     }
-    devant
+    match bureau.derriere() {
+        Some(cible) if bureau.ramener(&cible) => Devant::Autre(cible),
+        _ => Devant::Personne,
+    }
 }
 
 /// Copie la sélection de `cible`. Le presse-papiers n'est touché que si le logiciel copie quelque chose.
@@ -401,11 +398,11 @@ pub fn renvoyer_selection(
 mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
-    use std::collections::VecDeque;
 
     /// Un autre logiciel et un presse-papiers, en mémoire. Le presse-papiers est un texte, ou une image (`None`).
     struct Faux {
-        devant: RefCell<VecDeque<Devant>>,
+        devant: Devant,
+        derriere: Option<Cible>,
         selection: Option<Option<&'static str>>,
         contenu: RefCell<Option<String>>,
         numero: Cell<u32>,
@@ -422,7 +419,8 @@ mod tests {
     impl Faux {
         fn new(selection: Option<Option<&'static str>>) -> Self {
             Self {
-                devant: RefCell::new(VecDeque::from([Devant::Autre(cible())])),
+                devant: Devant::Autre(cible()),
+                derriere: None,
                 selection,
                 contenu: RefCell::new(Some("à garder".to_owned())),
                 numero: Cell::new(7),
@@ -451,12 +449,10 @@ mod tests {
         type Contenu = Option<String>;
 
         fn devant(&self) -> Devant {
-            let mut suite = self.devant.borrow_mut();
-            let premier = suite.front().cloned().unwrap_or(Devant::Personne);
-            if suite.len() > 1 {
-                suite.pop_front();
-            }
-            premier
+            self.devant.clone()
+        }
+        fn derriere(&self) -> Option<Cible> {
+            self.derriere.clone()
         }
         fn existe(&self, _: &Cible) -> bool {
             self.existe
@@ -588,14 +584,16 @@ mod tests {
     }
 
     #[test]
-    fn depuis_le_menu_le_logiciel_d_avant_est_attendu() {
-        let suite = [Devant::Plume, Devant::Personne, Devant::Autre(cible())];
-        let bureau = Faux::new(None);
-        *bureau.devant.borrow_mut() = VecDeque::from(suite.clone());
-        assert_eq!(viser(&bureau, true), Devant::Autre(cible()));
-        // Par le raccourci, Plume devant : rien à attendre.
-        *bureau.devant.borrow_mut() = VecDeque::from(suite);
+    fn depuis_le_menu_le_logiciel_d_avant_reprend_la_main() {
+        let mut bureau = Faux::new(None);
+        // Le menu fermé, Windows donne la main à une fenêtre de Plume.
+        bureau.devant = Devant::Plume;
         assert_eq!(viser(&bureau, false), Devant::Plume);
+        assert_eq!(viser(&bureau, true), Devant::Personne);
+        bureau.derriere = Some(cible());
+        assert_eq!(viser(&bureau, true), Devant::Autre(cible()));
+        bureau.revient = false;
+        assert_eq!(viser(&bureau, true), Devant::Personne);
     }
 
     #[test]
