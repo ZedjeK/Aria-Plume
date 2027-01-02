@@ -1,23 +1,22 @@
-﻿# Affiche la version sur sa dernière ligne, sans le « v » (0.39.0).
-# Elle vit à deux endroits, app\package.json et extension\manifest.json, qui doivent dire la même chose :
-# le script refuse s'ils diffèrent.
+﻿# Affiche la version sur sa dernière ligne, sans le « v ». Elle vit dans [workspace.package] de Cargo.toml, et nulle
+# part ailleurs. Forme : X.Y.Z, ou X.Y.Z-essai.N pour une version d'essai (préversion, décision 0014).
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$racine = Split-Path -Parent $PSScriptRoot
-
-function Lire-Version([string[]]$parties) {
-    $chemin = [IO.Path]::Combine([string[]](@($racine) + $parties))
-    $relatif = $parties -join '/'
-    if (-not (Test-Path -LiteralPath $chemin -PathType Leaf)) { throw "$relatif est introuvable." }
-    $version = "$(([IO.File]::ReadAllText($chemin, [Text.Encoding]::UTF8) | ConvertFrom-Json).version)".Trim()
-    if ($version -notmatch '\A\d+\.\d+\.\d+\z') { throw "Version introuvable ou mal formée dans $relatif (attendu : X.Y.Z)." }
-    return $version
+$cargo = Join-Path (Split-Path -Parent $PSScriptRoot) 'Cargo.toml'
+$dansLaSection = $false
+$version = $null
+foreach ($ligne in Get-Content -LiteralPath $cargo -Encoding UTF8) {
+    if ($ligne -match '^\s*\[([^\]]+)\]\s*$') {
+        $dansLaSection = ($Matches[1].Trim() -eq 'workspace.package')
+        continue
+    }
+    if ($dansLaSection -and $ligne -match '^\s*version\s*=\s*"([^"]*)"') {
+        $version = $Matches[1]
+        break
+    }
 }
-
-$application = Lire-Version @('app', 'package.json')
-$extension = Lire-Version @('extension', 'manifest.json')
-if ($application -ne $extension) {
-    throw "Versions différentes : application $application, extension $extension. Elles doivent être égales."
+if (-not $version -or $version -notmatch '^\d+\.\d+\.\d+(-essai\.[1-9]\d*)?$') {
+    throw "Version introuvable ou mal formée dans [workspace.package] de Cargo.toml (attendu : X.Y.Z, ou X.Y.Z-essai.N)."
 }
-$application
+$version

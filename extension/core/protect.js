@@ -55,7 +55,7 @@ const ZONES = [
     /(?:\b[A-Za-z]:\\|\\\\)[^\s"'<>|*?]+/g,                   // chemins Windows, partages réseau
     /(?<![\p{L}\p{N}])(?:~|\.{1,2})?\/[\p{L}\p{N}._@%+~-]+(?:\/[\p{L}\p{N}._@%+~-]*)*/gu, // /etc/nginx/…
     /(?<![\p{L}\p{N}_/])[\p{L}\p{N}_.-]+(?:\/[\p{L}\p{N}_.-]+)+/gu, // feature/vlan-20, sites-available/default
-    /(?<![\p{L}\p{N}_-])[\p{L}_][\p{L}\p{N}_]*(?:[-_.][\p{L}\p{N}_]+)*(?![\p{L}\p{N}_])/gu, // identifiants (filtrés plus bas)
+    /(?<![\p{L}\p{N}_-])[\p{L}_][\p{L}\p{N}_]*(?:[-.][\p{L}\p{N}_]+)*(?![\p{L}\p{N}_])/gu, // identifiants (filtrés plus bas)
     /(?<![\p{L}\p{N}])[@#][\p{L}\p{N}_-]+/gu,                 // mentions, hashtags
     /<\/?[a-zA-Z][^<>]*>/g,                                   // balises HTML
 ];
@@ -64,6 +64,8 @@ const IDENTIFIER = 7;
 // après une minuscule (GitLab, iPhone, teamInfra), ou sigle au pluriel (VMs, PCs).
 // Nom de fichier : « error.log », « config.yaml ».
 const TECHNICAL = /[\p{N}_]|\p{Ll}\p{Lu}|^\p{Lu}{2,}s$|^[\p{L}-]+(?:\.[\p{Ll}]{1,5})+$/u;
+// « au bout.il a couru » : deux phrases collées, pas un nom de fichier (« notes.txt »).
+const GLUED_SENTENCES = /^[\p{L}-]{2,}\.(?:il|elle|ils|elles|je|tu|nous|vous|les|mais|donc|alors|merci)$/u;
 const TRAILING = /[.,;:!?)\]»”'"]+$/;
 
 export function protectedSpans(text) {
@@ -77,7 +79,7 @@ export function protectedSpans(text) {
             if (index === IDENTIFIER) {
                 // Un identifiant commence par une lettre ou un tiret bas : « 12novembre » ou « 300Mo »
                 // (nombre collé) restent analysés.
-                if (!TECHNICAL.test(value) || /^\p{N}/u.test(value)) {
+                if (!TECHNICAL.test(value) || /^\p{N}/u.test(value) || GLUED_SENTENCES.test(value)) {
                     continue;
                 }
             } else if (index >= 2 && index <= 6) {

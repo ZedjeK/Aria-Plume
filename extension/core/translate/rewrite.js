@@ -42,9 +42,13 @@ function keepCase(replacement, original) {
     return replacement;
 }
 
-// Règle : [motif, remplacement, condition facultative sur le texte d'origine].
+// Règle : [motif, remplacement, condition facultative sur le texte d'origine]. Le motif se compile à son premier usage :
+// tous d'un coup, ils retarderaient d'une demi-seconde le lancement d'un moteur qui ne fait que corriger.
 function compile(rules) {
-    return rules.map(([source, replacement, when]) => ({ re: new RegExp(source, "giu"), replacement, when }));
+    return rules.map(([source, replacement, when]) => {
+        let re = null;
+        return { get re() { return (re ??= new RegExp(source, "giu")); }, replacement, when };
+    });
 }
 
 function applyRules(text, rules, context = {}) {
